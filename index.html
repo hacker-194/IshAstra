@@ -1,0 +1,1602 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IshAstra — authorization before the first packet</title>
+<meta name="description" content="IshAstra is an open-source security assessment platform that checks whether it is authorised to reach a target before it connects, and signs a receipt for every decision.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0A0C0A">
+<meta property="og:type" content="website">
+<meta property="og:title" content="IshAstra — authorization before the first packet">
+<meta property="og:description" content="An authorization-first security assessment platform. Every outbound connection is checked by a three-layer scope gate and signed into an audit chain.">
+<meta property="og:url" content="https://hacker-194.github.io/IshAstra/">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230A0C0A'/%3E%3Cpath d='M9 24V10a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v14M6 24h20' fill='none' stroke='%23F3F2EC' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='17' r='2' fill='%235FBF8F'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --paper: #FAFAF7;
+    --paper-2: #F3F2EC;
+    --sand: #F2EBDD;
+    --moss: #EDF1E7;
+    --ink: #12140F;
+    --ink-soft: #3B3F36;
+    --muted: #5C6057;
+    --line: #E1DFD5;
+    --line-strong: #C9C7BB;
+    --accent: #15603F;
+    --accent-soft: #E7EFE9;
+    --clay: #A94E2C;
+    --forest: #103B27;
+    --cream: #F6F2E7;
+    --sev-critical: #8f1d1d;
+    --sev-critical-bg: #fbe9e9;
+    --sev-critical-line: #e6b3b3;
+    --sev-high: #b3372a;
+    --sev-high-bg: #fdeeea;
+    --sev-high-line: #eec0b3;
+    --sev-medium: #8a5a0d;
+    --sev-medium-dot: #a06a12;
+    --sev-medium-bg: #fdf4e3;
+    --sev-medium-line: #ecd4a4;
+    --sev-low: #4a6d8c;
+    --sev-low-bg: #eaf2f8;
+    --sev-low-line: #bcd3e4;
+    --sev-info: #5b6579;
+    --sev-info-bg: #eef1f7;
+    --sev-info-line: #dde3ee;
+    --dark: #0A0C0A;
+    --dark-2: #101310;
+    --dark-line: #23261F;
+    --dark-ink: #F3F2EC;
+    --dark-muted: #A4A99E;
+    --serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --max: 1120px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 88px; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .site-head, .btn { transition: none; }
+  }
+
+  ::selection { background: var(--accent-soft); color: var(--ink); }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  a { color: inherit; }
+  a:focus-visible, button:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+
+  h1, h2, h3 { margin: 0; font-weight: 400; }
+  p { margin: 0; }
+  ul { margin: 0; padding: 0; list-style: none; }
+
+  .wrap { max-width: var(--max); margin: 0 auto; padding: 0 28px; }
+
+  .skip {
+    position: absolute; left: -9999px; top: 0;
+    background: var(--ink); color: var(--paper);
+    padding: 10px 16px; z-index: 10; font-size: 14px;
+  }
+  .skip:focus { left: 12px; top: 12px; }
+
+  /* ---------- header ---------- */
+  .site-head {
+    --head-bg: var(--dark);
+    --head-fg: var(--dark-ink);
+    --head-muted: var(--dark-muted);
+    --head-line: rgba(255,255,255,.07);
+    --head-repo: rgba(255,255,255,.18);
+    --head-hover: rgba(255,255,255,.05);
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: var(--head-bg);
+    color: var(--head-fg);
+    border-bottom: 1px solid var(--head-line);
+    transition: background-color .2s ease, color .2s ease, border-color .2s ease;
+  }
+  .site-head.is-scrolled {
+    --head-bg: var(--paper);
+    --head-fg: var(--ink);
+    --head-muted: var(--muted);
+    --head-line: var(--line);
+    --head-repo: var(--line-strong);
+    --head-hover: var(--paper-2);
+  }
+  .site-head .wrap {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 68px; gap: 24px;
+  }
+  .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--head-fg); }
+  .brand svg { display: block; flex: none; }
+  .brand-name {
+    font-size: 16.5px; letter-spacing: .01em; font-weight: 600;
+  }
+  .brand-name span { color: var(--dark-muted); font-weight: 400; }
+
+  .nav { display: flex; align-items: center; gap: 26px; }
+  .nav a {
+    color: var(--head-muted); text-decoration: none; font-size: 13.5px;
+    letter-spacing: .01em; transition: color .15s ease;
+  }
+  .nav a:hover { color: var(--head-fg); }
+  .nav .repo {
+    color: var(--head-fg);
+    border: 1px solid var(--head-repo);
+    padding: 7px 13px; border-radius: 6px; font-size: 13px;
+  }
+  .nav .repo:hover { border-color: var(--head-fg); background: var(--head-hover); }
+
+  /* ---------- hero ---------- */
+  .hero {
+    background: radial-gradient(120% 90% at 16% -12%, #15281E 0%, var(--dark) 58%);
+    color: var(--dark-ink);
+    position: relative;
+    overflow: hidden;
+    padding: 76px 0 84px;
+  }
+  .hero::before {
+    content: "";
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,.045) 1px, transparent 1px);
+    background-size: 76px 76px;
+    -webkit-mask-image: radial-gradient(120% 95% at 15% 0%, #000 0%, transparent 72%);
+    mask-image: radial-gradient(120% 95% at 15% 0%, #000 0%, transparent 72%);
+    pointer-events: none;
+  }
+  .hero .wrap { position: relative; }
+  .hero-grid {
+    display: grid;
+    grid-template-columns: 1.02fr .98fr;
+    gap: 72px;
+    align-items: center;
+  }
+  .hero-grid > * { min-width: 0; }
+
+  .eyebrow {
+    display: flex; align-items: center; gap: 10px;
+    font-family: var(--mono);
+    font-size: 11px; letter-spacing: .16em; text-transform: uppercase;
+    color: var(--dark-muted);
+  }
+  .eyebrow::before {
+    content: ""; width: 22px; height: 1px; background: #4F8F6E;
+  }
+
+  .hero h1 {
+    font-family: var(--serif);
+    text-wrap: balance;
+    font-size: clamp(2.5rem, 5.4vw, 4.05rem);
+    line-height: 1.04;
+    letter-spacing: -0.028em;
+    margin: 22px 0 0;
+    max-width: 13ch;
+  }
+  .hero h1 em {
+    font-style: italic;
+    padding-bottom: .1em;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 10' preserveAspectRatio='none'%3E%3Cpath d='M2 7c24-5 64-6 116-2' fill='none' stroke='%236FBF97' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: 0 100%;
+    background-size: 100% .28em;
+  }
+  .hero-lede {
+    margin-top: 22px;
+    max-width: 46ch;
+    color: #C6CAC0;
+    font-size: 17px;
+    line-height: 1.62;
+  }
+  .hero-actions {
+    display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px;
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 9px;
+    text-decoration: none;
+    padding: 12px 20px;
+    border-radius: 6px;
+    font-size: 14.5px; font-weight: 500; letter-spacing: .005em;
+    border: 1px solid transparent;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+  }
+  .btn-primary { background: var(--dark-ink); color: #0C0E0B; }
+  .btn-primary:hover { background: #fff; }
+  .btn-ghost { color: var(--dark-ink); border-color: rgba(255,255,255,.22); }
+  .btn-ghost:hover { border-color: rgba(255,255,255,.45); background: rgba(255,255,255,.05); }
+  .btn svg { flex: none; }
+
+  .hero-note {
+    margin-top: 24px;
+    color: #8E938A;
+    font-size: 13px;
+    line-height: 1.55;
+    max-width: 46ch;
+  }
+  .hero-note code { font-family: var(--mono); font-size: 12.3px; color: #C6CAC0; }
+
+  /* record card */
+  .record {
+    position: relative;
+    z-index: 1;
+    background: var(--dark-2);
+    border: 1px solid var(--dark-line);
+    border-radius: 10px;
+    box-shadow: 0 24px 60px -30px rgba(0,0,0,.9);
+    overflow: hidden;
+  }
+  .record-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 13px 18px;
+    border-bottom: 1px solid var(--dark-line);
+    font-family: var(--mono);
+    font-size: 10.5px; letter-spacing: .13em; text-transform: uppercase;
+    color: #8B9087;
+  }
+  .record-head .dot-live {
+    display: inline-flex; align-items: center; gap: 7px; color: #7FBF9D;
+  }
+  .record-head .dot-live::before {
+    content: ""; width: 5px; height: 5px; border-radius: 50%;
+    background: #5FBF8F;
+  }
+  .dossier { position: relative; }
+  .seal {
+    position: absolute;
+    width: 292px; height: 292px;
+    right: -88px; top: -92px;
+    color: #6FBF97;
+    opacity: .3;
+    transform: rotate(-14deg);
+    pointer-events: none;
+  }
+  .seal-mono {
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: .32em;
+    fill: currentColor;
+  }
+  .record-req {
+    display: flex; align-items: center; gap: 10px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--dark-line);
+    font-family: var(--mono); font-size: 12.2px;
+  }
+  .verb {
+    flex: none;
+    color: #7FBF9D; border: 1px solid #2E4A3A;
+    padding: 1px 6px; border-radius: 3px;
+    font-size: 10px; letter-spacing: .09em;
+  }
+  .url { color: #DCD5B8; min-width: 0; overflow-wrap: anywhere; }
+
+  .steps {
+    list-style: none; margin: 0;
+    padding: 8px 20px 12px;
+    position: relative;
+  }
+  .steps::before {
+    content: ""; position: absolute;
+    left: 30px; top: 32px; bottom: 34px;
+    width: 1px; background: #2C352D;
+  }
+  .steps li {
+    display: grid;
+    grid-template-columns: 21px 1fr auto;
+    gap: 12px;
+    align-items: start;
+    padding: 12px 0;
+  }
+  .node {
+    position: relative; z-index: 1;
+    width: 21px; height: 21px; border-radius: 50%;
+    border: 1px solid #35513F; background: #101310;
+    color: #7FBF9D;
+    font-family: var(--mono); font-size: 9px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .step-name { margin: 0; font-size: 12.4px; color: #CFD3C9; line-height: 1.4; }
+  .step-detail {
+    margin: 3px 0 0;
+    font-family: var(--mono); font-size: 11.2px;
+    color: #8B9087; line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .verdict {
+    font-family: var(--mono); font-size: 9.5px;
+    letter-spacing: .1em; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 999px;
+    border: 1px solid #2E4A3A; color: #7FBF9D;
+    white-space: nowrap;
+  }
+  .verdict.pin { color: #DCD5B8; border-color: #4B4534; }
+  .record-foot {
+    display: flex; justify-content: space-between; gap: 12px;
+    border-top: 1px dashed #2C302A;
+    padding: 12px 20px 14px;
+    font-family: var(--mono); font-size: 10px;
+    letter-spacing: .07em; text-transform: uppercase;
+    color: #7E8479;
+  }
+  .record-cap {
+    margin-top: 12px;
+    font-size: 11.5px;
+    color: #7C8177;
+    line-height: 1.5;
+  }
+
+  /* ---------- figures strip ---------- */
+  .figures { background: var(--paper); border-top: 2px solid var(--accent); border-bottom: 1px solid var(--line); }
+  .figures-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+  }
+  .figure {
+    padding: 30px 26px 30px 0;
+    border-left: 1px solid var(--line);
+    padding-left: 26px;
+  }
+  .figure:first-child { border-left: 0; padding-left: 0; }
+  .figure b {
+    display: block;
+    color: var(--accent);
+    white-space: nowrap;
+    font-family: var(--serif);
+    font-size: clamp(1.5rem, 2.4vw, 1.9rem);
+    font-weight: 400;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+  }
+  .figure span {
+    display: block; margin-top: 8px;
+    font-size: 12.8px; line-height: 1.5; color: var(--muted);
+    max-width: 24ch;
+  }
+  .figures-foot {
+    border-top: 1px solid var(--line);
+    padding: 14px 0 16px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .figures-foot a { color: var(--ink-soft); text-decoration-color: var(--line); }
+
+  /* ---------- section scaffolding ---------- */
+  .section { padding: 92px 0; border-top: 1px solid var(--line); }
+  .section > .wrap > .section-head { max-width: 720px; }
+  .section-label {
+    font-family: var(--mono);
+    font-size: 11px; letter-spacing: .15em; text-transform: uppercase;
+    color: var(--muted);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .section-label::before { content: ""; width: 20px; height: 2px; background: var(--accent); }
+  .limits .section-label::before { background: var(--clay); }
+  .section h2 {
+    font-family: var(--serif);
+    font-size: clamp(1.8rem, 3.4vw, 2.55rem);
+    letter-spacing: -0.022em;
+    line-height: 1.14;
+    margin-top: 18px;
+    max-width: 24ch;
+  }
+  .lede {
+    margin-top: 18px;
+    font-size: 17px;
+    line-height: 1.65;
+    color: var(--ink-soft);
+    max-width: 64ch;
+  }
+
+  /* ---------- layers ---------- */
+  .layers {
+    margin-top: 54px;
+    border-top: 1px solid var(--line);
+    position: relative;
+  }
+  .layers::before {
+    content: "";
+    position: absolute; left: 5px; top: 42px; bottom: 42px;
+    width: 1px; background: var(--line-strong);
+  }
+  .layer {
+    display: grid;
+    grid-template-columns: 112px 1fr;
+    gap: 28px;
+    padding: 30px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .layer-n {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    padding: 1px 0 0 24px;
+    letter-spacing: .06em;
+    position: relative;
+  }
+  .layer-n::before {
+    content: "";
+    position: absolute; left: 0; top: 5px;
+    width: 11px; height: 11px; border-radius: 50%;
+    border: 1px solid var(--accent); background: var(--paper);
+  }
+  .layer-n em {
+    display: block; font-style: normal; color: var(--muted); margin-top: 3px;
+  }
+  .layer-body { display: grid; grid-template-columns: 260px 1fr; gap: 32px; }
+  .layer h3 { font-size: 16.5px; font-weight: 600; letter-spacing: -0.005em; }
+  .layer p { font-size: 15px; line-height: 1.65; color: var(--muted); max-width: 62ch; }
+  .layer p code, .note code, .limits code, .deploy code, .evidence p code {
+    font-family: var(--mono);
+    font-size: 12.8px;
+    background: var(--paper-2);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 1px 5px;
+    color: var(--ink-soft);
+  }
+  .layer p strong { color: var(--ink-soft); font-weight: 600; }
+
+  .aside-notes {
+    margin-top: 34px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--paper-2);
+  }
+  .aside-notes div { padding: 22px 26px; }
+  .aside-notes div + div { border-left: 1px solid var(--line); }
+  .aside-notes h4 {
+    margin: 0 0 7px;
+    font-size: 11px; letter-spacing: .13em; text-transform: uppercase;
+    font-family: var(--mono); font-weight: 500; color: var(--muted);
+  }
+  .aside-notes p { font-size: 14.5px; line-height: 1.6; color: var(--ink-soft); }
+  .aside-notes p code {
+    font-family: var(--mono); font-size: 12.5px; color: var(--accent);
+  }
+
+  /* ---------- table ---------- */
+  .table-wrap { margin-top: 46px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 620px; }
+  caption {
+    text-align: left; caption-side: top;
+    font-size: 12.5px; color: var(--muted); padding-bottom: 12px;
+  }
+  th {
+    text-align: left;
+    font-family: var(--mono); font-weight: 500;
+    font-size: 10.5px; letter-spacing: .13em; text-transform: uppercase;
+    color: var(--muted);
+    padding: 0 20px 11px 0;
+    border-bottom: 1px solid var(--line-strong);
+    white-space: nowrap;
+  }
+  td {
+    padding: 15px 20px 15px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 14.5px;
+    line-height: 1.55;
+    vertical-align: top;
+    color: var(--ink-soft);
+  }
+  td:first-child { color: var(--ink); font-weight: 500; white-space: nowrap; }
+  td .mono { font-family: var(--mono); font-size: 12.5px; }
+  .mode {
+    display: inline-flex; align-items: center;
+    font-family: var(--mono); font-size: 12px; white-space: nowrap;
+    padding: 2px 9px; border-radius: 999px;
+    background: var(--paper-2); border: 1px solid var(--line);
+    color: var(--ink-soft);
+  }
+  .mode.is-proxy { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent); }
+  .table-note {
+    margin-top: 18px; font-size: 13px; line-height: 1.6; color: var(--muted);
+    max-width: 76ch;
+  }
+
+  /* ---------- finding sample ---------- */
+  .finding-demo {
+    margin-top: 44px;
+    padding-top: 38px;
+    border-top: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: 1fr 430px;
+    gap: 64px;
+    align-items: start;
+  }
+  .mini-label {
+    font-family: var(--mono);
+    font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--muted);
+  }
+  .finding-copy h3 {
+    font-family: var(--serif);
+    font-size: clamp(1.35rem, 2.2vw, 1.65rem);
+    letter-spacing: -0.015em;
+    line-height: 1.24;
+    margin: 12px 0 14px;
+    max-width: 24ch;
+  }
+  .finding-copy p { font-size: 15px; line-height: 1.65; color: var(--muted); max-width: 52ch; }
+  .sev-scale {
+    display: flex; flex-wrap: wrap; gap: 9px 18px;
+    margin-top: 24px;
+  }
+  .sev-scale li {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-family: var(--mono); font-size: 10.5px;
+    letter-spacing: .08em; text-transform: uppercase;
+    color: var(--muted);
+  }
+  .sev-dot { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+  .sev-dot.is-critical { background: var(--sev-critical); }
+  .sev-dot.is-high { background: var(--sev-high); }
+  .sev-dot.is-medium { background: var(--sev-medium-dot); }
+  .sev-dot.is-low { background: var(--sev-low); }
+  .sev-dot.is-info { background: var(--sev-info); }
+  .finding-copy .finding-source {
+    margin-top: 20px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--muted);
+    border-top: 1px dashed var(--line);
+    padding-top: 12px;
+    max-width: 46ch;
+  }
+  .finding {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--sev-low);
+    border-radius: 8px;
+    padding: 22px 24px 20px;
+    box-shadow: 0 18px 40px -30px rgba(18, 20, 15, .5);
+  }
+  .finding-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .sev-chip {
+    font-family: var(--mono); font-size: 10px;
+    letter-spacing: .12em; text-transform: uppercase;
+    padding: 3px 9px; border-radius: 999px;
+    border: 1px solid transparent;
+  }
+  .sev-chip.is-low {
+    color: var(--sev-low); background: var(--sev-low-bg); border-color: var(--sev-low-line);
+  }
+  .finding-ids {
+    font-family: var(--mono); font-size: 10.5px;
+    letter-spacing: .06em; color: var(--muted);
+  }
+  .finding h4 {
+    font-family: var(--serif);
+    font-size: 19.5px; line-height: 1.26;
+    letter-spacing: -0.01em;
+    margin: 14px 0 16px;
+    font-weight: 400;
+  }
+  .finding-meta { display: grid; gap: 9px; margin: 0; }
+  .finding-meta div {
+    display: grid; grid-template-columns: 74px 1fr; gap: 10px;
+    border-top: 1px dashed var(--line); padding-top: 8px;
+  }
+  .finding-meta dt {
+    font-family: var(--mono); font-size: 9.5px;
+    letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+  }
+  .finding-meta dd {
+    margin: 0; font-family: var(--mono); font-size: 11.5px;
+    color: var(--ink-soft); overflow-wrap: anywhere;
+  }
+  .finding-fix {
+    margin: 16px 0 0; padding-top: 13px;
+    border-top: 1px solid var(--line);
+    font-size: 12.8px; line-height: 1.6; color: var(--muted);
+  }
+  .finding-fix span {
+    font-family: var(--mono); font-size: 9.5px;
+    letter-spacing: .1em; text-transform: uppercase;
+    color: var(--accent); margin-right: 6px;
+  }
+
+  /* ---------- pull quote ---------- */
+  .quote {
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    background: var(--forest);
+    padding: 74px 0;
+  }
+  .quote blockquote {
+    margin: 0 auto; max-width: 780px; text-align: center;
+    font-family: var(--serif);
+    font-size: clamp(1.35rem, 2.8vw, 2rem);
+    line-height: 1.42;
+    letter-spacing: -0.015em;
+    color: var(--cream);
+  }
+  .quote cite {
+    display: block; margin-top: 20px;
+    font-family: var(--mono); font-style: normal;
+    font-size: 11px; letter-spacing: .13em; text-transform: uppercase;
+    color: #A9C9B4;
+  }
+
+  /* ---------- code ---------- */
+  .code {
+    margin-top: 34px;
+    background: var(--dark-2);
+    border: 1px solid var(--dark-line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .code-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--dark-line);
+    font-family: var(--mono);
+    font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase;
+    color: #7E8479;
+  }
+  .code-bar span { margin-left: auto; letter-spacing: .04em; text-transform: none; }
+  .code pre {
+    margin: 0; padding: 20px 22px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 13px; line-height: 1.75;
+    color: #D6DACF;
+  }
+  .code pre .cm { color: #6E7469; }
+  .code pre .fl { color: #9DBFAA; }
+  .code pre .pr { color: #6E7469; }
+
+  /* ---------- evidence ---------- */
+  .guarantees {
+    margin-top: 40px;
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid var(--line);
+  }
+  .guarantees div {
+    padding: 24px 26px 4px 0;
+    border-right: 1px solid var(--line);
+  }
+  .guarantees div:last-child { border-right: 0; }
+  .guarantees div:not(:first-child) { padding-left: 26px; }
+  .guarantees h4 {
+    margin: 0 0 8px; font-size: 14px; font-weight: 600;
+  }
+  .guarantees p { font-size: 13.8px; line-height: 1.6; color: var(--muted); }
+
+  /* ---------- limits ---------- */
+  .limits { background: var(--moss); }
+  .band-sand {
+    background-color: var(--sand);
+    background-image: repeating-linear-gradient(
+      to bottom, transparent 0 31px, rgba(90, 78, 48, .045) 31px 32px
+    );
+  }
+  .limits-list {
+    margin-top: 46px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 64px;
+  }
+  .limits-list { counter-reset: claim; }
+  .limits-list li {
+    counter-increment: claim;
+    position: relative;
+    padding: 18px 0 18px 42px;
+    border-top: 1px solid var(--line-strong);
+    font-size: 14.5px;
+    line-height: 1.6;
+    color: var(--muted);
+  }
+  .limits-list li::before {
+    content: counter(claim, decimal-leading-zero);
+    position: absolute; left: 0; top: 19px;
+    font-family: var(--mono); font-size: 11px;
+    letter-spacing: .08em; color: var(--clay);
+  }
+  .limits-list li strong {
+    display: block;
+    color: var(--ink);
+    font-weight: 600;
+    margin-bottom: 4px;
+    font-size: 14.5px;
+  }
+  .limits-more {
+    margin-top: 30px;
+    font-size: 14px;
+    color: var(--ink-soft);
+  }
+  .limits-more a { text-decoration-color: var(--line-strong); }
+
+  /* ---------- deployment ---------- */
+  .deploy-rows { margin-top: 48px; border-top: 1px solid var(--line); }
+  .deploy-row {
+    display: grid;
+    grid-template-columns: 210px 1fr auto;
+    gap: 28px;
+    align-items: baseline;
+    padding: 22px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .deploy-row h3 { font-size: 15.5px; font-weight: 600; }
+  .deploy-row p { font-size: 14.5px; color: var(--muted); line-height: 1.6; }
+  .deploy-row p code {
+    font-family: var(--mono); font-size: 12.5px; color: var(--ink-soft);
+  }
+  .tag {
+    font-family: var(--mono);
+    font-size: 11px; letter-spacing: .06em;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 4px 10px;
+    white-space: nowrap;
+    background: var(--paper);
+  }
+  .tag.is-free { color: var(--accent); border-color: #C6D9CC; background: var(--accent-soft); }
+
+  /* ---------- quickstart ---------- */
+  .quick-grid {
+    margin-top: 46px;
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: 56px;
+    align-items: start;
+  }
+  .quick-grid > * { min-width: 0; }
+  .quick-grid .code { margin-top: 0; }
+  .quick-side h3 {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: .13em;
+    text-transform: uppercase; color: var(--muted); font-weight: 500;
+  }
+  .quick-side ol { margin: 14px 0 0; padding-left: 18px; }
+  .quick-side li {
+    font-size: 14px; line-height: 1.6; color: var(--muted);
+    padding: 7px 0;
+  }
+  .quick-side a { color: var(--ink-soft); text-decoration-color: var(--line); }
+
+  /* ---------- footer ---------- */
+  .site-foot {
+    background: var(--dark);
+    color: var(--dark-ink);
+    padding: 66px 0 34px;
+    border-top: 2px solid var(--accent);
+  }
+  .foot-top {
+    display: flex; justify-content: space-between; gap: 48px;
+    align-items: flex-start;
+    padding-bottom: 44px;
+    border-bottom: 1px solid var(--dark-line);
+  }
+  .foot-brand p {
+    margin-top: 14px; max-width: 34ch;
+    color: var(--dark-muted); font-size: 14px; line-height: 1.6;
+  }
+  .foot-links {
+    display: grid; grid-template-columns: repeat(2, minmax(140px, 1fr));
+    gap: 10px 56px;
+  }
+  .foot-links a {
+    color: var(--dark-muted); text-decoration: none; font-size: 13.5px;
+  }
+  .foot-links a:hover { color: var(--dark-ink); }
+  .foot-bottom {
+    padding-top: 26px;
+    display: flex; flex-wrap: wrap; gap: 12px 32px;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: #7E8479;
+  }
+  .foot-bottom a { color: #9DA298; text-decoration-color: #3A3E36; }
+  .colophon {
+    margin-top: 18px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: #5F655B;
+  }
+
+  /* ---------- scroll reveal (only when motion is allowed) ---------- */
+  @media (prefers-reduced-motion: no-preference) {
+    .js .layers::before {
+      transform: scaleY(0);
+      transform-origin: top;
+      transition: transform .9s cubic-bezier(.2, .7, .2, 1);
+    }
+    .js .layers.is-drawn::before { transform: scaleY(1); }
+    .js .layer-n::before {
+      opacity: 0; transform: scale(.6);
+      transition: opacity .5s ease, transform .5s ease;
+    }
+    .js .layers.is-drawn .layer-n::before { opacity: 1; transform: none; }
+    .js .layer:nth-child(1) .layer-n::before { transition-delay: .1s; }
+    .js .layer:nth-child(2) .layer-n::before { transition-delay: .4s; }
+    .js .layer:nth-child(3) .layer-n::before { transition-delay: .7s; }
+
+    .js .record .steps li {
+      opacity: 0; transform: translateY(6px);
+      transition: opacity .5s ease, transform .5s ease;
+    }
+    .js .record.is-in .steps li { opacity: 1; transform: none; }
+    .js .record .steps li:nth-child(1) { transition-delay: .08s; }
+    .js .record .steps li:nth-child(2) { transition-delay: .18s; }
+    .js .record .steps li:nth-child(3) { transition-delay: .28s; }
+  }
+
+  /* ---------- dark mode (OS preference) ---------- */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #0E100D;
+      --paper-2: #151812;
+      --sand: #191A13;
+      --moss: #121810;
+      --ink: #F1F0E8;
+      --ink-soft: #C7CBC1;
+      --muted: #9AA095;
+      --line: #272B24;
+      --line-strong: #3B4038;
+      --accent: #74C49B;
+      --accent-soft: #14261B;
+      --clay: #E08A63;
+      --forest: #0F2C1E;
+      --cream: #F1EDE1;
+      --sev-critical: #F0B7B1;
+      --sev-critical-bg: #331715;
+      --sev-critical-line: #5A2823;
+      --sev-high: #F2C1B2;
+      --sev-high-bg: #331E17;
+      --sev-high-line: #5C3327;
+      --sev-medium: #E9CB96;
+      --sev-medium-dot: #E9CB96;
+      --sev-medium-bg: #2C2410;
+      --sev-medium-line: #4F411F;
+      --sev-low: #BBD6EA;
+      --sev-low-bg: #16242F;
+      --sev-low-line: #2B4457;
+      --sev-info: #C6CDDB;
+      --sev-info-bg: #1D222B;
+      --sev-info-line: #333B49;
+    }
+    .hero { border-bottom: 1px solid #1C2019; }
+    .code { background: #15180F; border-color: #2B3027; }
+    .record { border-color: #2A2E26; }
+    .tag.is-free { border-color: #2C4A38; }
+  }
+
+  /* ---------- responsive ---------- */
+  @media (max-width: 980px) {
+    .hero-grid { grid-template-columns: 1fr; gap: 48px; }
+    .hero h1 { max-width: 18ch; }
+    .hero-lede { max-width: 58ch; }
+    .figures-grid { grid-template-columns: 1fr 1fr; }
+    .figure:nth-child(3) { border-left: 0; padding-left: 0; }
+    .figure:nth-child(n+3) { border-top: 1px solid var(--line); }
+    .layer-body { grid-template-columns: 1fr; gap: 10px; }
+    .aside-notes { grid-template-columns: 1fr; }
+    .aside-notes div + div { border-left: 0; border-top: 1px solid var(--line); }
+    .guarantees { grid-template-columns: 1fr; }
+    .guarantees div { border-right: 0; padding-right: 0; }
+    .guarantees div:not(:first-child) { padding-left: 0; border-top: 1px solid var(--line); }
+    .limits-list { grid-template-columns: 1fr; column-gap: 0; }
+    .deploy-row { grid-template-columns: 1fr auto; gap: 10px 20px; }
+    .deploy-row h3 { grid-column: 1; }
+    .deploy-row p { grid-column: 1 / -1; }
+    .deploy-row .tag { grid-column: 2; grid-row: 1; justify-self: end; }
+    .quick-grid { grid-template-columns: 1fr; gap: 34px; }
+    .finding-demo { grid-template-columns: 1fr; gap: 30px; }
+    .nav a:not(.repo):not(.nav-docs) { display: none; }
+    .nav a { padding: 11px 2px; }
+    .nav .repo { padding: 10px 13px; }
+    .foot-links a { padding: 4px 0; }
+  }
+
+  @media (max-width: 620px) {
+    .wrap { padding: 0 20px; }
+    .hero { padding: 56px 0 62px; }
+    .section { padding: 66px 0; }
+    .layer { grid-template-columns: 1fr; gap: 12px; padding: 24px 0; }
+    .layer-n em { display: inline; margin-left: 6px; }
+    .figures-grid { grid-template-columns: 1fr; }
+    .figure { border-left: 0; padding-left: 0; padding: 22px 0; }
+    .figure + .figure { border-top: 1px solid var(--line); }
+    .figure b { font-size: 1.55rem; }
+    .foot-top { flex-direction: column; gap: 32px; }
+    .foot-links { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
+    .quote { padding: 48px 0; }
+    .nav .repo { padding: 11px 12px; }
+    .hero-actions .btn { flex: 1 1 auto; justify-content: center; }
+    .seal { width: 216px; height: 216px; right: -64px; top: -58px; opacity: .22; }
+
+    /* tables become labelled rows instead of horizontal scroll */
+    .table-wrap { overflow: visible; }
+    table { display: block; min-width: 0; }
+    thead {
+      position: absolute; width: 1px; height: 1px;
+      margin: -1px; padding: 0; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap;
+    }
+    tbody, tr, td { display: block; }
+    tbody tr { padding: 20px 0; border-top: 1px solid var(--line); }
+    tbody tr:first-child { border-top: 0; }
+    td { border: 0; padding: 0; white-space: normal; }
+    td:first-child { font-size: 15.5px; }
+    td:nth-child(2), td:nth-child(3) { margin-top: 12px; }
+    td:nth-child(2)::before, td:nth-child(3)::before {
+      display: block; margin-bottom: 4px;
+      font-family: var(--mono); font-size: 9.5px;
+      letter-spacing: .12em; text-transform: uppercase;
+      color: var(--muted);
+    }
+    .t-adapters td:nth-child(2)::before { content: "Enforcement"; }
+    .t-adapters td:nth-child(3)::before { content: "What that means"; }
+    .t-bench td:nth-child(2)::before { content: "Result"; }
+    .t-bench td:nth-child(3)::before { content: "Conditions"; }
+    caption { display: block; padding-bottom: 6px; }
+    td .mode { margin-top: 2px; }
+  }
+</style>
+<script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-head">
+  <div class="wrap">
+    <a class="brand" href="#" aria-label="IshAstra home">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="#141712"/>
+        <path d="M9 24V10a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v14M6 24h20" fill="none" stroke="#F3F2EC" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="16" cy="17" r="2" fill="#5FBF8F"/>
+      </svg>
+      <span class="brand-name">IshAstra</span>
+    </a>
+    <nav class="nav" aria-label="Primary">
+      <a href="#gate">The gate</a>
+      <a href="#adapters">Adapters</a>
+      <a href="#evidence">Evidence</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#limits">Limits</a>
+      <a class="nav-docs" href="https://github.com/hacker-194/IshAstra/tree/main/docs">Docs</a>
+      <a class="repo" href="https://github.com/hacker-194/IshAstra">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero-grid">
+        <div>
+          <p class="eyebrow">v4.0 · pilot ready · Apache&#8209;2.0</p>
+          <h1>Every scan starts with <em>permission.</em></h1>
+          <p class="hero-lede">
+            Most scanners ask what they can find. IshAstra asks whether it is allowed to
+            touch the target at all — and signs a receipt for the answer it gave.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#quickstart">
+              Run the demo
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </a>
+            <a class="btn btn-ghost" href="https://github.com/hacker-194/IshAstra/blob/main/ARCHITECTURE.md">
+              Read the architecture
+            </a>
+          </div>
+          <p class="hero-note">
+            Python 3.12+ and nothing else. <code>ishastra demo</code> boots a localhost-only
+            instance with a signed scope, and writes only to <code>.ishastra-demo/</code>.
+          </p>
+        </div>
+
+        <figure class="dossier" style="margin:0">
+          <svg class="seal" viewBox="0 0 220 220" aria-hidden="true" focusable="false">
+            <circle cx="110" cy="110" r="104" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="2 6"/>
+            <circle cx="110" cy="110" r="90" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="1 11" opacity=".55"/>
+            <circle cx="110" cy="110" r="64" fill="none" stroke="currentColor" stroke-width="1" opacity=".7"/>
+            <text x="110" y="158" text-anchor="middle" class="seal-mono">ED25519</text>
+            <path d="M86 130V98a5 5 0 0 1 5-5h38a5 5 0 0 1 5 5v32M78 130h64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="110" cy="112" r="5" fill="currentColor"/>
+          </svg>
+
+          <div class="record">
+            <div class="record-head">
+              <span>Authorization record</span>
+              <span class="dot-live">signed · v2</span>
+            </div>
+            <div class="record-req">
+              <span class="verb">GET</span>
+              <span class="url">https://app.example.com/</span>
+            </div>
+            <ol class="steps" aria-label="Scope gate trace">
+              <li>
+                <span class="node" aria-hidden="true">L1</span>
+                <div>
+                  <p class="step-name">Host and port</p>
+                  <p class="step-detail">app.example.com:443</p>
+                </div>
+                <span class="verdict">allow</span>
+              </li>
+              <li>
+                <span class="node" aria-hidden="true">L2</span>
+                <div>
+                  <p class="step-name">Every resolved IP</p>
+                  <p class="step-detail">203.0.113.42 &isin; 203.0.113.0/24</p>
+                </div>
+                <span class="verdict">allow</span>
+              </li>
+              <li>
+                <span class="node" aria-hidden="true">L3</span>
+                <div>
+                  <p class="step-name">Destination pinned</p>
+                  <p class="step-detail">203.0.113.42:443 · tls</p>
+                </div>
+                <span class="verdict pin">pinned</span>
+              </li>
+            </ol>
+            <div class="record-foot">
+              <span>receipt → audit chain</span>
+              <span>ed25519</span>
+            </div>
+          </div>
+          <figcaption class="record-cap">
+            A representative granted trace. Any layer can refuse, and refusals are receipted too.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="figures" aria-label="Verified figures">
+    <div class="wrap">
+      <div class="figures-grid">
+        <div class="figure">
+          <b>21,458,641</b>
+          <span>TLA+ states model-checked against six invariants</span>
+        </div>
+        <div class="figure">
+          <b>3</b>
+          <span>default-deny layers before a socket is opened</span>
+        </div>
+        <div class="figure">
+          <b>18,863</b>
+          <span>gate checks per second, p99 0.2 ms, DNS stubbed</span>
+        </div>
+        <div class="figure">
+          <b>2,232 / 2,232</b>
+          <span>jobs completed in a 120 s PostgreSQL soak, zero failures</span>
+        </div>
+      </div>
+      <p class="figures-foot">
+        Figures come from committed artifacts in
+        <a href="https://github.com/hacker-194/IshAstra/tree/main/docs/benchmarks">docs/benchmarks</a>
+        and <a href="https://github.com/hacker-194/IshAstra/blob/main/docs/reliability.md">docs/reliability.md</a>.
+        Single machine, no tuning. Baselines, not capacity commitments.
+      </p>
+    </div>
+  </section>
+
+  <section class="section" id="gate">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="section-label">01 — The scope gate</p>
+        <h2>Authorization, enforced at three points</h2>
+        <p class="lede">
+          A scope document is not a config file that gets read once at startup. Every
+          outbound connection is checked in order, and any layer can refuse it. The
+          decision and its reason are recorded before the packet leaves the process.
+        </p>
+      </div>
+
+      <div class="layers">
+        <div class="layer">
+          <div class="layer-n">01<em>no DNS</em></div>
+          <div class="layer-body">
+            <h3>URL and host</h3>
+            <p>
+              The target is matched against the <code>include</code> and
+              <code>exclude</code> host lists, and its port against
+              <code>allowed_ports</code>. Nothing has been resolved or contacted yet,
+              so a refusal here costs nothing.
+            </p>
+          </div>
+        </div>
+
+        <div class="layer">
+          <div class="layer-n">02<em>resolves</em></div>
+          <div class="layer-body">
+            <h3>Every resolved address</h3>
+            <p>
+              The hostname is resolved and <strong>every</strong> returned address must
+              fall inside <code>authorized_networks</code>. Loopback, link-local, private
+              and multicast ranges are refused unless the scope names them explicitly.
+              One unauthorised answer is enough to deny the request.
+            </p>
+          </div>
+        </div>
+
+        <div class="layer">
+          <div class="layer-n">03<em>pins</em></div>
+          <div class="layer-body">
+            <h3>Pinned destination</h3>
+            <p>
+              The connection is pinned to a single scheme, host, port and address, so a
+              second DNS answer cannot steer it elsewhere. This is the difference between
+              checking a name and authorising a destination — and it is what closes DNS
+              rebinding.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="aside-notes">
+        <div>
+          <h4>Adapters re-check</h4>
+          <p>
+            The gate is consulted inside each adapter, not only at submission. An adapter
+            that is called directly still has to pass it, so authorisation cannot be
+            skipped by going around the queue.
+          </p>
+        </div>
+        <div>
+          <h4>Break-glass is logged</h4>
+          <p>
+            Emergency access needs two approvals, expires on a timer, and lands in the
+            same audit chain as everything else. There is no unrecorded path to a target.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="adapters">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="section-label">02 — Adapters</p>
+        <h2>Real tools, one finding model</h2>
+        <p class="lede">
+          IshAstra runs the scanners your team already trusts, normalises what they return,
+          deduplicates it, and writes SARIF. We list each adapter's enforcement mode
+          as it actually behaves, not as it would be convenient to describe.
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="t-adapters" role="table">
+          <caption>Built-in and wrapped adapters, IshAstra 4.0</caption>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Adapter</th>
+              <th scope="col" role="columnheader">Enforcement</th>
+              <th scope="col" role="columnheader">What that means</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr role="row">
+              <td role="cell">HTTP probe</td>
+              <td role="cell"><span class="mode">in-process</span></td>
+              <td role="cell">Scope-aware client that can only connect to the pinned address. One request per check; redirects are recorded, never followed.</td>
+            </tr>
+            <tr role="row">
+              <td role="cell">Crawler</td>
+              <td role="cell"><span class="mode">in-process</span></td>
+              <td role="cell">Same-origin crawl with the scoped client. Each discovered URL goes to the gate on its own rather than inheriting its parent's approval.</td>
+            </tr>
+            <tr role="row">
+              <td role="cell">Dynamic validation</td>
+              <td role="cell"><span class="mode">in-process</span></td>
+              <td role="cell">Confirms a suspected finding with a second scoped request, under the same gate and the same remaining job budget.</td>
+            </tr>
+            <tr role="row">
+              <td role="cell">Nuclei</td>
+              <td role="cell"><span class="mode is-proxy">proxy</span></td>
+              <td role="cell">Started with <span class="mono">-proxy</span> pointed at the gateway and refuses without one. Runs against the pinned IP with <span class="mono">Host</span> and <span class="mono">SNI</span> set and redirects disabled.</td>
+            </tr>
+            <tr role="row">
+              <td role="cell">nmap</td>
+              <td role="cell"><span class="mode is-proxy">proxy</span></td>
+              <td role="cell">Started with <span class="mono">--proxies</span> pointed at the gateway and refuses without one. TCP connect scan, limited to authorised ports.</td>
+            </tr>
+            <tr role="row">
+              <td role="cell">SQLMap</td>
+              <td role="cell"><span class="mode is-proxy">proxy</span></td>
+              <td role="cell">Started with <span class="mono">--proxy</span> and refuses without the gateway. Also needs explicit high-risk authorisation in the rules of engagement.</td>
+            </tr>
+            <tr role="row">
+              <td role="cell">Nikto</td>
+              <td role="cell"><span class="mode is-proxy">proxy</span></td>
+              <td role="cell">Started with <span class="mono">-useproxy</span> and refuses without the gateway; output captured and normalised.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note">
+        In-process adapters use a scope-aware client that connects only to the destination the
+        gate pinned; no tool process is launched, which the code records as <code>none</code>.
+        <code>proxy</code> adapters point the tool at the egress gateway and fail closed when none
+        is configured. External tools still run as processes on the worker host — there is no
+        per-tool sandbox — so isolation depends on how you deploy the gateway. That boundary is
+        documented rather than rounded off.
+      </p>
+
+      <div class="finding-demo">
+        <div class="finding-copy">
+          <p class="mini-label">Finding record</p>
+          <h3>One shape, whichever adapter found it</h3>
+          <p>
+            Built-in and external adapters return the same fields — asset, category, severity,
+            confidence, detector, CWE, remediation — so the dashboard, the SARIF export and the
+            evidence bundle never disagree about what was found.
+          </p>
+          <ul class="sev-scale" aria-label="Severity levels">
+            <li><span class="sev-dot is-critical" aria-hidden="true"></span>Critical</li>
+            <li><span class="sev-dot is-high" aria-hidden="true"></span>High</li>
+            <li><span class="sev-dot is-medium" aria-hidden="true"></span>Medium</li>
+            <li><span class="sev-dot is-low" aria-hidden="true"></span>Low</li>
+            <li><span class="sev-dot is-info" aria-hidden="true"></span>Info</li>
+          </ul>
+          <p class="finding-source">
+            Sample from the committed demo: a local page served without a CSP header.
+          </p>
+        </div>
+
+        <figure class="finding" aria-label="Sample finding record">
+          <div class="finding-head">
+            <span class="sev-chip is-low">low</span>
+            <span class="finding-ids">CWE-693 · observed</span>
+          </div>
+          <h4>Missing Content-Security-Policy header</h4>
+          <dl class="finding-meta">
+            <div><dt>asset</dt><dd>http://127.0.0.1:8000/</dd></div>
+            <div><dt>detector</dt><dd>ishastra-http</dd></div>
+            <div><dt>category</dt><dd>missing_csp</dd></div>
+          </dl>
+          <p class="finding-fix">
+            <span>Fix</span>Send a restrictive Content-Security-Policy header where appropriate.
+          </p>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="quote" aria-label="Design principle">
+    <div class="wrap">
+      <blockquote>
+        “If it isn't explicitly authorised, it doesn't happen.”
+        <cite>IshAstra design principle</cite>
+      </blockquote>
+    </div>
+  </section>
+
+  <section class="section band-sand" id="evidence">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="section-label">03 — Evidence</p>
+        <h2>A receipt an auditor can verify offline</h2>
+        <p class="lede">
+          Job results, findings, the HTML report, audit-chain entries and the exact scope
+          document are packed into one zip. The manifest is signed with Ed25519 and every
+          member is pinned by SHA-256, so verification needs no server, no network and no
+          account.
+        </p>
+      </div>
+
+      <div class="code">
+        <div class="code-bar">shell <span>create, then verify elsewhere</span></div>
+<pre><code><span class="cm"># package a finished job with the scope it ran under</span>
+<span class="pr">$</span> ishastra bundle --job &lt;job-id&gt; --scope scope.json \
+    --key scope-signing-key.pem --kid 2026-01 -o evidence.zip
+
+<span class="cm"># verify with the published key set; no service required</span>
+<span class="pr">$</span> ishastra bundle --verify evidence.zip --jwks jwks.json</code></pre>
+      </div>
+
+      <div class="guarantees">
+        <div>
+          <h4>Tampering is rejected</h4>
+          <p>A member that was edited, added or removed after signing fails verification, as does an unsigned bundle.</p>
+        </div>
+        <div>
+          <h4>Bounded before allocation</h4>
+          <p>Bundles are checked against a 256 MiB ceiling before the zip buffer is created, so an oversized job fails instead of exhausting memory.</p>
+        </div>
+        <div>
+          <h4>Evidence, not attestation</h4>
+          <p>The bundle supports control mapping. It is not a certificate, and we do not present it as one.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="benchmarks">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="section-label">04 — Benchmarks</p>
+        <h2>Measured on one machine, published in full</h2>
+        <p class="lede">
+          One 12 vCPU host, a single API process, no tuning. The artifacts ship with the
+          repository, including the runs that failed before they were fixed.
+        </p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="t-bench" role="table">
+          <caption>Committed results; reproduce with the scripts in <span class="mono">scripts/</span></caption>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Workload</th>
+              <th scope="col" role="columnheader">Result</th>
+              <th scope="col" role="columnheader">Conditions</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            <tr role="row">
+              <td role="cell">Scope gate <span class="mono">check()</span></td>
+              <td role="cell">18,863 ops/s · p95 0.1 ms · p99 0.2 ms</td>
+              <td role="cell">DNS stubbed, so this measures the policy engine, not the resolver.</td>
+            </tr>
+            <tr role="row">
+              <td role="cell"><span class="mono">GET /api/health</span></td>
+              <td role="cell">510 req/s · p95 57 ms</td>
+              <td role="cell">500 requests at concurrency 20, zero errors.</td>
+            </tr>
+            <tr role="row">
+              <td role="cell">End-to-end assessment</td>
+              <td role="cell">39.4 jobs/s · p95 504 ms</td>
+              <td role="cell">Four workers against the loopback lab; the gate is under 1 ms of each job.</td>
+            </tr>
+            <tr role="row">
+              <td role="cell">PostgreSQL soak</td>
+              <td role="cell">2,232 / 2,232 jobs · p95 25 ms · p99 43 ms</td>
+              <td role="cell">120 s at 20 offered assessments/s, 4 workers, ~160 MB peak RSS, 6 connections.</td>
+            </tr>
+            <tr role="row">
+              <td role="cell">Warm-standby drill</td>
+              <td role="cell">14.1 ms process-level RTO</td>
+              <td role="cell">Backup, verify, restore, exclusive lease and readiness over a seeded 401 KB database. Excludes failure detection and traffic drain.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note">
+        The 1 h nightly PostgreSQL soak has not been observed yet, and no multi-node
+        performance data exists. Treat these as order-of-magnitude baselines; CPU, adapter
+        mix and finding volume all move the numbers.
+      </p>
+    </div>
+  </section>
+
+  <section class="section limits" id="limits">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="section-label">05 — Limits</p>
+        <h2>What IshAstra does not claim</h2>
+        <p class="lede">
+          Every claim in the project is recorded as verified, partial or unverified, with
+          the test, model or CI job that supports it. The short version is below. If a
+          guarantee is not here, it is not being promised.
+        </p>
+      </div>
+
+      <ul class="limits-list">
+        <li>
+          <strong>No third-party audit or penetration test.</strong>
+          Model checking and adversarial tests are evidence of care. They are not an
+          independent assessment, and we do not call them one.
+        </li>
+        <li>
+          <strong>No SOC 2, ISO 27001 or PCI DSS certificate.</strong>
+          The compliance directory maps controls to features. No auditor has issued
+          anything, and the mapping is labelled as exactly that.
+        </li>
+        <li>
+          <strong>Single-node by default.</strong>
+          In-process and SQLite queues use a per-host worker lease. Run Redis Streams or
+          the PostgreSQL queue for more than one worker.
+        </li>
+        <li>
+          <strong>Database and Redis failover are yours.</strong>
+          The app tier runs active-active under the HA profile. This repository does not
+          fail over PostgreSQL or Redis, and no combined node-loss test is committed.
+        </li>
+        <li>
+          <strong>External tools are not sandboxed.</strong>
+          nmap, Nikto and SQLMap require the egress gateway, then execute on the worker
+          host. Plugin adapters can opt out of enforcement entirely.
+        </li>
+        <li>
+          <strong>Not on PyPI yet.</strong>
+          The release workflow is ready, but no <code>v*</code> tag has been cut. Install
+          from the repository or build the wheel.
+        </li>
+        <li>
+          <strong>Redis delivery is at-least-once.</strong>
+          A database claim prevents duplicate execution, but a crash after the claim does
+          not resume the job automatically.
+        </li>
+        <li>
+          <strong>No capacity promises.</strong>
+          Resource numbers come from one machine. There is no multi-node baseline, so size
+          your deployment against your own load test.
+        </li>
+      </ul>
+
+      <p class="limits-more">
+        The full register, including what changed in each release:
+        <a href="https://github.com/hacker-194/IshAstra/blob/main/CLAIMS.md">CLAIMS.md</a>.
+      </p>
+    </div>
+  </section>
+
+  <section class="section" id="deploy">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="section-label">06 — Deployment</p>
+        <h2>Start on a laptop. Stay on one host. Scale when you mean it.</h2>
+      </div>
+
+      <div class="deploy-rows">
+        <div class="deploy-row">
+          <h3>Demo</h3>
+          <p>One command, SQLite, a generated admin key and a signed scope limited to localhost.</p>
+          <span class="tag">local</span>
+        </div>
+        <div class="deploy-row">
+          <h3>Docker Compose</h3>
+          <p>API, PostgreSQL, Redis, Prometheus, Grafana, Jaeger and nginx. <code>python scripts/generate-secrets.py --compose-env</code> writes the secrets first.</p>
+          <span class="tag">local stack</span>
+        </div>
+        <div class="deploy-row">
+          <h3>Single host</h3>
+          <p>systemd or Compose behind your own TLS terminator, with one database writer lease. The supported pilot topology.</p>
+          <span class="tag">pilot</span>
+        </div>
+        <div class="deploy-row">
+          <h3>Kubernetes</h3>
+          <p>A Helm chart for 1.25+, plus <code>values-ha.yaml</code> for three API pods, three workers, two schedulers and disruption budgets.</p>
+          <span class="tag">Helm</span>
+        </div>
+        <div class="deploy-row">
+          <h3>Oracle Cloud free tier</h3>
+          <p>k0s on Always Free Arm, Neon PostgreSQL, Upstash Redis and a Cloudflare Tunnel. The image is built and smoke-tested in CI; provisioning a real instance is not.</p>
+          <span class="tag is-free">$0 / month</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="quickstart">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="section-label">07 — Quickstart</p>
+        <h2>Four lines to a signed assessment</h2>
+      </div>
+
+      <div class="quick-grid">
+        <div class="code">
+          <div class="code-bar">shell <span>python 3.12+</span></div>
+<pre><code><span class="pr">$</span> git clone https://github.com/hacker-194/IshAstra.git
+<span class="pr">$</span> cd IshAstra
+<span class="pr">$</span> python3 -m venv .venv &amp;&amp; . .venv/bin/activate
+<span class="pr">$</span> pip install -c constraints.txt -e .
+<span class="pr">$</span> ishastra demo</code></pre>
+        </div>
+        <div class="quick-side">
+          <h3>What happens next</h3>
+          <ol>
+            <li>An Ed25519-signed scope limited to localhost is written.</li>
+            <li>An admin API key is generated and printed once.</li>
+            <li>Open <span class="mono">http://127.0.0.1:8000</span> and paste the key.</li>
+            <li>Queue an assessment against a local target and watch the gate decide.</li>
+          </ol>
+          <p style="margin-top:16px;font-size:13px;color:var(--muted)">
+            Full install notes: <a href="https://github.com/hacker-194/IshAstra/blob/main/docs/quickstart/overview.md">Quick start</a>
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <div class="foot-top">
+      <div class="foot-brand">
+        <a class="brand" href="#">
+          <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="#141712"/>
+            <path d="M9 24V10a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v14M6 24h20" fill="none" stroke="#F3F2EC" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="16" cy="17" r="2" fill="#5FBF8F"/>
+          </svg>
+          <span class="brand-name">IshAstra</span>
+        </a>
+        <p>
+          An authorization-first assessment platform, maintained in the open.
+          Claim register, changelog and benchmark artifacts are public.
+        </p>
+      </div>
+      <nav class="foot-links" aria-label="Footer">
+        <a href="https://github.com/hacker-194/IshAstra/tree/main/docs">Documentation</a>
+        <a href="https://github.com/hacker-194/IshAstra/blob/main/ARCHITECTURE.md">Architecture</a>
+        <a href="https://github.com/hacker-194/IshAstra/blob/main/CLAIMS.md">Claim register</a>
+        <a href="https://github.com/hacker-194/IshAstra/blob/main/SECURITY.md">Security policy</a>
+        <a href="https://github.com/hacker-194/IshAstra/blob/main/ACCEPTABLE_USE.md">Acceptable use</a>
+        <a href="https://github.com/hacker-194/IshAstra/discussions">Discussions</a>
+      </nav>
+    </div>
+    <div class="foot-bottom">
+      <span>Apache-2.0 · Copyright 2024–2026 IshAstra Contributors</span>
+      <span>Use is limited to systems you are authorised to test.</span>
+    </div>
+    <p class="colophon">One static file · no trackers · set in Georgia and the system sans</p>
+  </div>
+</footer>
+
+<script>
+  (() => {
+    const head = document.querySelector(".site-head");
+    const hero = document.querySelector(".hero");
+    if (head && hero && "IntersectionObserver" in window) {
+      new IntersectionObserver(
+        ([entry]) => head.classList.toggle("is-scrolled", !entry.isIntersecting),
+        { rootMargin: "-68px 0px 0px 0px" }
+      ).observe(hero);
+    }
+
+    if (!("IntersectionObserver" in window)) {
+      document.documentElement.classList.remove("js");
+      return;
+    }
+
+    try {
+      const reveal = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            entry.target.classList.add(
+              entry.target.classList.contains("layers") ? "is-drawn" : "is-in"
+            );
+            reveal.unobserve(entry.target);
+          }
+        },
+        { rootMargin: "0px 0px -10% 0px" }
+      );
+      document.querySelectorAll(".layers, .record").forEach((el) => reveal.observe(el));
+    } catch {
+      document.documentElement.classList.remove("js");
+    }
+  })();
+</script>
+
+</body>
+</html>

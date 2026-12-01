@@ -210,8 +210,7 @@ If a release introduces regressions:
 
 1. **All `STRIX_*` env vars → `ISHASTRA_*`** — update `.env.production`, Kubernetes secrets, monitoring dashboards
 2. **Scope Gate now mandatory at every boundary** — existing scope documents must add Layer 2/3 config or all targets rejected
-3. **AI Analyst Provider removed** — replace with optional local AI advisor (Ollama)
-4. **Queue mode renamed** — `redis` → `redis-streams`; the accepted modes are `inprocess`, `redis-streams`, `sqlite`, `postgres` and `k8s-jobs`
+3. **Queue mode renamed** — `redis` → `redis-streams`; the accepted modes are `inprocess`, `redis-streams`, `sqlite`, `postgres` and `k8s-jobs`
 5. **Database schema** — run `ishastra migrate` once with a DDL-capable role; the API/worker runtime role needs no schema privileges (no Alembic step)
 6. **RoE extended** — add `rate_limit_rps`, `high_risk_allowed`, `testing_hours`, `required_notifications`, `data_handling`
 7. **Deployment defaults** — SQLite now default, PostgreSQL experimental

@@ -37,7 +37,6 @@ from ishastra.api.schemas import (
 )
 from ishastra.core import jobs, store
 from ishastra.core.adapters import PROFILES
-from ishastra.core.ai import AIError, advise, is_enabled
 from ishastra.core.auth import EncryptedAuthConfig, create_authenticator_from_dict
 from ishastra.core.findings import to_sarif
 from ishastra.core.object_storage import (
@@ -767,28 +766,6 @@ async def build_report(
         },
     }
 
-
-@router.post("/assess/{job_id}/triage")
-async def triage_assessment(
-    job_id: str,
-    tenant: Tenant = Depends(require_auth),
-    _csrf: bool = Depends(validate_csrf_token),
-) -> dict[str, Any]:
-    """Local-model advisory triage for a finished job's findings (advisory only).
-
-    Returns prioritization and remediation questions. Requires ISHASTRA_AI_ENABLED=1.
-    """
-    if not is_enabled():
-        raise HTTPException(status_code=503, detail="AI advisory disabled; set ISHASTRA_AI_ENABLED=1")
-    job = await _get_job_or_404(job_id, tenant)
-    if job["state"] not in ("completed", "partial"):
-        raise HTTPException(status_code=409, detail=f"Job is {job['state']}; triage needs findings")
-    try:
-        prose = advise(job, job["findings"])
-        await audit_async(tenant, {"event": "ai_triage", "job": job_id, "ai_enriched": True})
-        return {"prose": prose, "job_id": job_id, "findings_count": len(job["findings"])}
-    except AIError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from None
 
 
 @router.get(

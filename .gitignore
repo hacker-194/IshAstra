@@ -76,6 +76,10 @@ scope-jwks.json
 # Local agent state
 .freebuff/
 
+# Landing page Node dependencies and test artifacts
+landing/node_modules/
+landing/qa-results/
+
 # Mutation testing artifacts
 mutants/
 values-secrets.yaml

@@ -2,5 +2,17 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - deployment.yaml
+  - deployment-worker.yaml
+  - deployment-scheduler.yaml
   - service.yaml
+  - service-worker.yaml
+  - service-scheduler.yaml
   - pvc.yaml
+  - hpa-api.yaml
+  - hpa-worker.yaml
+  - hpa-scheduler.yaml
+  - pdb-api.yaml
+  - pdb-worker.yaml
+  - pdb-scheduler.yaml
+  - rbac.yaml
+  - networkpolicy.yaml

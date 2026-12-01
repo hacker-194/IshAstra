@@ -20,6 +20,7 @@ from fastapi import FastAPI, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
 
+from ishastra.log_config import configure_logging
 from ishastra.metrics import get_registry, init_metrics
 from ishastra.operator.controllers import (
     AssessmentJobReconciler,
@@ -80,11 +81,8 @@ class AdmissionReview(BaseModel):
 
 
 VALID_PRIORITIES = {"low", "normal", "high", "critical"}
-VALID_ASSESSMENT_PHASES = {"Pending", "Queued", "Running", "Succeeded", "Failed", "Cancelled"}
 VALID_TENANT_STATUSES = {"Active", "Suspended", "Deleted"}
-VALID_TENANT_PHASES = {"Provisioning", "Ready", "Suspended", "Terminating"}
 VALID_POLICY_TIERS = {"free", "starter", "professional", "enterprise", "custom"}
-VALID_POLICY_PHASES = {"Pending", "Ready", "Deprecated"}
 VALID_WEBHOOK_EVENTS = {
     "assessment.started",
     "assessment.completed",
@@ -94,7 +92,6 @@ VALID_WEBHOOK_EVENTS = {
 }
 VALID_FINDING_SEVERITIES = {"critical", "high", "medium", "low", "info"}
 VALID_FINDING_STATUSES = {"open", "in_progress", "resolved", "false_positive", "risk_accepted"}
-VALID_SCANRESULT_PHASES = {"Pending", "Processing", "Completed", "Failed"}
 REQUIRED_SCOPE_FIELDS = {"program", "authorized_by", "authorization_ref"}
 DNS_LABEL_PATTERN = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
 EMAIL_PATTERN = re.compile(r"^[^@]+@[^@]+\.[^@]+$")
@@ -103,26 +100,7 @@ URI_PATTERN = re.compile(r"^https?://")
 
 def _configure_logging(log_level: str = "INFO", log_format: str = "text") -> None:
     """Configure structured JSON logging for the operator."""
-    handler = logging.StreamHandler()
-    if log_format == "json":
-        import json
-
-        class _JsonFormatter(logging.Formatter):
-            def format(self, record: logging.LogRecord) -> str:
-                entry = {
-                    "time": self.formatTime(record),
-                    "level": record.levelname,
-                    "logger": record.name,
-                    "message": record.getMessage(),
-                }
-                if record.exc_info:
-                    entry["exception"] = self.formatException(record.exc_info)
-                return json.dumps(entry)
-
-        handler.setFormatter(_JsonFormatter())
-    else:
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-    logging.basicConfig(level=log_level.upper(), handlers=[handler])
+    configure_logging(log_level.upper(), log_format)
 
 
 def _handle_signal(signum: int, _frame: Any) -> None:
@@ -311,7 +289,7 @@ class WebhookServer:
 
         config = uvicorn.Config(
             app=self.app,
-            host="0.0.0.0",
+            host="0.0.0.0",  # nosec: B104 - k8s webhook server must listen on all interfaces
             port=self.port,
             ssl_certfile=self.cert_file,
             ssl_keyfile=self.key_file,
@@ -1175,7 +1153,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--webhook-port", type=int, default=9443, help="Port for webhook server")
     parser.add_argument(
         "--webhook-cert-dir",
-        default="/tmp/k8s-webhook-server/serving-certs",
+        default="/tmp/k8s-webhook-server/serving-certs",  # nosec: B108 - default dev path, overridden in prod
         help="Directory for webhook certificates",
     )
     parser.add_argument(

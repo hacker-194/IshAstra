@@ -113,7 +113,14 @@ BEGIN
     END IF;
 
     IF is_org_admin() THEN
-        RETURN true;
+        -- Org admin can only access tenants within the same org, not all tenants
+        RETURN EXISTS (
+            SELECT 1 FROM org_memberships om1
+            JOIN org_memberships om2 ON om1.org_id = om2.org_id
+            WHERE om1.tenant_id = current_app_tenant()
+              AND om2.tenant_id = target_tenant
+              AND om1.role IN ('admin', 'owner')
+        );
     END IF;
 
     RETURN target_tenant = current_app_tenant();
@@ -137,22 +144,22 @@ def build_sql(existing_tables: set[str]) -> str:
     for table, column in TENANT_COLUMNS.items():
         if table not in existing_tables:
             continue
-        parts.append(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")
-        parts.append(f"DROP POLICY IF EXISTS {table}_tenant_isolation ON {table};")
+        parts.append(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")  # nosec: B608 - table from constant
+        parts.append(f"DROP POLICY IF EXISTS {table}_tenant_isolation ON {table};")  # nosec: B608
         parts.append(
-            f"CREATE POLICY {table}_tenant_isolation ON {table} "
+            f"CREATE POLICY {table}_tenant_isolation ON {table} "  # nosec: B608
             f"USING (rls_bypass_tenant({column})) "
             f"WITH CHECK (rls_bypass_tenant({column}));"
         )
-        parts.append(f"CREATE INDEX IF NOT EXISTS idx_{table}_tenant_rls ON {table} ({column});")
+        parts.append(f"CREATE INDEX IF NOT EXISTS idx_{table}_tenant_rls ON {table} ({column});")  # nosec: B608
 
     for table in AUTHENTICATED_TABLES:
         if table not in existing_tables:
             continue
-        parts.append(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")
-        parts.append(f"DROP POLICY IF EXISTS {table}_isolation ON {table};")
+        parts.append(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")  # nosec: B608
+        parts.append(f"DROP POLICY IF EXISTS {table}_isolation ON {table};")  # nosec: B608
         parts.append(
-            f"CREATE POLICY {table}_isolation ON {table} "
+            f"CREATE POLICY {table}_isolation ON {table} "  # nosec: B608
             f"USING (current_app_tenant() IS NOT NULL) "
             f"WITH CHECK (current_app_tenant() IS NOT NULL);"
         )
@@ -163,12 +170,12 @@ def build_sql(existing_tables: set[str]) -> str:
 
         check = (
             "is_global_admin() OR EXISTS ("
-            f"SELECT 1 FROM org_memberships om WHERE om.{column} = {table}.{column} "
+            f"SELECT 1 FROM org_memberships om WHERE om.{column} = {table}.{column} "  # nosec: B608 - table/column from constant
             "AND rls_bypass_tenant(om.tenant_id))"
         )
-        parts.append(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")
-        parts.append(f"DROP POLICY IF EXISTS {table}_isolation ON {table};")
-        parts.append(f"CREATE POLICY {table}_isolation ON {table} USING ({check}) WITH CHECK ({check});")
+        parts.append(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;")  # nosec: B608
+        parts.append(f"DROP POLICY IF EXISTS {table}_isolation ON {table};")  # nosec: B608
+        parts.append(f"CREATE POLICY {table}_isolation ON {table} USING ({check}) WITH CHECK ({check});")  # nosec: B608
 
     parts.append(GRANTS_SQL)
     return "\n".join(parts)

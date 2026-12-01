@@ -14,8 +14,6 @@ Data schemas:
 - Reports: HTML string and PDF bytes
 - Findings: list of finding dicts (from Finding.to_dict())
 - Scan results: raw adapter output dict
-
-User instruction: "complete phase 4" (Object storage backend for findings/reports/evidence)
 """
 
 from __future__ import annotations
@@ -708,17 +706,3 @@ def get_object_store() -> ObjectStore:
     if _object_store is None:
         _object_store = create_object_store()
     return _object_store
-
-
-def set_object_store(store: ObjectStore) -> None:
-    """Set the global object store instance (for testing)."""
-    global _object_store
-    _object_store = store
-
-
-async def close_object_store() -> None:
-    """Close the global object store."""
-    global _object_store
-    if _object_store:
-        await _object_store.close()
-        _object_store = None

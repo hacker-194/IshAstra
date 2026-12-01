@@ -8,7 +8,7 @@ capacity commitment.
 
 - 12 vCPU (`11th Gen Intel Core i5-11400H @ 2.70GHz`), Linux
 - Python 3.14.4, SQLite temporary database, loopback detection lab
-- Commit `a6360d1` plus the Phase 1–3 branch changes
+- Commit `a6360d1` plus the 1.0–3.5 changes
 - Single machine, single API process; no tuning
 
 Reproduce with:

@@ -1,19 +1,8 @@
-"""Capability tokens for worker authorization (IshAstra v4.0 Security Spine).
+"""Capability tokens for worker authorization.
 
-Ed25519-signed JWT tokens binding worker to job/scope/policy.
-TTL <= 15 minutes. Revocation via database-backed list.
-
-Called by:
-- src/ishastra/control_plane/dispatcher.py (imports CapabilityIssuer)
-- src/ishastra/security/egress/gateway.py (imports CapabilityVerifier)
-- src/ishastra/execution/worker_manager.py (imports CapabilityToken, CapabilityIssuer)
-- Tests in tests/unit/test_capabilities.py
-
-No existing file serves this purpose - new v4.0 capabilities package for Phase 2.
-
-Data schemas: Re-exports token, issuer, revocation, verifier modules
-
-User instruction: "continue with Workstream D" / "proceed with Phase 2 Vertical Slice"
+Ed25519-signed tokens binding a worker to one job, scope and policy, with a
+15-minute maximum TTL and database-backed revocation. This package re-exports
+the token, issuer, revocation and verifier modules.
 """
 
 from ishastra.security.capabilities.issuer import (

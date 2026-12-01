@@ -181,7 +181,7 @@ class PostgresAssessmentQueue:
         """Remove every queue row. Test helper; never called by the app."""
         db = await self._db()
         async with db.transaction() as conn:
-            await conn.execute(f"DELETE FROM {QUEUE_TABLE}")
+            await conn.execute(f"DELETE FROM {QUEUE_TABLE}")  # nosec: B608 - QUEUE_TABLE is constant
             await conn.execute("DELETE FROM job_attempts")
 
     async def submit(self, job: Job, on_finish: Callable[[Job], None]) -> None:
@@ -205,7 +205,7 @@ class PostgresAssessmentQueue:
                 VALUES ($1, $2, $3, $4, $5, $6, $7, 'queued', $8, $9, $10)
                 ON CONFLICT DO NOTHING
                 RETURNING job_id
-                """,
+                """,  # nosec: B608 - QUEUE_TABLE is constant
                 job.id,
                 tenant,
                 job.target,
@@ -224,9 +224,9 @@ class PostgresAssessmentQueue:
                     self._tenants.pop(job.id, None)
                 log.info("duplicate queue message skipped", extra={"job_id": job.id})
                 return
-            queued = await conn.fetchval(f"SELECT count(*) FROM {QUEUE_TABLE} WHERE state = 'queued'")
+            queued = await conn.fetchval(f"SELECT count(*) FROM {QUEUE_TABLE} WHERE state = 'queued'")  # nosec: B608 - QUEUE_TABLE is constant
             if (queued or 0) > self.queue_max:
-                await conn.execute(f"DELETE FROM {QUEUE_TABLE} WHERE job_id = $1", job.id)
+                await conn.execute(f"DELETE FROM {QUEUE_TABLE} WHERE job_id = $1", job.id)  # nosec: B608 - QUEUE_TABLE is constant
                 with self._lock:
                     self._active.pop(job.id, None)
                     self._on_finish.pop(job.id, None)
@@ -256,7 +256,7 @@ class PostgresAssessmentQueue:
                 SET state = 'cancelled', cancel_requested = TRUE, finished_at = $2
                 WHERE job_id = $1 AND state = 'queued'
                 RETURNING job_id
-                """,
+                """,  # nosec: B608 - QUEUE_TABLE is constant
                 job_id,
                 now,
             )
@@ -266,7 +266,7 @@ class PostgresAssessmentQueue:
                 SET cancel_requested = TRUE
                 WHERE job_id = $1 AND state = 'running'
                 RETURNING job_id
-                """,
+                """,  # nosec: B608 - QUEUE_TABLE is constant
                 job_id,
             )
         with self._lock:
@@ -286,7 +286,7 @@ class PostgresAssessmentQueue:
                 SET state = 'cancelled', cancel_requested = TRUE, finished_at = $2
                 WHERE policy_id = $1 AND state = 'queued'
                 RETURNING job_id
-                """,
+                """,  # nosec: B608 - QUEUE_TABLE is constant
                 policy_id,
                 now,
             )
@@ -296,7 +296,7 @@ class PostgresAssessmentQueue:
                 SET cancel_requested = TRUE
                 WHERE policy_id = $1 AND state = 'running'
                 RETURNING job_id
-                """,
+                """,  # nosec: B608 - QUEUE_TABLE is constant
                 policy_id,
             )
         with self._lock:
@@ -348,7 +348,7 @@ class PostgresAssessmentQueue:
               AND claimed_at IS NOT NULL
               AND visibility_timeout IS NOT NULL
               AND claimed_at + visibility_timeout < $1
-            """,
+            """,  # nosec: B608 - QUEUE_TABLE is constant
             now,
         )
 
@@ -386,7 +386,7 @@ class PostgresAssessmentQueue:
                         FROM next
                         WHERE q.job_id = next.job_id
                         RETURNING q.*
-                        """,
+                        """,  # nosec: B608 - QUEUE_TABLE is constant
                         now,
                         self._worker_id,
                         self.visibility_seconds,
@@ -417,7 +417,7 @@ class PostgresAssessmentQueue:
             except Exception as e:
                 # Check for serialization failure (SQLSTATE 40001)
                 if "40001" in str(e) and attempt < max_retries - 1:
-                    delay = base_delay * (2 ** attempt)
+                    delay = base_delay * (2**attempt)
                     log.debug(
                         "Serialization failure claiming job, retrying in %.3fs (attempt %d/%d)",
                         delay,
@@ -506,7 +506,7 @@ class PostgresAssessmentQueue:
                     claimed_at = NULL, claimed_by = NULL, visibility_timeout = NULL
                 WHERE job_id = $4 AND state = 'running' AND claimed_by = $5
                 RETURNING job_id
-                """,
+                """,  # nosec: B608 - QUEUE_TABLE is constant
                 state,
                 job.error or "",
                 now,
@@ -545,7 +545,7 @@ class PostgresAssessmentQueue:
                     claimed_at = NULL, claimed_by = NULL, visibility_timeout = NULL
                 WHERE job_id = $1 AND state = 'running' AND claimed_by = $4
                 RETURNING retries, max_attempts
-                """,
+                """,  # nosec: B608 - QUEUE_TABLE is constant
                 job_id,
                 error,
                 now,
@@ -598,7 +598,7 @@ class PostgresAssessmentQueue:
                                            THEN $2::double precision ELSE NULL END,
                         claimed_at = NULL, claimed_by = NULL, visibility_timeout = NULL
                     WHERE state = 'running' AND claimed_by = $1
-                    """,
+                    """,  # nosec: B608 - QUEUE_TABLE is constant
                     self._worker_id,
                     time.time(),
                 )

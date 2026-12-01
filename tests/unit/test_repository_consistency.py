@@ -128,7 +128,7 @@ def test_package_and_chart_versions_match() -> None:
     pyproject = re.search(r'^version = "([^"]+)"', _read("pyproject.toml"), re.MULTILINE)
     chart = re.search(r"^version: (\S+)", _read("deploy/helm/ishastra/Chart.yaml"), re.MULTILINE)
     assert pyproject and chart
-    # Helm requires SemVer (4.0.0-rc1); the package reports PEP 440 (4.0.0rc1).
+    # Helm uses SemVer; both versions must agree with the package.
     assert pyproject.group(1) == chart.group(1).replace("-", "") == __version__
 
 

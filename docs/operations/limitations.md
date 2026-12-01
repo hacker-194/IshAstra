@@ -1,6 +1,6 @@
 # Limitations
 
-Known edges of the current release (`4.0.0-rc1`). Each is a deliberate trade
+Known edges of the current release (`4.0.0`). Each is a deliberate trade
 off, not an undiscovered bug.
 
 ## Scope and authorization

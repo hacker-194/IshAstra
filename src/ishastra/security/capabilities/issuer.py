@@ -3,20 +3,14 @@
 Generates Ed25519-signed capability tokens for worker authorization.
 Manages signing key rotation and revocation list persistence.
 
-Called by:
-- src/ishastra/control_plane/dispatcher.py (Dispatcher issues tokens for jobs)
-- src/ishastra/api/routers/assessments.py (API endpoint for manual token issuance)
-- Tests in tests/unit/test_capability_issuer.py
-
-No existing file serves this purpose - new v4.0 capability issuer for Phase 2.
+Used by:
+- src/ishastra/control_plane/dispatcher.py (issues tokens for jobs)
 
 Data schemas:
-- Reads: Ed25519 private key from config, Scope from engagement policy, policy/RoE hashes
-- Writes: CapabilityToken to worker env, revocation entries to database (capability_revocations table)
+- Reads: Ed25519 private key, Scope from the engagement policy, policy/RoE hashes
+- Writes: CapabilityToken to the worker env, revocation rows to the database
 - Revocation schema: jti, key_id, reason, revoked_at, revoked_by
 - Token registry: capability_tokens table for bulk revocation tracking
-
-User instruction: "continue with Workstream D" / "proceed with Phase 2 Vertical Slice"
 """
 
 from __future__ import annotations

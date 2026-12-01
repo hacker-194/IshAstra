@@ -872,3 +872,20 @@ class TestRunAssessList:
             result = _run_assess_list(args)
             assert result == 0
             mock_asyncio_run.assert_called_once()
+
+
+def test_require_disk_space_rejects_when_insufficient(tmp_path):
+    from ishastra.cli import _require_disk_space
+
+    with patch("ishastra.cli.shutil.disk_usage") as usage:
+        usage.return_value.free = 10
+        with pytest.raises(ValueError, match="not enough disk space"):
+            _require_disk_space(tmp_path / "out.zip", 11)
+
+
+def test_require_disk_space_allows_when_enough(tmp_path):
+    from ishastra.cli import _require_disk_space
+
+    with patch("ishastra.cli.shutil.disk_usage") as usage:
+        usage.return_value.free = 10
+        _require_disk_space(tmp_path / "out.zip", 10)

@@ -44,9 +44,6 @@ EVENT_EXCEPTION_REJECTED = "exception_rejected"
 EVENT_EXCEPTION_EXPIRED = "exception_expired"
 
 
-DEFAULT_EXPIRATION_CHECK_INTERVAL = 3600
-
-
 @dataclass
 class ExceptionNotification:
     """Notification payload for exception lifecycle events."""
@@ -93,7 +90,7 @@ async def get_pending_exceptions(*, tenant: str | None = None) -> list[dict[str,
                        exception_note, exception_requested_at, exception_decided_at
                   FROM finding_records
                   {where}
-                  ORDER BY exception_until""",
+                  ORDER BY exception_until""",  # nosec: B608 - parameterized query, {where} is static
             *params,
         )
     return [dict(row) for row in rows]
@@ -127,7 +124,7 @@ async def expire_exceptions(*, tenant: str | None = None) -> int:
                        exception_reason, exception_requested_by, exception_decided_by,
                        exception_note, exception_requested_at, exception_decided_at
                   FROM finding_records
-                  {where}""",
+                  {where}""",  # nosec: B608 - parameterized query, {where} is static
             *params,
         )
 

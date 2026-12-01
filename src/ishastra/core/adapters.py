@@ -21,7 +21,6 @@ import shutil
 import subprocess
 import threading
 import time
-import warnings
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
@@ -77,24 +76,6 @@ from ishastra.core.template_allowlist import TemplateAllowlistError, get_allowli
 from ishastra.core.urls import parse_url
 
 log = logging.getLogger(__name__)
-
-# Track deprecated in-process adapter imports
-_DEPRECATED_ADAPTERS_WARNED = False
-
-
-def _warn_deprecated_adapter_import(adapter_name: str) -> None:
-    """Emit deprecation warning for in-process adapter imports."""
-    global _DEPRECATED_ADAPTERS_WARNED
-    if not _DEPRECATED_ADAPTERS_WARNED:
-        warnings.warn(
-            f"In-process adapter imports are deprecated. "
-            f"Use out-of-process plugins via ishastra.core.plugin_runner instead. "
-            f"Adapter '{adapter_name}' will be removed in v4.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        _DEPRECATED_ADAPTERS_WARNED = True
-
 
 WEB_CHECKS: dict[str, tuple[str, str, str, str]] = {
     "sqli": (

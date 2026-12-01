@@ -69,7 +69,8 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "private key",
         re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----"),
     ),
-    ("aws access key id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    # AWS access key ID - exclude documented examples containing EXAMPLE or XAMPLE
+    ("aws access key id", re.compile(r"\b(?:AKIA|ASIA)(?!.*(?:EXAMPLE|XAMPLE))[0-9A-Z]{16}\b")),
     ("github token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b")),
     ("github fine-grained token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{40,}\b")),
     ("slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
@@ -78,6 +79,15 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
     ),
     ("google api key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    # Stripe live key
+    ("stripe live key", re.compile(r"\bsk_live_[A-Za-z0-9]{24,}\b")),
+    # Tracked generated secret files (values-secrets.yaml, .env.secrets, etc.)
+    # This pattern is checked against the relative file path, not content.
+    # Helm chart templates are source, not generated secrets, so allow them.
+    (
+        "tracked generated secret file",
+        re.compile(r"(?:values-secrets\.yaml|\.env\.secrets|(?<!templates/)secrets\.yaml)$"),
+    ),
 )
 
 
@@ -135,14 +145,20 @@ def scan(root: Path) -> list[tuple[str, int, str, str]]:
         except OSError:
             continue
         lines = text.splitlines()
+        relative_str = str(relative)
         for kind, pattern in PATTERNS:
+            # Tracked secret file pattern checks against the relative file path, not content
+            if kind == "tracked generated secret file":
+                if pattern.search(relative_str):
+                    findings.append((relative_str, 1, kind, relative_str))
+                continue
             for match in pattern.finditer(text):
                 if kind == "private key" and len(text) - match.end() < 64:
                     continue
                 line = text.count("\n", 0, match.start()) + 1
                 if line <= len(lines) and ALLOW_MARKER in lines[line - 1]:
                     continue
-                findings.append((str(relative), line, kind, _mask(match.group(0))))
+                findings.append((relative_str, line, kind, _mask(match.group(0))))
     return findings
 
 

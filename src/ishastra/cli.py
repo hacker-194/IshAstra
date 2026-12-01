@@ -6,10 +6,10 @@ import argparse
 import contextlib
 import hashlib
 import json
-import logging
 import os
 import re
 import secrets
+import shutil
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,30 +24,20 @@ from ishastra.core import scope as scope_module
 from ishastra.core import store
 from ishastra.core.findings import to_sarif
 from ishastra.locale import LocaleCode, TemplateContext
+from ishastra.log_config import configure_logging
 from ishastra.report_pdf import render_pdf_report
 
 
-class _JsonFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        entry = {
-            "time": self.formatTime(record),
-            "level": record.levelname,
-            "logger": record.name,
-            "message": record.getMessage(),
-        }
-        if record.exc_info:
-            entry["exception"] = self.formatException(record.exc_info)
-        return json.dumps(entry)
-
-
 def _configure_logging(settings: Settings) -> None:
-    handler = logging.StreamHandler()
-    handler.setFormatter(
-        _JsonFormatter()
-        if settings.log_format == "json"
-        else logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-    )
-    logging.basicConfig(level=settings.log_level, handlers=[handler])
+    configure_logging(settings.log_level, settings.log_format)
+
+
+def _require_disk_space(path: Path, required_bytes: int) -> None:
+    """Refuse to write when the destination filesystem cannot hold the output."""
+    probe = path.parent if path.parent.exists() else Path.cwd()
+    free = shutil.disk_usage(probe).free
+    if free < required_bytes:
+        raise ValueError(f"not enough disk space for {path}: need {required_bytes} bytes, {free} available")
 
 
 def _build_auth_config(args: argparse.Namespace) -> dict[str, Any] | None:
@@ -774,15 +764,14 @@ def _run_evidence(args: argparse.Namespace) -> int:
             "integrity": {"chain_valid": True, "chain_hash": ""},
         }
         try:
-            pdf_bytes = render_pdf_report(
-                report, output_path=args.output, locale_code=locale_code, context=context
-            )
+            pdf_bytes = render_pdf_report(report, output_path=None, locale_code=locale_code, context=context)
             if args.output:
-                print(f"PDF report written to {args.output}", file=sys.stderr)
+                output_path = Path(args.output).expanduser().resolve()
+                _require_disk_space(output_path, len(pdf_bytes))
+                output_path.write_bytes(pdf_bytes)
+                print(f"PDF report written to {output_path}", file=sys.stderr)
             else:
-                import sys as _sys
-
-                _sys.stdout.buffer.write(pdf_bytes)
+                sys.stdout.buffer.write(pdf_bytes)
             return 0
         except RuntimeError as exc:
             print(f"error: {exc}", file=sys.stderr)
@@ -793,7 +782,9 @@ def _run_evidence(args: argparse.Namespace) -> int:
 
     if args.output:
         output_path = Path(args.output).expanduser().resolve()
-        if args.format == "pdf" and isinstance(output, bytes):
+        payload_size = len(output) if isinstance(output, bytes) else len(output.encode("utf-8"))
+        _require_disk_space(output_path, payload_size)
+        if isinstance(output, bytes):
             output_path.write_bytes(output)
         else:
             output_path.write_text(output)
@@ -1024,7 +1015,7 @@ def _run_worker(args: argparse.Namespace) -> int:
     os.environ["ISHASTRA_WORKERS"] = str(getattr(args, "concurrency", 1))
     os.environ["ISHASTRA_QUEUE_MAX"] = str(getattr(args, "queue_max", 1000))
 
-    os.environ["ISHASTRA_WORKER_HEALTH_HOST"] = "0.0.0.0"
+    os.environ["ISHASTRA_WORKER_HEALTH_HOST"] = "0.0.0.0"  # nosec: B104 - worker health endpoint
     os.environ["ISHASTRA_WORKER_HEALTH_PORT"] = "8080"
 
     from ishastra.core.worker_runner import main as worker_main
@@ -1619,6 +1610,7 @@ def _run_bundle(args: argparse.Namespace) -> int:
         report_html=render_html_report(report),
     )
     out = Path(args.out or f"evidence-{args.job}.zip")
+    _require_disk_space(out, len(data))
     out.write_bytes(data)
     print(f"wrote {out} ({len(data)} bytes, {len(audit)} audit entries)")
     return 0
@@ -2201,15 +2193,14 @@ def _run_report(args: argparse.Namespace) -> int:
 
     if args.format == "pdf":
         try:
-            pdf_bytes = render_pdf_report(
-                report, output_path=args.output, locale_code=locale_code, context=context
-            )
+            pdf_bytes = render_pdf_report(report, output_path=None, locale_code=locale_code, context=context)
             if args.output:
-                print(f"PDF report written to {args.output}", file=sys.stderr)
+                output_path = Path(args.output).expanduser().resolve()
+                _require_disk_space(output_path, len(pdf_bytes))
+                output_path.write_bytes(pdf_bytes)
+                print(f"PDF report written to {output_path}", file=sys.stderr)
             else:
-                import sys as _sys
-
-                _sys.stdout.buffer.write(pdf_bytes)
+                sys.stdout.buffer.write(pdf_bytes)
             return 0
         except RuntimeError as exc:
             print(f"error: {exc}", file=sys.stderr)
@@ -2826,7 +2817,7 @@ jobs:
 """
 
 
-def main(argv: list[str] | None = None) -> None:
+def _main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="ishastra", description="Ishastra security assessment platform")
     parser.add_argument("--version", action="version", version=f"ishastra {__version__}")
 
@@ -3293,7 +3284,7 @@ def main(argv: list[str] | None = None) -> None:
     gateway_parser = worker_subparsers.add_parser(
         "gateway", help="Run the egress gateway (CONNECT proxy) for worker network"
     )
-    gateway_parser.add_argument("--listen-host", default="0.0.0.0", help="Listen address (default: 0.0.0.0)")
+    gateway_parser.add_argument("--listen-host", default="0.0.0.0", help="Listen address (default: 0.0.0.0)")  # nosec: B104 - gateway binds per args
     gateway_parser.add_argument("--listen-port", type=int, default=8080, help="Listen port (default: 8080)")
     gateway_parser.set_defaults(func=_run_gateway)
 
@@ -3891,6 +3882,14 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(_run_dr(args))
     else:
         parser.error(f"unknown command: {args.command}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    """CLI entry point: report configuration errors as a clean exit, not a traceback."""
+    try:
+        _main(argv)
+    except ValueError as exc:
+        sys.exit(f"error: {exc}")
 
 
 if __name__ == "__main__":

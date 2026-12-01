@@ -133,7 +133,7 @@ class RevocationList:
     def __init__(self, database: Database):
         self.db = database
         self._cache: dict[str, bool] = {}
-        self._cache_ttl = 300  # 5 minutes
+        self._cache_ttl = 30  # 30 seconds (reduced from 5 minutes to limit replay window)
         self._cache_time = 0.0
 
     async def _run_ddl(self, sql: str) -> None:
@@ -206,8 +206,12 @@ class RevocationList:
     def _maybe_refresh_cache(self) -> None:
         """Refresh cache if TTL expired."""
         if time.time() - self._cache_time > self._cache_ttl:
-            self._cache.clear()
-            self._cache_time = time.time()
+            self.invalidate_cache()
+
+    def invalidate_cache(self) -> None:
+        """Invalidate the revocation cache immediately (e.g., after revocation)."""
+        self._cache.clear()
+        self._cache_time = time.time()
 
     async def register_token(
         self,
@@ -270,11 +274,11 @@ class RevocationList:
         params = (jti, key_id, reason, now, revoked_by, job_id, engagement_id, tenant_id)
         async with self.db.transaction() as conn:
             if await self._inserted(conn, sql, params):
-                self._cache[jti] = True
+                self.invalidate_cache()
                 log.info("revoked capability token", extra={"jti": jti, "key_id": key_id, "reason": reason})
                 return True
 
-        self._cache[jti] = True
+        self.invalidate_cache()
         return False
 
     async def is_revoked(self, jti: str) -> bool:
@@ -323,12 +327,13 @@ class RevocationList:
                 )
                 if inserted:
                     revoked_count += 1
-                    self._cache[jti] = True
 
         sql_update = "UPDATE capability_tokens SET revoked = 1 WHERE job_id = ?"
         async with self.db.transaction() as conn:
             await self._run(conn, sql_update, (job_id,))
 
+        if revoked_count > 0:
+            self.invalidate_cache()
         log.info("revoked tokens for job", extra={"job_id": job_id, "count": revoked_count})
         return revoked_count
 
@@ -364,12 +369,13 @@ class RevocationList:
                 )
                 if inserted:
                     revoked_count += 1
-                    self._cache[jti] = True
 
         sql_update = "UPDATE capability_tokens SET revoked = 1 WHERE engagement_id = ?"
         async with self.db.transaction() as conn:
             await self._run(conn, sql_update, (engagement_id,))
 
+        if revoked_count > 0:
+            self.invalidate_cache()
         log.info(
             "revoked tokens for engagement",
             extra={"engagement_id": engagement_id, "count": revoked_count},
@@ -408,12 +414,13 @@ class RevocationList:
                 )
                 if inserted:
                     revoked_count += 1
-                    self._cache[jti] = True
 
         sql_update = "UPDATE capability_tokens SET revoked = 1 WHERE tenant_id = ?"
         async with self.db.transaction() as conn:
             await self._run(conn, sql_update, (tenant_id,))
 
+        if revoked_count > 0:
+            self.invalidate_cache()
         log.info("revoked tokens for tenant", extra={"tenant_id": tenant_id, "count": revoked_count})
         return revoked_count
 

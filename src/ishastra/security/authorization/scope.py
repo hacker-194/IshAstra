@@ -55,22 +55,72 @@ CURRENT_SCHEMA_VERSION = 2
 MIN_SUPPORTED_VERSION = 1
 MAX_SUPPORTED_VERSION = 2
 
-# Python/platform matrix: supported versions and configurations
-# This gates Phase 5 decisions on API backward compatibility
-SUPPORTED_PYTHON_VERSIONS = ("3.10", "3.11", "3.12", "3.13")
-SUPPORTED_PLATFORMS = ("linux-glibc", "linux-musl", "darwin")
-ALPINE_MUSL_COMPATIBLE = True  # notes Alpine musl glibc considerations
+# Resolution cache for DNS lookups within a job and across jobs with short TTL
+# This avoids repeated DNS lookups for the same host during a scan. The per-job
+# cache is active only between begin_resolution_cache()/end_resolution_cache();
+# outside a job only the short TTL cache is used.
+_resolution_cache: contextvars.ContextVar[dict[str, list[str]] | None] = contextvars.ContextVar(
+    "resolution_cache", default=None
+)
+_resolution_ttl: dict[str, tuple[float, list[str]]] = {}
 
-# Rootless runtime availability
-# Docker rootless / Podman rootless: noted for Phase 6 deployment considerations
-ROOTLESS_RUNTIME_AVAILABLE = True  # verified: rootless Docker works on this host
 
-# Scanner redistribution
-# How IshAstra deals with scanner redistribution of findings:
-# - Findings are deduped by (job_id, fingerprint) primary key
-# - Scope gates apply at the gate layer before redistribution
-# - Redistributed findings retain original scope authorization
-SCANNER_REDISTRIBUTION_POLICY = "dedupe_by_fingerprint_with_scope_gate"
+def clear_resolution_cache() -> None:
+    """Clear all resolution caches (per-job and cross-job TTL)."""
+    _resolution_cache.set(None)
+    _resolution_ttl.clear()
+
+
+def _resolve_cache_ttl() -> float:
+    """Get the resolution cache TTL from settings, defaulting to 5 seconds."""
+    try:
+        from ishastra.config import get_settings
+
+        settings = get_settings()
+        return float(getattr(settings, "scope_resolve_cache_ttl_seconds", 5.0))
+    except Exception:
+        return 5.0
+
+
+def begin_resolution_cache() -> contextvars.Token[dict[str, list[str]] | None]:
+    """Start a new per-job resolution cache.
+
+    Returns a token that must be passed to end_resolution_cache() to restore
+    the previous cache state.
+    """
+    return _resolution_cache.set({})
+
+
+def end_resolution_cache(token: contextvars.Token[dict[str, list[str]] | None]) -> None:
+    """End the per-job resolution cache and restore the previous one."""
+    _resolution_cache.reset(token)
+
+
+def _get_cached_resolution(host: str) -> list[str] | None:
+    """Get a cached resolution for host, checking per-job cache then TTL cache."""
+    per_job = _resolution_cache.get()
+    if per_job is not None and host in per_job:
+        return per_job[host]
+    now = time.monotonic()
+    if host in _resolution_ttl:
+        expiry, addresses = _resolution_ttl[host]
+        if now < expiry:
+            return addresses
+        del _resolution_ttl[host]
+    return None
+
+
+def _cache_resolution(host: str, addresses: list[str]) -> None:
+    """Cache a resolution result in the per-job cache and the cross-job TTL cache."""
+    if not addresses:
+        # Don't cache failed resolutions
+        return
+    per_job = _resolution_cache.get()
+    if per_job is not None:
+        per_job[host] = addresses
+    ttl = _resolve_cache_ttl()
+    if ttl > 0:
+        _resolution_ttl[host] = (time.monotonic() + ttl, addresses)
 
 
 @dataclass(frozen=True)
@@ -310,6 +360,9 @@ async def resolve(host: str, port: int | None = None) -> list[str]:
     to avoid blocking the event loop.
     """
     global _resolution_semaphore
+    cached = _get_cached_resolution(host)
+    if cached is not None:
+        return cached
     if not _host_bucket_allow(host):
         return []
     if _resolution_semaphore is None:
@@ -322,7 +375,9 @@ async def resolve(host: str, port: int | None = None) -> list[str]:
                 loop.getaddrinfo(host, port or 443, proto=socket.IPPROTO_TCP),
                 timeout=RESOLVE_TIMEOUT,
             )
-            return [str(info[4][0]) for info in infos]
+            addresses = [str(info[4][0]) for info in infos]
+            _cache_resolution(host, addresses)
+            return addresses
         except (OSError, UnicodeError, TimeoutError):
             return []
 
@@ -333,6 +388,9 @@ def resolve_sync(host: str, port: int | None = None) -> list[str]:
     Uses blocking socket.getaddrinfo directly with a timeout via
     socket.setdefaulttimeout. No daemon threads involved.
     """
+    cached = _get_cached_resolution(host)
+    if cached is not None:
+        return cached
     if not _host_bucket_allow(host):
         return []
     try:
@@ -340,7 +398,9 @@ def resolve_sync(host: str, port: int | None = None) -> list[str]:
         socket.setdefaulttimeout(RESOLVE_TIMEOUT)
         try:
             infos = socket.getaddrinfo(host, port or 443, proto=socket.IPPROTO_TCP)
-            return [str(info[4][0]) for info in infos]
+            addresses = [str(info[4][0]) for info in infos]
+            _cache_resolution(host, addresses)
+            return addresses
         finally:
             socket.setdefaulttimeout(old_timeout)
     except (OSError, UnicodeError):
@@ -456,10 +516,19 @@ def _pattern_covers(parent: str, child: str) -> bool:
 
     Scope patterns are exact hosts or ``*.domain`` (subdomains only), so a
     wildcard parent covers an equal pattern and any host ending in its suffix.
+    Matching is done at the DNS label level to prevent bypasses like
+    example.com.attacker.com matching *.example.com.
     """
     if parent == child:
         return True
-    return parent.startswith("*.") and child.endswith(parent[1:])
+    if parent.startswith("*."):
+        parent_suffix = parent[2:]  # e.g., "example.com" from "*.example.com"
+        parent_labels = parent_suffix.split(".")
+        child_labels = child.split(".")
+        # Child must have at least one more label than parent (subdomain, not apex)
+        # and child's trailing labels must equal parent's labels
+        return len(child_labels) > len(parent_labels) and child_labels[-len(parent_labels) :] == parent_labels
+    return False
 
 
 def _intersect_values(one: tuple[Any, ...], other: tuple[Any, ...], label: str) -> tuple[Any, ...]:
@@ -885,10 +954,18 @@ class Scope:
 
     def _listed(self, host: str, patterns: tuple[str, ...]) -> bool:
         host = host.strip().lower().strip(".")
+        host_labels = host.split(".")
         for pattern in patterns:
             pattern = pattern.strip().lower().strip(".")
             if pattern.startswith("*."):
-                if host.endswith(pattern[1:]) and host != pattern[2:]:
+                suffix = pattern[2:]  # e.g., "example.com" from "*.example.com"
+                suffix_labels = suffix.split(".")
+                # Host matches if it has at least one more label than suffix
+                # and its trailing labels equal the suffix labels
+                if (
+                    len(host_labels) > len(suffix_labels)
+                    and host_labels[-len(suffix_labels) :] == suffix_labels
+                ):
                     return True
             elif host == pattern:
                 return True

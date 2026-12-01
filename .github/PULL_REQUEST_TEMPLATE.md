@@ -29,6 +29,8 @@
 - [ ] Helm Chart (`deploy/helm/ishastra/`)
 - [ ] Documentation (`docs/`)
 - [ ] Tests (`tests/`)
+- [ ] Landing/Frontend (`landing/`)
+- [ ] Kubernetes/Deployment (`k8s/`, `deploy/`)
 - [ ] Other: _____
 
 ## Testing
@@ -48,6 +50,7 @@
 - [ ] No secrets or credentials committed
 - [ ] CHANGELOG.md updated (if user-facing)
 - [ ] Migration script added (if DB schema changed)
+- [ ] Security review considered (scope gate, auth, redaction, secrets)
 
 ## Screenshots/Logs (if applicable)
 

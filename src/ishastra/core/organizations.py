@@ -230,65 +230,6 @@ MIGRATIONS_ORG_HIERARCHY: list[tuple[int, str]] = [
 ]
 
 
-MIGRATIONS_ORG_HIERARCHY_PG: list[tuple[int, str]] = [
-    (
-        21,
-        """
-    CREATE TABLE IF NOT EXISTS organizations_v2 (
-        org_id         TEXT PRIMARY KEY,
-        name           TEXT NOT NULL,
-        slug           TEXT NOT NULL UNIQUE,
-        settings       TEXT NOT NULL DEFAULT '{}',
-        tier           TEXT NOT NULL,
-        created_at     DOUBLE PRECISION NOT NULL,
-        updated_at     DOUBLE PRECISION NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS organizations_by_slug ON organizations_v2 (slug);
-
-    INSERT INTO organizations_v2 (org_id, name, slug, settings, tier, created_at, updated_at)
-    SELECT org_id, name, LOWER(REPLACE(name, ' ', '-')), '{}', tier, created_at, updated_at
-    FROM organizations WHERE NOT EXISTS (SELECT 1 FROM organizations_v2 WHERE org_id = organizations.org_id);
-
-    DROP TABLE IF EXISTS organizations;
-    ALTER TABLE organizations_v2 RENAME TO organizations;
-    """,
-    ),
-    (
-        22,
-        """
-    CREATE TABLE IF NOT EXISTS teams (
-        team_id        TEXT PRIMARY KEY,
-        org_id         TEXT NOT NULL REFERENCES organizations (org_id) ON DELETE CASCADE,
-        name           TEXT NOT NULL,
-        slug           TEXT NOT NULL,
-        role_mappings  TEXT NOT NULL DEFAULT '{}',
-        created_at     DOUBLE PRECISION NOT NULL,
-        UNIQUE(org_id, slug)
-    );
-    CREATE INDEX IF NOT EXISTS teams_by_org ON teams (org_id);
-    """,
-    ),
-    (
-        23,
-        """
-    CREATE TABLE IF NOT EXISTS memberships (
-        membership_id  TEXT PRIMARY KEY,
-        org_id         TEXT NOT NULL REFERENCES organizations (org_id) ON DELETE CASCADE,
-        team_id        TEXT REFERENCES teams (team_id) ON DELETE SET NULL,
-        user_id        TEXT NOT NULL,
-        role           TEXT NOT NULL,
-        status         TEXT NOT NULL DEFAULT 'active',
-        joined_at      DOUBLE PRECISION NOT NULL,
-        UNIQUE(org_id, team_id, user_id)
-    );
-    CREATE INDEX IF NOT EXISTS memberships_by_org ON memberships (org_id);
-    CREATE INDEX IF NOT EXISTS memberships_by_team ON memberships (team_id);
-    CREATE INDEX IF NOT EXISTS memberships_by_user ON memberships (user_id);
-    """,
-    ),
-]
-
-
 async def create_org(
     *,
     name: str,
@@ -406,7 +347,7 @@ async def update_org(
         params.append(str(time.time()))
         params.append(org_id)
 
-        await store._execute(conn, f"UPDATE organizations SET {', '.join(updates)} WHERE org_id = ?", *params)
+        await store._execute(conn, f"UPDATE organizations SET {', '.join(updates)} WHERE org_id = ?", *params)  # nosec: B608 - column names from fixed set
 
         updated = await store._fetchone(conn, "SELECT * FROM organizations WHERE org_id = ?", org_id)
     return Organization.from_row(updated) if updated else None
@@ -546,7 +487,7 @@ async def update_team(
             return Team.from_row(row)
 
         params.append(team_id)
-        await store._execute(conn, f"UPDATE teams SET {', '.join(updates)} WHERE team_id = ?", *params)
+        await store._execute(conn, f"UPDATE teams SET {', '.join(updates)} WHERE team_id = ?", *params)  # nosec: B608 - column names from fixed set
 
         updated = await store._fetchone(conn, "SELECT * FROM teams WHERE team_id = ?", team_id)
     return Team.from_row(updated) if updated else None

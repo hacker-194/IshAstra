@@ -1,6 +1,6 @@
 # Changelog
 
-## 4.0.0-rc1 - 2026-11-24
+## 4.0.0 - 2026-12-01
 
 ### Added
 
@@ -19,7 +19,38 @@
 
 ### Changed
 
-- Version bumped to 4.0.0-rc1.
+- Version bumped to `4.0.0`; this is the first stable release, superseding
+  `4.0.0-rc1`.
+
+### Fixed
+
+- The container image now starts. The runtime stage uses the same Python 3.12
+  base as the builder; the previous distroless base left the virtualenv
+  interpreter dangling.
+- Worker containers can write their workspace when the service runs as a
+  non-root user.
+- CLI configuration errors print one actionable line instead of a traceback.
+- The Helm template `templates/secrets.yaml` no longer trips the repository
+  secret scanner.
+- The runtime image no longer ships `pip`, removing its build-time CVEs from
+  the production filesystem.
+- `mkdocs build --strict` passes; two documentation links pointed outside
+  `docs/`.
+
+### Removed
+
+- Unwired resource-management modules (`artifact_lifecycle`, `storage_quota`,
+  `db_optimize`, `resource_profiles`, `streaming`, `evidence_storage`) together
+  with their tests and benchmark, and the documentation claims that described
+  them as verified.
+- Unreachable native integration connectors (`slack`, `sentinel`,
+  `github_issues`) and their duplicated base/registry classes. Alerting remains
+  available through the validated generic webhook monitor.
+
+### Added
+
+- A disk-space preflight before bundle, evidence-pack and report writes fails
+  with a clear error when the destination cannot hold the output.
 
 ### Security
 

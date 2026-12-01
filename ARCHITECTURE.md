@@ -254,7 +254,7 @@ POST /api/assess {target, profile}
 GET /api/assess/{id} → coverage, findings, verdict
 ```
 
-## Phase 2: Security Spine
+## Security Spine
 
 ### 9. Capability Tokens (`src/ishastra/security/capabilities/`)
 

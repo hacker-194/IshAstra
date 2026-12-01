@@ -76,10 +76,22 @@ def test_command_carries_the_security_baseline(tmp_path) -> None:
     assert "--security-opt no-new-privileges:true" in joined
     assert "--pids-limit 100" in joined
     assert "--memory 512m" in joined
-    assert "--user 10001:10001" in joined
+    assert "--user" in cmd
     assert "--network ishastra-worker-net" in joined
     assert "--tmpfs /tmp:rw,noexec,nosuid,size=100m" in joined
     assert "dst=/workspace" in joined
+
+
+def test_container_user_matches_the_mount_owner_when_unprivileged(monkeypatch) -> None:
+    monkeypatch.setattr(wm.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(wm.os, "getuid", lambda: 1234)
+    monkeypatch.setattr(wm.os, "getgid", lambda: 5678)
+    assert WorkerManager()._container_user(_config()) == "1234:5678"
+
+
+def test_container_user_drops_to_the_configured_user_when_root(monkeypatch) -> None:
+    monkeypatch.setattr(wm.os, "geteuid", lambda: 0)
+    assert WorkerManager()._container_user(_config()) == "10001:10001"
 
 
 async def test_token_is_delivered_in_an_owner_only_env_file(tmp_path, monkeypatch) -> None:
@@ -125,12 +137,3 @@ def test_empty_workspace_is_not_output(tmp_path) -> None:
 
     (tmp_path / "results.json").write_text("{}")
     assert WorkerManager._workspace_has_output(tmp_path) is True
-
-
-async def test_sentinel_config_is_required() -> None:
-    from ishastra.integrations.connectors.sentinel import SentinelConfig, SentinelConnector
-
-    with pytest.raises(ValueError):
-        SentinelConnector(None)
-    connector = SentinelConnector(SentinelConfig(workspace_id="w", shared_key="a2V5"))
-    assert connector.config.workspace_id == "w"

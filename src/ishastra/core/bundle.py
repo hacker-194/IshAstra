@@ -25,7 +25,6 @@ import io
 import json
 import zipfile
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from cryptography.exceptions import InvalidSignature
@@ -65,18 +64,6 @@ def _compute_hash(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _compute_file_hash(path: str | Path) -> str:
-    """Compute SHA-256 hash of a file incrementally."""
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        while True:
-            chunk = f.read(1024 * 1024)
-            if not chunk:
-                break
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def build_bundle(
     *,
     job: dict[str, Any],
@@ -107,9 +94,7 @@ def build_bundle(
         "version": VERSION,
         "created_at": created_at or datetime.now(UTC).isoformat(),
         "job_id": str(job.get("id") or ""),
-        "files": {
-            name: {"sha256": _compute_hash(raw), "size": len(raw)} for name, raw in files.items()
-        },
+        "files": {name: {"sha256": _compute_hash(raw), "size": len(raw)} for name, raw in files.items()},
     }
     signature = {
         "alg": ALGORITHM,

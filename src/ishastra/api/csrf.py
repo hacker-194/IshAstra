@@ -15,9 +15,6 @@ CSRF_HEADER_NAME = "X-CSRF-Token"
 CSRF_FORM_FIELD = "csrf_token"
 
 
-CSRF_TTL_SECONDS = 3600
-
-
 async def get_csrf_token_from_cookie(request: Request) -> str | None:
     """Extract CSRF token from cookie."""
     return request.cookies.get(CSRF_COOKIE_NAME)

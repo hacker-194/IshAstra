@@ -1,0 +1,14 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ishastra-scheduler-pdb
+  labels:
+    app.kubernetes.io/name: ishastra
+    app.kubernetes.io/component: pdb
+    app.kubernetes.io/part-of: ishastra-platform
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ishastra
+      app.kubernetes.io/component: scheduler

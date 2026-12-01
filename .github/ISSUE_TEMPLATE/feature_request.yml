@@ -1,9 +1,3 @@
-
-
-
-
-
-
 name: Feature Request
 description: Suggest a new feature
 title: "[FEATURE]: "
@@ -44,6 +38,8 @@ body:
         - CLI
         - Helm Chart
         - Documentation
+        - Landing/Frontend
+        - Kubernetes/Deployment
     validations:
       required: true
   - type: checkboxes

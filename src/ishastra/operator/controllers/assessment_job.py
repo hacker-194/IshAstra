@@ -23,7 +23,6 @@ log = logging.getLogger(__name__)
 
 VALID_PRIORITIES = {"low", "normal", "high", "critical"}
 VALID_PHASES = {"Pending", "Queued", "Running", "Succeeded", "Failed", "Cancelled"}
-VALID_CONDITION_STATUSES = {"True", "False", "Unknown"}
 
 
 REQUIRED_SCOPE_FIELDS = {"program", "authorized_by", "authorization_ref"}

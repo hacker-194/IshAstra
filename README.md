@@ -16,7 +16,7 @@
 [![TLA+](https://img.shields.io/badge/TLA%2B-model--checked-8b5cf6?style=flat-square)](docs/scope-gate/tla-verification.md)
 [![Ed25519](https://img.shields.io/badge/evidence-Ed25519--signed-0ea5e9?style=flat-square)](#signed-evidence-bundles)
 [![SARIF](https://img.shields.io/badge/reports-SARIF-22c55e?style=flat-square)](#why-ishastra)
-[![Status](https://img.shields.io/badge/status-pilot-ready-22c55e?style=flat-square)](docs/quickstart/production.md)
+[![Status](https://img.shields.io/badge/status-4.0.0-22c55e?style=flat-square)](docs/quickstart/production.md)
 [![Stars](https://img.shields.io/github/stars/hacker-194/IshAstra?style=flat-square&logo=github&color=eab308)](https://github.com/hacker-194/IshAstra/stargazers)
 
 <p>
@@ -150,18 +150,18 @@ flowchart TB
 
 > Every adapter re-checks the Scope Gate internally, so a misbehaving adapter can't bypass authorization.
 
-## Phase 2: Security spine (pilot-ready)
+## Security spine
 
 | Component | What it does | Key property |
 | :-------- | :----------- | :----------- |
-| **Capability tokens** | Ed25519-signed JWTs (TTL ≤ 900 s) carrying tenant, engagement, targets, pinned IPs, allowed ports/protocols/tools, budget | Signed; forgery requires the private key. Verifiable offline; revocable by token/engagement/tenant |
+| **Capability tokens** | Ed25519-signed tokens (TTL ≤ 900 s) carrying tenant, engagement, targets, pinned IPs, allowed ports/protocols/tools, budget | Signed; forgery requires the private key. Verifiable offline; revocable by token/engagement/tenant |
 | **Egress gateway** | CONNECT proxy that enforces capability tokens on every outbound TCP connection | Default-deny; allow/deny receipts in audit chain; Nmap/Nuclei routed through proxy |
 | **Worker manager** | Disposable containers with `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges:true`, non-root user | No host access; per-task capability injection; automatic cleanup |
 | **Evidence signing** | Canonical JSON + Ed25519 manifest; SHA-256 pinned members | Tamper-evident; offline verification; supports control-mapping evidence |
 
 ```mermaid
 flowchart LR
-    CAP["🔐 Capability<br/>Token (Ed25519 JWT)"] --> EG["🌐 Egress<br/>Gateway"]
+    CAP["🔐 Capability<br/>Token (Ed25519)"] --> EG["🌐 Egress<br/>Gateway"]
     CAP --> WM["⚙️ Worker<br/>Manager"]
     EG -->|CONNECT proxy| TOOLS["Nuclei · nmap · HTTP"]
     WM -->|disposable container| TOOLS
@@ -402,14 +402,15 @@ full list lives in [CLAIMS.md](CLAIMS.md).
   detection script exist but have no baseline artifact yet.
 - **`k8s-jobs` queue is experimental.** Integration tests exist but are skipped
   without a cluster. Not the default queue mode.
-- **`redis-streams` queue mode has no integration tests in CI.** Code exists but
-  is untested.
+- **`redis-streams` queue mode needs a live Redis to test.** Its integration
+  test runs with the PostgreSQL CI job and skips only when no Redis is
+  reachable.
 - **Not on PyPI yet.** Install from the repository or build the wheel.
-- **Resource management components are implemented but not characterized.**
-  Streaming, bounded queues, artifact lifecycle, storage quotas, evidence
-  compression, DB optimization, and resource profiles are coded and unit-tested
-  (46 tests) but carry no benchmark numbers, no soak data, and no documented
-  production tuning guidance beyond [RESOURCE_MANAGEMENT.md](RESOURCE_MANAGEMENT.md).
+- **No storage quotas or artifact lifecycle enforcement.** The platform does
+  not enforce per-tenant disk quotas or artifact retention states; disk-full
+  writes surface as ordinary I/O errors. The enforced limits are the evidence
+  bundle ceiling, API request-body limits, the worker queue bound, and the
+  worker RSS check.
 
 Baseline findings, alert dispositions and release evidence are public:
 [AUDIT.md](AUDIT.md), [alert triage](docs/security/alert-triage.md),

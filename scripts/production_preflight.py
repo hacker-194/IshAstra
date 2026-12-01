@@ -117,8 +117,7 @@ def _probe_database(dsn: str) -> list[Check]:
                 "SELECT relrowsecurity FROM pg_class WHERE relname = 'jobs' AND relkind = 'r'"
             )
             owner = await conn.fetchval(
-                "SELECT tableowner FROM pg_tables "
-                "WHERE schemaname = 'public' AND tablename = 'jobs'"
+                "SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'jobs'"
             )
             return role, rls, owner
         finally:
@@ -150,9 +149,7 @@ def _probe_database(dsn: str) -> list[Check]:
             )
         )
     if rls is None:
-        checks.append(
-            Check("FAIL", "schema migrated", "table 'jobs' not found; run alembic upgrade head")
-        )
+        checks.append(Check("FAIL", "schema migrated", "table 'jobs' not found; run alembic upgrade head"))
     else:
         checks.append(
             Check(
@@ -220,8 +217,10 @@ def run_checks(
         )
 
     queue_mode = (
-        values.get("ISHASTRA_QUEUE_MODE") or ("postgres" if environment == "production" else "inprocess")
-    ).strip().lower()
+        (values.get("ISHASTRA_QUEUE_MODE") or ("postgres" if environment == "production" else "inprocess"))
+        .strip()
+        .lower()
+    )
     if queue_mode in DURABLE_QUEUE_MODES:
         checks.append(Check("PASS", "durable queue", queue_mode))
     else:
@@ -337,9 +336,11 @@ def main(argv: list[str] | None = None) -> int:
 
     values = load_env_file(env_path)
     scope_path = Path(args.scope_file or args.scope_file_pos or "config/scope.json")
-    backup = Path(args.backup_dir or values.get("ISHASTRA_BACKUP_DIR") or "") if (
-        args.backup_dir or values.get("ISHASTRA_BACKUP_DIR")
-    ) else None
+    backup = (
+        Path(args.backup_dir or values.get("ISHASTRA_BACKUP_DIR") or "")
+        if (args.backup_dir or values.get("ISHASTRA_BACKUP_DIR"))
+        else None
+    )
 
     checks = run_checks(
         values=values,

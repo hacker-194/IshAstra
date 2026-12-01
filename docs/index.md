@@ -66,15 +66,18 @@ flowchart LR
 | Section | Contents |
 | :------ | :------- |
 | Quick Start | Install, scope, assess, serve |
-| Architecture | Components, Scope Gate, adapters, jobs, proof chain |
+| Architecture | Components, Scope Gate, adapters, jobs, proof chain, decisions |
+| Operations | Limitations, backup and recovery, reliability, multi-node HA |
 | Scope Gate | Concepts, configuration, policies, break-glass, TLA+ |
-| Deployment | Kubernetes, Helm, Compose, monitoring, runbooks |
+| Deployment | Kubernetes, Helm, Terraform, Compose, monitoring, runbooks |
 | API Reference | Authentication, assessments, findings, scope, webhooks |
+| Security | Threat model, supply chain, alert triage, worker security |
 | Compliance | NIST 800-53, ISO 27001, SOC 2, PCI DSS mappings |
+| Use Cases | Authorized scope, evidence signing, multi-tenant, compliance, monitoring |
 
 ## Project status
 
-IshAstra 4.0 is pilot-ready: the authorization core is model-checked, the test suite and security scans run in CI, and the documented limits are explicit. Read [Production deployment](quickstart/production.md) before promising uptime, and [SECURITY.md](https://github.com/hacker-194/IshAstra/blob/main/SECURITY.md) for the threat model.
+IshAstra 4.0.0 is the first stable release: the authorization core is model-checked, the test suite and security scans run in CI, and the documented limits are explicit. It is suitable for a supervised pilot. Work through [Production deployment](quickstart/production.md) and review [the limitations](operations/limitations.md) before relying on it for critical work; the threat model is in [SECURITY.md](https://github.com/hacker-194/IshAstra/blob/main/SECURITY.md).
 
 ## Community and license
 

@@ -1,4 +1,4 @@
-# Worker Security (Phase 2)
+# Worker Security
 
 What the Worker Manager does when it starts a disposable worker, and which test
 covers each part. Container execution is verified locally against

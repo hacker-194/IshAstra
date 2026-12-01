@@ -6,7 +6,7 @@ and no feature gated behind a purchase.
 ## What you get
 
 - **Apache-2.0 license.** Use, modify, and redistribute it, including
-  commercially, under the terms in [LICENSE](../LICENSE).
+  commercially, under the terms in [LICENSE](https://github.com/hacker-194/IshAstra/blob/main/LICENSE).
 - **Every feature in the repository.** The API, workers, egress gateway,
   scope gate, RBAC, SSO, reports, evidence bundles, and adapters are all in the
   same source tree. Nothing is withheld for a commercial tier.
@@ -32,7 +32,7 @@ describes one way to run it on free-tier infrastructure.
   for the supported topology and its limits.
 
 Support is community-based through the repository issue tracker. See
-[SUPPORT.md](../SUPPORT.md).
+[SUPPORT.md](https://github.com/hacker-194/IshAstra/blob/main/SUPPORT.md).
 
 ## API compatibility
 

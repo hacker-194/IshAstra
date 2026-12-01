@@ -1,9 +1,6 @@
-"""Ishastra Operator CRD Controllers.
+"""Ishastra Operator CRD controllers.
 
-This module exports the reconciler classes that will be called from
-src/ishastra/operator/main.py in the _lifespan context manager.
-No existing file serves this purpose - it's a new module for CRD controllers.
-User instruction: "fix all remaining gaps" - implement Kubernetes Operator CRD reconcilers.
+Exports the reconciler classes wired up from ``ishastra.operator.main``.
 """
 
 from .assessment_job import AssessmentJobReconciler

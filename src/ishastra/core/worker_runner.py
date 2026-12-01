@@ -21,6 +21,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from ishastra.config import get_settings
 from ishastra.core.redis_queue import RedisStreamsAssessmentQueue, get_redis_streams_assessment_queue
+from ishastra.log_config import configure_logging
 from ishastra.metrics import get_registry, init_metrics
 
 log = logging.getLogger(__name__)
@@ -36,26 +37,7 @@ _started_at = time.time()
 def _configure_logging() -> None:
     """Configure structured JSON logging for the worker."""
     settings = get_settings()
-    handler = logging.StreamHandler()
-    if settings.log_format == "json":
-        import json
-
-        class _JsonFormatter(logging.Formatter):
-            def format(self, record: logging.LogRecord) -> str:
-                entry = {
-                    "time": self.formatTime(record),
-                    "level": record.levelname,
-                    "logger": record.name,
-                    "message": record.getMessage(),
-                }
-                if record.exc_info:
-                    entry["exception"] = self.formatException(record.exc_info)
-                return json.dumps(entry)
-
-        handler.setFormatter(_JsonFormatter())
-    else:
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-    logging.basicConfig(level=settings.log_level, handlers=[handler])
+    configure_logging(settings.log_level, settings.log_format)
 
 
 async def _start_worker() -> RedisStreamsAssessmentQueue:
@@ -187,7 +169,7 @@ def main() -> int:
 
     settings = get_settings()
 
-    health_host = os.environ.get("ISHASTRA_WORKER_HEALTH_HOST", "0.0.0.0")
+    health_host = os.environ.get("ISHASTRA_WORKER_HEALTH_HOST", "0.0.0.0")  # nosec: B104 - worker health endpoint
     health_port = int(os.environ.get("ISHASTRA_WORKER_HEALTH_PORT", "8080"))
 
     workers = int(os.environ.get("ISHASTRA_WORKERS", settings.workers))

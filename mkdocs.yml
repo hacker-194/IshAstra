@@ -96,15 +96,21 @@ nav:
       - Job Orchestration: architecture/jobs.md
       - Proof Chain: architecture/proof-chain.md
       - Schema Migrations: architecture/schema-migrations.md
+      - Decisions: architecture/DECISIONS.md
+      - Egress Enforcement: architecture/EGRESS_ENFORCEMENT.md
   - Operations:
       - Limitations: operations/limitations.md
       - Backup and Recovery: operations/backup-and-recovery.md
+      - Reliability: reliability.md
+      - Multi-Node HA: operations/multi-node-ha.md
   - Scope Gate:
       - Concepts: scope-gate/concepts.md
       - Configuration: scope-gate/configuration.md
       - Policies: scope-gate/policies.md
       - Break Glass: scope-gate/break-glass.md
+      - Enforcement Matrix: scope-gate/enforcement-matrix.md
       - TLA+ Verification: scope-gate/tla-verification.md
+      - TLA+ Invariant Map: tla/invariant-test-map.md
   - Adapters:
       - Built-in: adapters/built-in.md
       - External Tools: adapters/external.md
@@ -115,7 +121,9 @@ nav:
       - Helm: deployment/helm.md
       - Free Tier: deployment/free-tier.md
       - Docker Compose: deployment/docker-compose.md
+      - Terraform: deployment/terraform.md
       - Monitoring: deployment/monitoring.md
+      - Upgrading from 3.5: migration/3.5-to-4.0.md
       - Runbooks:
           - API Down: runbooks/api-down.md
           - Certificate Expiry: runbooks/certificate-expiry.md
@@ -123,6 +131,21 @@ nav:
           - Queue Backlog: runbooks/queue-backlog.md
           - Scope Gate Denials: runbooks/scope-gate-denials.md
           - Worker OOM: runbooks/worker-oom.md
+          - Backup: runbooks/backup.md
+          - Restore: runbooks/restore.md
+          - Capacity Planning: runbooks/capacity-planning.md
+          - Chaos Drill: runbooks/chaos-drill.md
+          - Disaster Recovery: runbooks/disaster-recovery.md
+          - Failover: runbooks/failover.md
+          - Incident Response: runbooks/incident-response.md
+          - Observability Stack: runbooks/observability-stack.md
+          - Redis Issues: runbooks/redis-issues.md
+          - Scaling: runbooks/scaling.md
+          - Scope Gate Failures: runbooks/scope-gate-failures.md
+          - Secret Rotation: runbooks/secret-rotation.md
+          - Security Incident: runbooks/security-incident.md
+          - Upgrade IshAstra: runbooks/upgrade-ishastra.md
+          - Warm Standby Promotion: runbooks/warm-standby-promotion.md
   - API Reference:
       - Authentication: api/authentication.md
       - Assessments: api/assessments.md
@@ -138,7 +161,16 @@ nav:
   - Security:
       - Security Review: security-review.md
       - Threat Model: security/threat-model.md
+      - Supply Chain: supply-chain.md
+      - Alert Triage: security/alert-triage.md
+      - Worker Security: security/WORKER_SECURITY.md
   - Security Audit: security/audit-report.md
+  - Use Cases:
+      - Authorized Scope Assessment: use-cases/use-case-authorized-scope-assessment.md
+      - Evidence Signing: use-cases/use-case-evidence-signing.md
+      - Multi-Tenant Assessment: use-cases/use-case-multi-tenant-assessment.md
+      - Compliance Mapping: use-cases/use-case-compliance-mapping.md
+      - Continuous Monitoring: use-cases/use-case-continuous-monitoring.md
   - Contributing:
       - Development: contributing/development.md
       - Code Style: contributing/code-style.md

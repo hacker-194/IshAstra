@@ -1,15 +1,15 @@
 # Supply chain and release
 
 What is verified about how IshAstra is built, signed, and published — and what
-is not. All commands below were run on 2026-11-25 against the Phase 4 branch.
+is not. All commands below were run on 2026-11-25 against the 4.0.0 release.
 
 ## Versions
 
 | Source | Value |
 |---|---|
-| `pyproject.toml` | `4.0.0rc1` |
-| Built wheel/sdist | `ishastra-4.0.0rc1-py3-none-any.whl`, `ishastra-4.0.0rc1.tar.gz` |
-| Installed clean venv | `ishastra.__version__ == "4.0.0rc1"` |
+| `pyproject.toml` | `4.0.0` |
+| Built wheel/sdist | `ishastra-4.0.0-py3-none-any.whl`, `ishastra-4.0.0.tar.gz` |
+| Installed clean venv | `ishastra.__version__ == "4.0.0"` |
 
 `ishastra.__version__` reads installed distribution metadata rather than a
 hard-coded string, so it cannot drift from the built artifact.
@@ -102,7 +102,7 @@ The pinned base still shipped `libzstd1 1.5.7+dfsg-1`, affected by
 `1.5.7+dfsg-1+deb13u1`, so `libzstd1` was added to the runtime stage's install
 list. A local `docker build --target runtime` was then run: the resulting image
 reports `libzstd1 1.5.7+dfsg-1+deb13u1` and `ishastra --version` prints
-`ishastra 4.0.0rc1`. The CI-published image still has to be rebuilt for the
+`ishastra 4.0.0`. The CI-published image still has to be rebuilt for the
 alert to close.
 
 ## Limits

@@ -1,0 +1,65 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ishastra
+  labels:
+    app.kubernetes.io/name: ishastra
+    app.kubernetes.io/part-of: ishastra-platform
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ishastra-role
+  labels:
+    app.kubernetes.io/name: ishastra
+    app.kubernetes.io/component: rbac
+    app.kubernetes.io/part-of: ishastra-platform
+rules:
+  # ConfigMap access for scope.json and other configs
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["ishastra-config"]
+    verbs: ["get", "list", "watch"]
+  # Secret access for API keys, database URLs
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["ishastra-secrets"]
+    verbs: ["get", "list", "watch"]
+  # PVC access for data persistence
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    resourceNames: ["ishastra-data-pvc"]
+    verbs: ["get", "list", "watch"]
+  # Pod access for health checks and self-inspection
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  # Service access for service discovery
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch"]
+  # Endpoints access for service discovery
+  - apiGroups: [""]
+    resources: ["endpoints"]
+    verbs: ["get", "list", "watch"]
+  # Events for debugging
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ishastra-rolebinding
+  labels:
+    app.kubernetes.io/name: ishastra
+    app.kubernetes.io/component: rbac
+    app.kubernetes.io/part-of: ishastra-platform
+subjects:
+  - kind: ServiceAccount
+    name: ishastra
+    namespace: default
+roleRef:
+  kind: Role
+  name: ishastra-role
+  apiGroup: rbac.authorization.k8s.io

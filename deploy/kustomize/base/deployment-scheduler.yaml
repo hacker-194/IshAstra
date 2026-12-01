@@ -1,0 +1,114 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ishastra-scheduler
+  labels:
+    app.kubernetes.io/name: ishastra
+    app.kubernetes.io/component: scheduler
+    app.kubernetes.io/part-of: ishastra-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ishastra
+      app.kubernetes.io/component: scheduler
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ishastra
+        app.kubernetes.io/component: scheduler
+        app.kubernetes.io/part-of: ishastra-platform
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/api/metrics"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: ishastra
+      containers:
+        - name: scheduler
+          image: ghcr.io/hacker-194/ishastra:4.0.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -m
+            - ishastra
+            - serve
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8000"
+          env:
+            - name: ISHASTRA_DB
+              value: /var/lib/ishastra/ishastra.db
+            - name: ISHASTRA_SCOPE_FILE
+              value: /etc/ishastra/scope.json
+            - name: ISHASTRA_MONITOR_ENABLED
+              value: "true"
+          envFrom:
+            - secretRef:
+                name: ishastra-secrets
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 1000m
+              memory: 1Gi
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/ishastra
+            - name: config
+              mountPath: /etc/ishastra
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: ishastra-data-pvc
+        - name: config
+          configMap:
+            name: ishastra-config
+            items:
+              - key: scope.json
+                path: scope.json
+        - name: tmp
+          emptyDir: {}

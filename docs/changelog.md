@@ -1,307 +1,250 @@
 # Changelog
 
-# Changelog
+All notable changes to IshAstra are documented here. The repository's
+[CHANGELOG.md](https://github.com/hacker-194/IshAstra/blob/main/CHANGELOG.md) carries the full history.
 
-All notable changes to IshAstra are documented here.
-
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
-Project adheres to [Semantic Versioning](https://semver.org/).
-
-## [4.0.0-rc1] - 2025-11-24
-
-### Fixed (2026-11-26)
-- **Dead code cleanup**: Removed 13 ERA001 violations in `src/ishastra/plugins/template.py` (commented examples → docstring `__example__`)
-- **Secure-by-default**: Changed plugin template default `enforcement` from `"none"` to `"proxy"`
-- **Unused imports**: Fixed F401 in `examples/scope_fastapi_integration.py` and `examples/scope_integration_examples.py`
-- **Modern syntax**: Union types (`X | None`), `datetime.UTC` in examples
-- **Documentation accuracy**: Corrected "21.4M states UNVERIFIED" → VERIFIED with TLC output reference (`docs/tla/model-check-results.txt`) in CLAIMS.md, SECURITY.md, GOVERNANCE.md, docs/compliance/overview.md, docs/scope-gate/concepts.md, docs/architecture/overview.md
-- **Security gate exceptions**: Documented SEC-2026-001 (pip HIGH findings in build tool), SEC-2026-002 (gh-action-pypi-publish CRITICAL)
-
-## [4.0.0-rc1] - 2025-11-24
+## 4.0.0 - 2026-12-01
 
 ### Added
-- **Capability Tokens**: Ed25519-signed JWTs with TTL ≤900s for worker→gateway auth
-- **Egress Gateway**: CONNECT proxy with nftables deny-by-default firewall
-- **Worker Manager**: Disposable containers with hardened Docker flags (no-new-privs, seccomp, drop caps)
-- **Evidence Signing Service**: RFC 9530 manifests with per-artifact Ed25519 + SHA-256
-- **Out-of-Process Plugin Framework**: JSON-over-stdio protocol with plugin template
-- **Template Allowlist**: Nuclei/Nmap NSE glob-pattern allowlist for safe custom templates
-- **Rate Limiting**: Per-engagement RPS from Rules of Engagement (JobRateLimiter)
-- **High-Risk Authorization**: Explicit `high_risk_allowed` in RoE, `high_risk` in job config
-- **Import/Export Pipeline**: SARIF, Nuclei, ZAP import; SARIF/HTML/PDF/CSV/JSON/DefectDojo export
-- **GitHub Action**: `ishastra/assess@v1` for CI/CD pipeline integration
-- **SBOM Generation**: SPDX JSON with cyclonedx-python, cosign signing, SLSA provenance
-- **Multi-Arch Images**: linux/amd64 + linux/arm64 with Docker manifest
-- **Optional Local AI Advisor**: Ollama-powered finding triage (privacy-first, no cloud)
-- **Demo Lab Seeding**: `scripts/seed_demo_lab.py` for instant evaluation
+
+- `ishastra export --job` renders a stored assessment as SARIF, JSON, CSV,
+  HTML, PDF or a DefectDojo Generic Findings Import payload. Exports read
+  the database and never start a scan.
+- `ishastra advise` adds optional, advisory-only notes from a local
+  OpenAI-compatible model. It is off unless `ISHASTRA_AI_ENABLED=1`, refuses
+  non-local endpoints, and cannot touch scope, capabilities or job state.
+- Scanner output can be imported with `ishastra import-sarif`, `import-nuclei`
+  and `import-zap`.
+- Release artifacts include an SPDX SBOM (`scripts/generate_sbom.py`), and
+  container images are signed keylessly with cosign in the publish workflow.
+- `scripts/seed_demo_lab.py` seeds a demo database with a job in every
+  dashboard state.
 
 ### Changed
-- **Scope Gate Enforcement**: Mandatory at every boundary (dispatch, adapter, worker)
-- **Redaction**: Credentials stripped from evidence, SARIF, logs, webhooks
-- **Queue Modes**: Added `k8s-jobs` alongside `in-process`, `redis-streams`, `sqlite`
-- **Organizations v2**: Org/Team/Membership hierarchy with RBAC roles
-- **Licensing**: single Apache-2.0 edition; all features included, no paid tiers
-- **Dispatch Reliability**: Synchronous SIGTERM handling, `os._exit(0)` cleanup
-- **CLI**: Added `worker gateway` subcommand for standalone gateway
-- **Deployment**: SQLite default, PostgreSQL experimental, hardened compose
 
-### Deprecated
-- In-process plugin execution (use out-of-process framework)
-- Legacy Strix naming (fully removed)
+- Version bumped to `4.0.0`; this is the first stable release, superseding
+  `4.0.0-rc1`.
+
+### Fixed
+
+- The container image now starts. The runtime stage uses the same Python 3.12
+  base as the builder; the previous distroless base left the virtualenv
+  interpreter dangling.
+- Worker containers can write their workspace when the service runs as a
+  non-root user.
+- CLI configuration errors print one actionable line instead of a traceback.
+- The Helm template `templates/secrets.yaml` no longer trips the repository
+  secret scanner.
+- `mkdocs build --strict` passes; two documentation links pointed outside
+  `docs/`.
 
 ### Removed
-- AI Analyst provider abstraction (removed; scope-gate enforcement not applicable)
-- 25 empty v4.0 skeleton modules
-- `strix-*` metric/cookie/key prefixes (all `ishastra-*`)
 
-### Fixed
-- **Critical**: Crashed scanners (pip-audit, safety) no longer report false clean passes
-- CI security gates hardened: removed `|| true` and `continue-on-error: true`
-- Git history cleaned: removed 5 AI co-author trailers
-- Process-kill test flakiness: dispatcher now exits cleanly on SIGTERM
-- Vulnerable dependencies updated: mitmproxy 12.1.3→12.3.1, kubernetes 30.1.0
-- Template allowlist glob patterns with fnmatch
-
-### Security
-- Capability token revocation with in-memory + Redis-backed RevocationList
-- Egress firewall deny-by-default with nftables script rendering
-- Worker containers: read-only rootfs, tmpfs /tmp, no NET_RAW/NET_ADMIN
-- Evidence signing: per-artifact signatures + manifest verification
-- Supply chain: SBOM, cosign, SLSA provenance, reproducible builds
-
----
-
-## [Unreleased]
+- Unwired resource-management modules (`artifact_lifecycle`, `storage_quota`,
+  `db_optimize`, `resource_profiles`, `streaming`, `evidence_storage`) together
+  with their tests and benchmark, and the documentation claims that described
+  them as verified.
 
 ### Added
-- Custom Adapter SDK with TypeScript/Python bindings
-- Webhook event filtering by severity
-- Assessment progress streaming via SSE
-- Bulk finding status updates
+
+- A disk-space preflight before bundle, evidence-pack and report writes fails
+  with a clear error when the destination cannot hold the output.
+
+### Security
+
+- Runtime dependencies moved to OpenTelemetry 1.45.2 / 0.66b2, clearing
+  CVE-2026-114603 and CVE-2026-126360 in `opentelemetry-api` 1.44.0.
+- Rules of engagement are now enforced instead of merely validated:
+  - An unparseable `testing_hours` schedule is rejected when the scope loads,
+    and enforcement fails closed (a scan is denied) rather than allowing every
+    run. Only UTC windows are accepted, since silently treating another zone as
+    UTC would authorize the wrong hours; overnight windows now work.
+  - `prohibited_techniques` blocks the matching adapter before it runs (matched
+    against the adapter id and the tools it shells out to) and records the run
+    as rejected with the reason.
+  - `rate_limit_rps` is applied to the request paths: the in-process HTTP probe
+    paces itself, nuclei takes the stricter of its own and the engagement limit,
+    nmap gets `--max-rate`, and sqlmap gets `--delay`.
+- Kubernetes assessment jobs can no longer run without their egress policy.
+  The Job is created suspended, the NetworkPolicy is applied, and only then is
+  the Job resumed; if the policy fails the Job is deleted and submission fails
+  instead of logging a warning. A scope that cannot be expressed as egress
+  CIDRs (wildcard-only, unresolvable) is refused rather than allowed
+  unrestricted, and host names in the scope are pinned to the addresses they
+  resolve to at submission, because NetworkPolicy has no hostname match.
+- The chart's assessment-job NetworkPolicy no longer falls back to an
+  allow-all egress rule when `scopeEgress` is empty; rendering fails with an
+  actionable message instead.
 
 ### Changed
-- DNS resolver timeout default: 5s → 10s
-- API key rotation: 90 days → configurable (default 90)
 
-### Deprecated
-- `callback_url` HTTP support (use HTTPS)
-- `dns_servers` without `dns_resolver: custom`
+- The `strix` naming is gone: every Prometheus metric is now `ishastra_*`
+  (`ishastra_jobs_total`, `ishastra_scope_gate_decisions_total`, ...), generated
+  API keys start with `ishastra_`, session and CSRF cookies are
+  `ishastra_session`/`ishastra_csrf`, and the nginx site file is
+  `deploy/nginx/conf.d/ishastra.conf`. The shipped Grafana dashboards,
+  Prometheus rules and alert examples were updated in the same change, so
+  dashboards built against the old names need their queries updated once.
+
+### Added
+
+- Remediation SLAs: every finding has a deadline derived from severity
+  (critical 7d, high 30d, medium 90d, low 180d, info 365d) measured from first
+  sight. `PATCH /api/findings/{fingerprint}/remediation` materialises the
+  deadline when none is given, and `GET /api/findings/sla` reports the policy
+  plus overdue findings by severity, excluding resolved records and valid
+  approved risk exceptions.
+- `ishastra backup` writes one verified artifact — a consistent SQLite snapshot or
+  a `pg_dump` custom archive — and `ishastra backup --verify` re-checks it. The
+  Helm chart can schedule it (`backup.enabled`) and `deploy/cron/ishastra-backup`
+  does the same for hosts.
+- `ishastra standby-promote` restores a PostgreSQL dump as well as a SQLite
+  snapshot, so a DB-agnostic failover exists.
+- PostgreSQL pool size is configurable (`ISHASTRA_PG_POOL_MIN`/`ISHASTRA_PG_POOL_MAX`,
+  defaults 1/5) instead of the hard-coded 10 that would exhaust a 100-connection
+  server once workers scale out.
+- Scope gate: ASN and country (geo-fencing) policy on scope documents and
+  engagement policies (migration 28), with fail-closed lookups sourced from
+  `ISHASTRA_SCOPE_INTEL_FILE`; just-in-time authorization through
+  `ISHASTRA_SCOPE_JIT_URL` on both the synchronous scan path and the async gate;
+  `--break-glass` issuance capped at 4h; `Scope.diff()` with
+  `GET /api/policies/{id}/diff/{other}`; `GET /api/policies/lifecycle`; a
+  dependency-free load benchmark; and seeded property, chaos, model-check and
+  adversarial suites.
 
 ### Removed
-- Legacy adapter v1 interface (use v2)
+
+- The AI analyst provider. Triage was the only consumer of an
+  OpenAI-compatible endpoint, so `analyst.py` now holds just the deterministic
+  `analyze_findings()` and the `ISHASTRA_AI_BASE_URL`, `ISHASTRA_AI_API_KEY`,
+  `ISHASTRA_AI_MODEL` and `ISHASTRA_AI_TIMEOUT` settings are gone from every
+  environment template. Triage still returns the same payload, with
+  `ai_enriched` always `false` and no outbound call to a model.
 
 ### Fixed
-- Webhook retry exponential backoff calculation
-- Scope Gate Layer 3 IPv6 pinning edge case
-- Finding deduplication race condition
 
-### Security
-- Updated all base images to latest security patches
-- Added CSP headers to API responses
-
----
-
-## [3.5.0] - 2024-01-15
-
-### Added
-- **IshAstra Proof**: Cryptographic audit chain (Grant → Gate → Proof → Verify)
-- **TLA+ Formal Verification**: 6 invariants model-checked over 21.4M states
-- **Break-Glass Dual Approval**: Emergency access with MFA and audit trail
-- **Free Tier Deployment**: Oracle Cloud ARM + Neon PostgreSQL + Upstash Redis
-- **Scope Gate Layer 3**: Destination pinning (IPv6-first, deterministic)
-- **Adapter Framework**: Built-in, External, and Custom SDK
-- **Policy-as-Code**: CIDR + ASN + Geo authorization
-- **Multi-Tenancy**: ContextVar isolation + PostgreSQL RLS
-- **Compliance Mappings**: NIST 800-53, ISO 27001, SOC 2, PCI DSS 4.0.1
-
-### Changed
-- Architecture: Microservices (API, Worker, Scheduler) with Celery
-- Database: PostgreSQL 16 with pgvector, Redis 7 for queue
-- Deployment: k0s Kubernetes, Helm, SealedSecrets/External Secrets
-- Monitoring: Prometheus, Grafana, OpenTelemetry
-- Documentation: Complete MkDocs site with Material theme
-
-### Security
-- Ed25519 signatures with JWKS rotation
-- TLS 1.3 everywhere, mTLS for internal services
-- Distroless containers, non-root, read-only filesystem
-- Supply chain: SBOM, cosign signatures, reproducible builds
-
----
-
-## [3.4.0] - 2023-10-01
-
-### Added
-- Nuclei adapter integration
-- SQLMap adapter integration
-- Nikto adapter integration
-- Dynamic validation adapter (auth bypass, IDOR, XSS, SQLi)
-- Assessment retry with target/adapter filtering
-- SARIF export for findings
-- Webhook dead letter queue
-
-### Changed
-- Scope Gate: Added Layer 2 DNS resolution with pinned resolvers
-- API: Async FastAPI with Pydantic v2
-- Workers: Celery with Redis backend
-- Auth: JWT token exchange, scoped API keys
-
-### Fixed
-- Scope Gate CIDR overlap detection
-- Adapter timeout handling
-- Database connection pooling
-
----
-
-## [3.3.0] - 2023-07-15
-
-### Added
-- HTTP Probe adapter (security headers, cookies, methods, tech detection)
-- Crawler adapter (forms, JS endpoints, sensitive paths)
-- Nmap adapter (port scanning, service detection)
-- Assessment progress streaming
-- Finding categories and severity taxonomy
+- A SQLite backup was not one file: the copy inherited WAL mode, so its tail sat
+  in `-wal`/`-shm` sidecars that an `rsync` or `kubectl cp` of the `.db` would
+  silently drop. The artifact is now self-contained.
+- An installed wheel and the container image could not start: the template
+  allowlist lived in `config/templates/allowlist.yaml`, outside the package and
+  never copied into the image, and `PyYAML` was imported without being declared.
+  The allowlist now ships as package data (still overridable with
+  `ISHASTRA_TEMPLATE_ALLOWLIST`), and `pyyaml` is a declared dependency.
+- An installed wheel shipped a stale `ishastra/core/scope_schema.json`, while
+  the loader reads `ishastra/security/authorization/scope_schema.json`; the
+  stale duplicate is gone and the schema the loader uses is packaged, so v2
+  scope documents validate from a pip install.
+- A scope document requiring ASN/geo data with no lookup configured denied every
+  request silently; startup now names the missing lookup.
+- `benchmark.yml` embedded unindented Python inside a YAML block scalar, so the
+  workflow file did not parse. The threshold step now uses an indented heredoc;
+  every workflow parses.
+- The container image copied a venv interpreter whose `libpython3.12.so.1.0`
+  was absent at runtime, so the container exited 127. It now installs to a
+  prefix and runs on the base image interpreter; the incompatible distroless
+  stage and placeholder image URLs were removed.
+- Packaging was impossible: `prometheus-client>=0.20<1.0` is not a valid PEP 508
+  constraint, so `pip install .` and the release job failed. It is now
+  `>=0.20,<1.0`; the wheel builds and ships UI assets, rules and the lab oracle.
+- Every authenticated request from a fresh production install returned 500:
+  API-key tiers are `free`/`pro`/`enterprise`, but the rate-limit tables only
+  knew `standard`/`elevated`/`unlimited`, raising `KeyError: 'free'`. Both
+  tables now cover all six names, with a regression test.
+- The corrupted-ciphertext test could be a no-op (it wrote a constant byte that
+  was already there), making the suite flaky. It now flips a bit.
+- The organization invitation endpoint returned success without sending mail or
+  creating an acceptance path. It now returns 501 and points at the direct
+  member endpoint until the invitation flow exists.
+- Assessment and policy submissions now use the configured queue backend, so
+  `ISHASTRA_QUEUE_MODE=celery` actually dispatches to Celery.
+- Cancellation is durable and cross-process: a persisted `cancel_requested`
+  flag stops running Celery jobs cooperatively, cancels queued jobs immediately,
+  and is set by both the assessment cancel endpoint and policy revocation.
+- Scope and authorization fields (`exclude`, `authorized_networks`,
+  `allowed_ports`, `allow_broad_networks`) are transported to workers, so a
+  target cannot become out-of-scope merely because a job moved process.
+- PostgreSQL job ordering uses `fingerprint` instead of SQLite-only `rowid`, and
+  boolean cancellation values use bound booleans. The scheduler uses a memory
+  job store with the database as the authoritative schedule record, and pools
+  are closed on the loop that owns them.
+- Async save locks are loop-independent, fixing worker-thread final saves; a
+  worker restart no longer raises `RuntimeError: Event loop is closed`.
+- `redis` is pinned to `>=6.1,<7.0` (`constraints.txt`: 6.4.0), which Celery 5.7
+  requires; the older constraint failed at worker startup with `VersionMismatch`.
+- The optional OpenTelemetry extra now requires API/SDK `>=1.44` and
+  instrumentation `>=0.65b0`, matching FastAPI 0.162. The previous `>=0.44`
+  excluded every instrumentation file because only `0.44b0`-style pre-releases
+  exist.
+- SQLite connections are closed at shutdown, eliminating the non-daemon
+  aiosqlite thread that kept the API and test processes alive.
+- Assessment pagination honors the requested page offset and reports `has_next`
+  from the total count.
+- AI triage bounds long model output before schema validation and caps provider
+  responses at 32 KiB.
 
 ### Changed
-- Scope document versioning and activation workflow
-- Break-glass: Added max duration and MFA requirement
-- Database: Added Row-Level Security policies
 
-### Fixed
-- DNS resolution caching
-- Webhook signature verification
-
----
-
-## [3.2.0] - 2023-04-01
-
-### Added
-- Scope Gate: 3-layer validation (URL/Host, DNS/IP, Pinned Destination)
-- Default-deny authorization engine
-- Assessment scheduling with APScheduler
-- API key management (create, rotate, revoke)
-- Health checks and readiness probes
-
-### Changed
-- Migration from monolith to modular architecture
-- Configuration: Environment-based with validation
-
-### Fixed
-- Memory leak in long-running assessments
-- Race condition in scope activation
-
----
-
-## [3.1.0] - 2023-01-15
+- The project is explicitly documented as **fully open source under Apache-2.0**: no
+  open-core split, paid edition, billing or feature gating. API tier names
+  (`free`, `pro`, `enterprise`) are rate-limit profiles, not paid plans.
+- Live scanner integration tests are opt-in; nmap
+  and Nuclei now scan a deterministic loopback lab, and CI installs nmap plus a
+  pinned Nuclei v3.11.1 binary and official templates to run both for real.
+- PostgreSQL and the `k8s-jobs` queue remain **opt-in experimental** deployment paths. They
+  now have single-host worker/cancellation validation, but no HA, multi-node
+  scheduling, exactly-once execution or production support commitment.
+- `ISHASTRA_DISABLE_DOCS=1` disables `/docs`, `/redoc` and `/openapi.json` for
+  deployments that do not want to expose the schema.
+- Pytest configuration lives in `pyproject.toml` only.
+- OpenTelemetry is an optional extra; core installs no longer duplicate it.
+- The repository is formatted and lint-clean; CI runs on `master` with valid
+  lint, type, test, live-nmap, security and container jobs.
+- Release workflow builds and smoke-tests the wheel from a version tag.
 
 ### Added
-- Initial Scope Gate implementation (Layer 1 only)
-- Basic assessment API
-- PostgreSQL storage with SQLAlchemy
-- Docker Compose for local development
 
-### Changed
-- Project restructure: src/ishastra, src/ishastra-rust
-
-### Fixed
-- Initial release stabilization
-
----
-
-## [3.0.0] - 2022-10-01
-
-### Added
-- Initial public release
-- Core assessment engine
-- Basic adapter framework
-
----
-
-## Migration Guides
-
-### 3.4 → 3.5
-
-**Breaking Changes:**
-- Scope Gate now requires all 3 layers (was Layer 1 only)
-- API keys now require explicit scopes
-- Adapter interface changed to v2
-
-**Migration Steps:**
-```bash
-# 1. Update scope documents with Layer 2/3 config
-ishastra scope migrate --add-layer2 --add-layer3
-
-# 2. Rotate API keys with scopes
-ishastra auth rotate-key --add-scopes assessments:read,assessments:write
-
-# 3. Update adapter configurations
-ishastra adapter migrate --to-v2
-
-# 4. Run database migrations
-alembic upgrade head
-```
-
-### 3.3 → 3.4
-
-**Breaking Changes:**
-- Assessment status `partial` added (some targets failed)
-- Finding status `accepted_risk` added
-
-**Migration Steps:**
-```bash
-# Run migrations
-alembic upgrade head
-
-# Update finding statuses if needed
-ishastra finding migrate-status
-```
-
-### 3.2 → 3.3
-
-**Breaking Changes:**
-- Scope document structure changed (break_glass object)
-- Adapter registry moved to `ishastra.adapters.registry`
-
-**Migration Steps:**
-```bash
-# Migrate scope documents
-ishastra scope migrate --add-break-glass
-
-# Update imports
-# from ishastra.adapters import HTTPProbeAdapter  # old
-from ishastra.adapters.http_probe import HTTPProbeAdapter  # new
-```
-
----
-
-## Release Notes Template
-
-```markdown
-## [X.Y.Z] - YYYY-MM-DD
-
-### Added
-- Feature description
-
-### Changed
-- Change description
-
-### Deprecated
-- Deprecation notice
-
-### Removed
-- Removal notice
-
-### Fixed
-- Bug fix description
-
-### Security
-- Security improvement
-```
-
----
-
-## Links
-
-- [GitHub Releases](https://github.com/hacker-194/IshAstra/releases)
-- [Release Process](contributing/releasing.md)
-- [Migration Guides](#migration-guides)
+- Fail-closed production mode: `ISHASTRA_ENV=production` refuses startup without
+  `ISHASTRA_API_KEY` and `ISHASTRA_AUDIT_HMAC_KEY`, and forces `/docs`, `/redoc` and
+  `/openapi.json` off. Tests cover both missing-secret cases.
+- Cross-job finding records: `GET /api/findings` aggregates stable fingerprints
+  per tenant with first/last seen, occurrence count and the latest job;
+  `GET /api/findings/{fingerprint}` adds the per-job occurrence history.
+- Tenant-level remediation and coverage-checked resolution (migration 14):
+  `finding_records` stores owner/deadline/exceptions across jobs and optional
+  resolution evidence. `PATCH /api/findings/{fingerprint}/remediation` updates
+  it; `POST /api/findings/{fingerprint}/resolve` refuses partial coverage, a
+  missing detector run, the wrong target or a still-present finding. A later
+  occurrence reopens the record. Migration backfills the latest per-job
+  remediation row.
+- Finding trends: `GET /api/findings/trends` returns observation, unique,
+  new and verified-resolution counts in day/week/month buckets for up to 366
+  days, plus an inline 30-day chart in the Assets tab.
+- Risk-exception approval workflow (migration 15): a write key requests an
+  exception and an administrator approves/rejects it. Requests and decisions
+  are audited and sealed; expired exceptions report `expired` on reads. There
+  is no notification or background expiry worker.
+- Tenant users and roles (migration 16): tenant admins can create member keys
+  with `admin`, `analyst` or `viewer` roles, list them, and revoke them. Viewers
+  are read-only. The legacy tenant key remains, and organizations/SSO are not
+  implemented.
+- Read-only API keys: `POST /api/keys/create` accepts `scope: "read"` or
+  `"write"` (default `"write"`). Read keys are limited to `GET`, `HEAD` and
+  `OPTIONS`; mutations return `403`. Migration 13 adds the persisted scope and
+  rotation preserves it. One key per tenant remains.
+- Asset inventory derived from persisted jobs: asset identity/type, owner,
+  criticality, first/last seen, and open/total finding counts. Migration 12 adds
+  `assets`, `finding_events` and `finding_remediation`, all tenant-scoped.
+- Immutable per-finding history (`created`, `status_changed`) plus remediation
+  owner/deadline metadata. New endpoints:
+  `GET /api/assets`, `GET/PATCH /api/assets/{key}`,
+  `GET /api/assess/{job}/findings/{fingerprint}/history`, and
+  `PATCH /api/assess/{job}/findings/{fingerprint}/remediation`.
+- Web UI asset inventory, owner/deadline editing and per-finding timeline.
+- `scripts/assessment_load_check.py`: end-to-end assessment throughput benchmark
+  with real scope checks, adapters, persistence and finding writes.
+- `scripts/operational_check.py` can verify the restored audit chain when given
+  `--hmac-key` or `ISHASTRA_AUDIT_HMAC_KEY`.
+- `scripts/load_check.py`: reproducible single-process HTTP load baseline.
+- Tests for asset/tenant isolation, finding history, remediation metadata, the
+  asset API, cross-job finding aggregation/tenant isolation and schema migrations.

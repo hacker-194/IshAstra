@@ -2512,7 +2512,7 @@ async def fail_running(*, created_before: float | None = None) -> int:
                    error = 'interrupted by process restart',
                    finished_at = ?
                WHERE """
-            + where,
+            + where,  # nosec: B608 - where is static, params parameterized
             *params,
         )
         return cursor.rowcount
@@ -2575,7 +2575,7 @@ async def transition_job(
         params.append(stamp)
     placeholders = ", ".join("?" for _ in from_states)
     sql = (
-        f"UPDATE jobs SET {', '.join(assignments)} WHERE id = ? AND tenant = ? AND state IN ({placeholders})"
+        f"UPDATE jobs SET {', '.join(assignments)} WHERE id = ? AND tenant = ? AND state IN ({placeholders})"  # nosec: B608 - column names from fixed set
     )
     params.extend([job_id, tenant, *from_states])
     db = await get_database()
@@ -2655,7 +2655,7 @@ async def request_cancel(job_id: str, *, tenant: str | None = None) -> bool:
         if tenant is not None:
             where += " AND tenant = ?"
             params.append(tenant)
-        sql = "UPDATE jobs SET cancel_requested = ? WHERE " + where
+        sql = "UPDATE jobs SET cancel_requested = ? WHERE " + where  # nosec: B608 - where is static
         cursor = await _execute(conn, sql, True, *params)
         if cursor.rowcount != 1:
             return False
@@ -2670,19 +2670,6 @@ async def request_cancel(job_id: str, *, tenant: str | None = None) -> bool:
             job_id,
         )
         return True
-
-
-async def is_cancel_requested(job_id: str, *, tenant: str) -> bool:
-    """Whether a cancellation was requested for this tenant's job."""
-    db = await get_database()
-    async with db.transaction() as conn:
-        row = await _fetchone(
-            conn,
-            "SELECT cancel_requested FROM jobs WHERE id = ? AND tenant = ?",
-            job_id,
-            tenant,
-        )
-    return bool(row and row["cancel_requested"])
 
 
 async def request_cancel_for_policy(policy_id: str) -> int:
@@ -2705,13 +2692,13 @@ async def request_cancel_for_policy(policy_id: str) -> int:
         if not ids:
             return 0
         placeholders = ", ".join("?" for _ in ids)
-        sql1 = "UPDATE jobs SET cancel_requested = ? WHERE id IN (" + placeholders + ")"
+        sql1 = "UPDATE jobs SET cancel_requested = ? WHERE id IN (" + placeholders + ")"  # nosec: B608
         cursor = await _execute(conn, sql1, True, *ids)
 
         sql2 = (
             "UPDATE jobs SET state = 'cancelled', verdict = 'cancelled; do not treat as clean', "
             "error = 'cancelled by policy revocation', finished_at = ? "
-            "WHERE state = 'queued' AND id IN (" + placeholders + ")"
+            "WHERE state = 'queued' AND id IN (" + placeholders + ")"  # nosec: B608
         )
         await _execute(conn, sql2, time.time(), *ids)
         return int(cursor.rowcount or 0)
@@ -3033,7 +3020,7 @@ async def overdue_findings(*, tenant: str, now: float, limit: int = 1000) -> lis
         findings = await _fetchall(
             conn,
             "SELECT fingerprint, severity, title, asset, category FROM findings "
-            f"WHERE tenant = ? AND fingerprint IN ({placeholders})",
+            f"WHERE tenant = ? AND fingerprint IN ({placeholders})",  # nosec: B608 - placeholders from list
             tenant,
             *fingerprints,
         )
@@ -3690,7 +3677,7 @@ async def update_finding_status(
         if tenant is not None:
             where += " AND tenant = ?"
             params.append(tenant)
-        sql_select = "SELECT * FROM findings WHERE " + where
+        sql_select = "SELECT * FROM findings WHERE " + where  # nosec: B608 - where is static
         row = await _fetchone(conn, sql_select, *params)
         if row is None:
             return None
@@ -3703,7 +3690,7 @@ async def update_finding_status(
         if to_status == "reopened":
             resolved_date = ""
         sql_update = (
-            "UPDATE findings SET status = ?, remediation_status = ?, resolved_date = ? WHERE " + where
+            "UPDATE findings SET status = ?, remediation_status = ?, resolved_date = ? WHERE " + where  # nosec: B608
         )
         await _execute(
             conn,
@@ -4058,7 +4045,6 @@ async def chain_count() -> int:
         return row[0]
 
 
-_LEASE_LOCK_BASE = 1000
 _LEASE_LOCK_RANGES = {
     "scheduler": (1000, 1999),
     "rate_limiter": (2000, 2999),
@@ -4264,22 +4250,6 @@ async def renew_lease(name: str, holder: str, ttl_seconds: float = 30.0) -> tupl
         return False, 0
 
 
-async def cleanup_expired_leases() -> int:
-    """Remove expired lease records. Returns count of removed leases."""
-    db = await get_database()
-    if not db.is_postgresql():
-        return 0
-
-    now = time.time()
-    async with db.transaction() as conn:
-        cursor = await _execute(
-            conn,
-            "DELETE FROM distributed_leases WHERE expires_at < ?",
-            now,
-        )
-        return cursor.rowcount
-
-
 async def list_active_leases() -> list[dict[str, Any]]:
     """List all active (non-expired) leases."""
     db = await get_database()
@@ -4297,41 +4267,6 @@ async def list_active_leases() -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-async def _ensure_leases_table() -> None:
-    """Create the distributed_leases table if it doesn't exist."""
-    db = await get_database()
-    if not db.is_postgresql():
-        return
-
-    async with db.transaction() as conn:
-        await _execute(
-            conn,
-            """CREATE TABLE IF NOT EXISTS distributed_leases (
-                name TEXT PRIMARY KEY,
-                holder TEXT NOT NULL,
-                lock_id BIGINT NOT NULL,
-                category TEXT NOT NULL DEFAULT 'custom',
-                acquired_at DOUBLE PRECISION NOT NULL,
-                expires_at DOUBLE PRECISION NOT NULL,
-                ttl_seconds DOUBLE PRECISION NOT NULL,
-                fencing_token BIGINT NOT NULL DEFAULT 0
-            )""",
-        )
-        await _execute(
-            conn,
-            "CREATE INDEX IF NOT EXISTS idx_distributed_leases_expires ON distributed_leases (expires_at)",
-        )
-        await _execute(
-            conn,
-            "CREATE INDEX IF NOT EXISTS idx_distributed_leases_category ON distributed_leases (category)",
-        )
-        await _execute(
-            conn,
-            "CREATE INDEX IF NOT EXISTS idx_distributed_leases_fencing_token "
-            "ON distributed_leases (fencing_token)",
-        )
-
-
 async def prune_finished_jobs(older_than: float) -> int:
     """Delete terminal-state jobs finished before the cutoff epoch."""
     db = await get_database()
@@ -4342,7 +4277,7 @@ async def prune_finished_jobs(older_than: float) -> int:
             conn,
             f"""DELETE FROM jobs
                 WHERE state IN ({placeholders})
-                  AND finished_at IS NOT NULL AND finished_at < ?""",
+                  AND finished_at IS NOT NULL AND finished_at < ?""",  # nosec: B608 - placeholders from constant
             *params,
         )
         return cursor.rowcount

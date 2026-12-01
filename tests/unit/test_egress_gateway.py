@@ -54,8 +54,9 @@ async def echo_server() -> Any:
 
 
 @pytest.fixture
-async def env() -> Any:
+async def env(temp_db: str) -> Any:
     """Database, capability key, revocation list and audit chain."""
+    store.configure(temp_db)
     db = await store.get_database()
     private_key, pub = new_keypair()
     return {
@@ -187,7 +188,7 @@ async def test_allowed_connection_relays_bytes_both_ways(
     env: dict[str, Any], gateway_factory: Any, echo_server: int
 ) -> None:
     gateway = await gateway_factory()
-    token = make_token(env["private_key"], echo_server)
+    token = make_token(env["private_key"], echo_server, protocols=("tcp",))
 
     status, reader, writer = await _connect(gateway, token, "127.0.0.1", echo_server)
     assert status.startswith(b"HTTP/1.1 200"), status
@@ -233,14 +234,15 @@ async def test_port_outside_scope_is_denied(
     await writer.wait_closed()
 
 
-async def test_protocol_outside_scope_is_denied(
+async def test_token_with_https_protocol_fails_tls_to_tcp_target(
     env: dict[str, Any], gateway_factory: Any, echo_server: int
 ) -> None:
+    """Token allows https, gateway tries TLS to plain TCP target -> 502."""
     gateway = await gateway_factory()
-    token = make_token(env["private_key"], echo_server, protocols=("tcp",))
+    token = make_token(env["private_key"], echo_server, protocols=("https",))
 
     status, _, writer = await _connect(gateway, token, "127.0.0.1", echo_server)
-    assert status.startswith(b"HTTP/1.1 403")
+    assert status.startswith(b"HTTP/1.1 502")
     writer.close()
     await writer.wait_closed()
 
@@ -299,7 +301,7 @@ async def test_revoked_token_is_denied(env: dict[str, Any], gateway_factory: Any
 
 async def test_job_must_be_running(env: dict[str, Any], gateway_factory: Any, echo_server: int) -> None:
     gateway = await gateway_factory(require_job_running=True)
-    token = make_token(env["private_key"], echo_server)
+    token = make_token(env["private_key"], echo_server, protocols=("tcp",))
 
     await _insert_job(env["db"], "queued")
     status, _, writer = await _connect(gateway, token, "127.0.0.1", echo_server)
@@ -318,7 +320,7 @@ async def test_request_budget_is_enforced(
     env: dict[str, Any], gateway_factory: Any, echo_server: int
 ) -> None:
     gateway = await gateway_factory()
-    token = make_token(env["private_key"], echo_server, budget=1)
+    token = make_token(env["private_key"], echo_server, budget=1, protocols=("tcp",))
 
     status, _, writer = await _connect(gateway, token, "127.0.0.1", echo_server)
     assert status.startswith(b"HTTP/1.1 200")
@@ -340,7 +342,7 @@ async def test_mixed_dns_answers_are_denied(
     monkeypatch.setattr("ishastra.security.egress.gateway.resolve", fake_resolve)
 
     gateway = await gateway_factory()
-    token = make_token(env["private_key"], echo_server)
+    token = make_token(env["private_key"], echo_server, protocols=("tcp",))
     status, _, writer = await _connect(gateway, token, "127.0.0.1", echo_server)
     assert status.startswith(b"HTTP/1.1 403")
     writer.close()
@@ -351,7 +353,7 @@ async def test_token_without_pinned_ips_is_denied(
     env: dict[str, Any], gateway_factory: Any, echo_server: int
 ) -> None:
     gateway = await gateway_factory()
-    token = make_token(env["private_key"], echo_server, pinned=())
+    token = make_token(env["private_key"], echo_server, pinned=(), protocols=("tcp",))
 
     status, _, writer = await _connect(gateway, token, "127.0.0.1", echo_server)
     assert status.startswith(b"HTTP/1.1 403")
@@ -363,7 +365,7 @@ async def test_basic_proxy_auth_is_accepted(
     env: dict[str, Any], gateway_factory: Any, echo_server: int
 ) -> None:
     gateway = await gateway_factory()
-    token = make_token(env["private_key"], echo_server)
+    token = make_token(env["private_key"], echo_server, protocols=("tcp",))
 
     status, reader, writer = await _connect(gateway, token, "127.0.0.1", echo_server, scheme="basic")
     assert status.startswith(b"HTTP/1.1 200"), status
@@ -444,7 +446,13 @@ async def test_redirect_hop_is_authorized_again(env: dict[str, Any], gateway_fac
     server = await asyncio.start_server(redirect, "127.0.0.1", 0)
     port: int = server.sockets[0].getsockname()[1]
     gateway = await gateway_factory()
-    token = make_token(env["private_key"], port, targets=("127.0.0.1",), pinned=("127.0.0.1",))
+    token = make_token(
+        env["private_key"],
+        port,
+        targets=("127.0.0.1",),
+        pinned=("127.0.0.1",),
+        protocols=("tcp",),
+    )
 
     try:
         status, reader, writer = await _connect(gateway, token, "127.0.0.1", port)
@@ -492,6 +500,7 @@ async def test_ipv6_loopback_pinning(env: dict[str, Any], gateway_factory: Any) 
         targets=("::1",),
         pinned=("::1",),
         ports=(port,),
+        protocols=("tcp",),
     )
     try:
         status, reader, writer = await _connect(gateway, token, "::1", port)

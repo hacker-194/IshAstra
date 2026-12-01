@@ -7,9 +7,7 @@
 - `ishastra export --job` renders a stored assessment as SARIF, JSON, CSV,
   HTML, PDF or a DefectDojo Generic Findings Import payload. Exports read
   the database and never start a scan.
-- `ishastra advise` adds optional, advisory-only notes from a local
-  OpenAI-compatible model. It is off unless `ISHASTRA_AI_ENABLED=1`, refuses
-  non-local endpoints, and cannot touch scope, capabilities or job state.
+
 - Scanner output can be imported with `ishastra import-sarif`, `import-nuclei`
   and `import-zap`.
 - Release artifacts include an SPDX SBOM (`scripts/generate_sbom.py`), and
@@ -116,12 +114,9 @@
 
 ### Removed
 
-- The AI analyst provider. Triage was the only consumer of an
-  OpenAI-compatible endpoint, so `analyst.py` now holds just the deterministic
-  `analyze_findings()` and the `ISHASTRA_AI_BASE_URL`, `ISHASTRA_AI_API_KEY`,
-  `ISHASTRA_AI_MODEL` and `ISHASTRA_AI_TIMEOUT` settings are gone from every
-  environment template. Triage still returns the same payload, with
-  `ai_enriched` always `false` and no outbound call to a model.
+- The AI analyst provider and all `ISHASTRA_AI_*` environment variables.
+  Triage returns the same payload shape with `ai_enriched` always `false` and
+  no outbound model call.
 
 ### Fixed
 

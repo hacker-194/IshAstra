@@ -1476,54 +1476,6 @@ class TestBuildReport:
             assert "No finished assessment" in exc.value.detail
 
 
-class TestTriageAssessment:
-    """Test POST /api/assess/{job_id}/triage endpoint."""
-
-    @pytest.mark.asyncio
-    async def test_triage_assessment_happy_path(
-        self,
-        mock_tenant: dict[str, Any],
-        mock_completed_job: Job,
-    ):
-        """Test AI triage on finished job."""
-
-        with (
-            patch(
-                "ishastra.api.routers.assessments.store.get_job",
-                new_callable=AsyncMock,
-                return_value=mock_completed_job.to_dict(),
-            ),
-            patch("ishastra.api.routers.assessments.is_enabled", return_value=True),
-            patch("ishastra.api.routers.assessments.advise", return_value="Advisory prose for findings"),
-            patch("ishastra.api.routers.assessments.audit_async", new_callable=AsyncMock),
-        ):
-            result = await assessments.triage_assessment("job_completed_1", mock_tenant)
-
-            assert result["job_id"] == "job_completed_1"
-            assert result["findings_count"] == 2
-            assert result["prose"] == "Advisory prose for findings"
-
-    @pytest.mark.asyncio
-    async def test_triage_assessment_wrong_state(
-        self,
-        mock_tenant: dict[str, Any],
-        mock_job: Job,
-    ):
-        """Test triage on active job raises 409."""
-        with (
-            patch(
-                "ishastra.api.routers.assessments.store.get_job",
-                new_callable=AsyncMock,
-                return_value=mock_job.to_dict(),
-            ),
-            patch("ishastra.api.routers.assessments.is_enabled", return_value=True),
-        ):
-            with pytest.raises(HTTPException) as exc:
-                await assessments.triage_assessment("job_abc123", mock_tenant)
-
-            assert exc.value.status_code == 409
-            assert "triage needs findings" in exc.value.detail
-
 
 class TestGetHtmlReport:
     """Test GET /api/assess/{job_id}/report.html endpoint."""

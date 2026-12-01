@@ -1981,36 +1981,6 @@ def _run_export(args: argparse.Namespace) -> int:
     return 0
 
 
-def _run_advise(args: argparse.Namespace) -> int:
-    """Advisory notes from a local model. It cannot change scope or run scans."""
-    import asyncio
-
-    from ishastra.core import ai, store
-
-    settings = get_settings()
-    store.configure(settings.db_path)
-
-    async def _load() -> dict[str, Any] | None:
-        await store.get_database()
-        return await store.get_job(args.job, tenant=args.tenant or None)
-
-    try:
-        job = asyncio.run(_close_store_after(_load()))
-    except Exception as exc:  # noqa: BLE001 - reported as a CLI error
-        print(f"error: cannot read job {args.job}: {exc}", file=sys.stderr)
-        return 3
-    if job is None:
-        print(f"error: job {args.job} not found", file=sys.stderr)
-        return 3
-
-    try:
-        print(ai.advise(job, job.get("findings", []), model=args.model))
-    except ai.AIError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 3
-    print("advisory only: nothing was changed and no scan was started", file=sys.stderr)
-    return 0
-
 
 def _import_from_openapi(content: str, suffix: str) -> dict | None:
     """Extract scope from OpenAPI spec."""
@@ -3378,10 +3348,6 @@ def _main(argv: list[str] | None = None) -> None:
     )
     export_parser.add_argument("--output", "-o", help="Output file (default: stdout)")
 
-    advise_parser = subparsers.add_parser("advise", help="Advisory notes from a local model (off by default)")
-    advise_parser.add_argument("--job", required=True, help="Job ID to advise on")
-    advise_parser.add_argument("--tenant", help="Tenant ID (default: administrator view)")
-    advise_parser.add_argument("--model", help="Model served by the local endpoint")
 
     scope_keygen_parser = subparsers.add_parser(
         "scope-keygen", help="Create an Ed25519 scope signing key and publish its public JWK"
@@ -3844,8 +3810,6 @@ def _main(argv: list[str] | None = None) -> None:
         sys.exit(_run_import(args))
     elif args.command == "export":
         sys.exit(_run_export(args))
-    elif args.command == "advise":
-        sys.exit(_run_advise(args))
     elif args.command == "scope-keygen":
         sys.exit(_run_scope_keygen(args))
     elif args.command == "scope-key-rotate":

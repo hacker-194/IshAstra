@@ -24,8 +24,6 @@ describes the shipped code, not an aspiration.
 3. **Worker → target.** The worker has no direct network path. It reaches the
    target only through the egress gateway, presenting a capability token bound
    to the job, host, port and protocol.
-4. **Local model → analyst.** The optional advisor receives redacted finding
-   text and returns prose. It has no scope handle, no token, and no job control.
 
 ## Threats and mitigations
 
@@ -37,7 +35,6 @@ describes the shipped code, not an aspiration.
 | Attacker-controlled content in reports (XSS) | All finding text is HTML-escaped in reports; evidence is redacted of secrets at storage time. |
 | Tampering with the run record | Hash-chained audit log with an HMAC key; evidence bundles are signed and verifiable offline with `ishastra evidence-verify`. |
 | Forged release artifacts | Pinned actions, checksums, keyless cosign signatures, SLSA provenance, signed container images, SPDX SBOM. |
-| A model suggesting out-of-scope action | The advisor is off by default, local-endpoint only, advisory-only, and cannot create jobs; follow-up scans need a new human-authorized job. |
 | Credential leakage into logs | `core/redaction.py` scrubs URLs, headers and cookie values before persistence. |
 
 ## Residual risks
@@ -47,5 +44,3 @@ describes the shipped code, not an aspiration.
 - Scanner false negatives/positives are inherited from the underlying tools.
 - A compromised host running a worker can read that worker's token for the
   token's lifetime (bounded by TTL and revocation).
-- The local model's suggestions are unaudited prose and should be treated as
-  untrusted review commentary.

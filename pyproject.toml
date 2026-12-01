@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ishastra"
-version = "4.0.0rc1"
+version = "4.0.0"
 description = "Authorized security assessment platform: scope gate, adapters, findings and evidence"
 authors = [{ name = "IshAstra Contributors" }]
 readme = {file = "README.md", content-type = "text/markdown"}

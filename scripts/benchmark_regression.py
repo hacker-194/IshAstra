@@ -24,6 +24,89 @@ def load_json(filepath: Path) -> dict[str, Any]:
         return json.load(f)
 
 
+def normalize_results(data: dict[str, Any] | list[dict[str, Any]]) -> dict[str, Any]:
+    """Normalize Locust or k6 results into a common format for comparison."""
+    scenarios = {}
+    overall_stats = {"total_requests": 0, "total_failures": 0, "total_response_time": 0.0}
+
+    # Handle list format (Locust 2.47+ style)
+    if isinstance(data, list):
+        stats_list = data
+    # Handle dict with "stats" key (classic Locust style)
+    elif isinstance(data, dict) and "stats" in data:
+        stats_list = data["stats"]
+    else:
+        return {"overall": {}, "scenarios": {}}
+
+    for entry in stats_list:
+        name = entry.get("name", "")
+        method = entry.get("method", "")
+        # Classic Locust format already includes method in name (e.g., "GET /api/health")
+        # Locust 2.47+ format has separate method and name fields
+        scenario_name = f"{method} {name}" if method and method not in name else name
+
+        num_requests = entry.get("num_requests", 0)
+        num_failures = entry.get("num_failures", 0)
+
+        # Handle different response time fields
+        if "avg_response_time" in entry:
+            avg_rt = entry["avg_response_time"]
+        elif "total_response_time" in entry and num_requests > 0:
+            avg_rt = entry["total_response_time"] / num_requests
+        else:
+            avg_rt = 0.0
+
+        # Handle percentiles
+        # For Locust 2.47+, response_times is a dict with string keys like "50", "95", "99"
+        # Some test data uses response time thresholds as keys (e.g., "500" for p95=500ms)
+        response_times = entry.get("response_times", {})
+        # Try explicit percentile fields first
+        p95 = entry.get("response_time_percentile_95")
+        p99 = entry.get("response_time_percentile_99")
+
+        # If not found, try response_times dict with numeric keys as thresholds
+        if p95 is None or p99 is None:
+            # Find numeric keys that could be percentile thresholds
+            numeric_keys = [int(k) for k in response_times if k.isdigit()]
+            if numeric_keys:
+                max_threshold = max(numeric_keys)
+                if p95 is None:
+                    p95 = max_threshold
+                if p99 is None:
+                    p99 = max_threshold
+
+        # Fallback to avg_rt
+        if p95 is None:
+            p95 = avg_rt
+        if p99 is None:
+            p99 = avg_rt
+
+        scenarios[scenario_name] = {
+            "avg_duration": avg_rt,
+            "p95_duration": p95,
+            "p99_duration": p99,
+            "error_rate": num_failures / num_requests if num_requests > 0 else 0,
+        }
+
+        overall_stats["total_requests"] += num_requests
+        overall_stats["total_failures"] += num_failures
+        overall_stats["total_response_time"] += avg_rt * num_requests
+
+    # Calculate overall metrics
+    total_reqs = overall_stats["total_requests"]
+    if total_reqs > 0:
+        overall = {
+            "avg_duration": overall_stats["total_response_time"] / total_reqs,
+            "p95_duration": max((s["p95_duration"] for s in scenarios.values()), default=0),
+            "p99_duration": max((s["p99_duration"] for s in scenarios.values()), default=0),
+            "error_rate": overall_stats["total_failures"] / total_reqs,
+        }
+    else:
+        overall = {"avg_duration": 0, "p95_duration": 0, "p99_duration": 0, "error_rate": 0}
+
+    return {"overall": overall, "scenarios": scenarios}
+
+
 def compare_metrics(
     current: dict[str, Any],
     baseline: dict[str, Any],
@@ -56,7 +139,7 @@ def compare_metrics(
             if regression > threshold:
                 failures.append(
                     f"{metric_name}: {current_val:.2f} vs baseline {baseline_val:.2f} "
-                    f"({regression*100:.1f}% regression, threshold: {threshold*100:.1f}%)"
+                    f"({regression * 100:.1f}% regression, threshold: {threshold * 100:.1f}%)"
                 )
 
     # Compare per-scenario metrics
@@ -83,7 +166,7 @@ def compare_metrics(
                 if regression > threshold:
                     failures.append(
                         f"[{scenario_name}] {metric_name}: {current_val:.2f} vs baseline {baseline_val:.2f} "
-                        f"({regression*100:.1f}% regression, threshold: {threshold*100:.1f}%)"
+                        f"({regression * 100:.1f}% regression, threshold: {threshold * 100:.1f}%)"
                     )
 
     # Check for success rate regression
@@ -105,9 +188,9 @@ def compare_metrics(
             regression = (baseline_success - current_success) / baseline_success
             if regression > threshold:
                 failures.append(
-                    f"[{scenario_name}] Success Rate: {current_success*100:.1f}% "
-                    f"vs baseline {baseline_success*100:.1f}% "
-                    f"({regression*100:.1f}% regression, threshold: {threshold*100:.1f}%)"
+                    f"[{scenario_name}] Success Rate: {current_success * 100:.1f}% "
+                    f"vs baseline {baseline_success * 100:.1f}% "
+                    f"({regression * 100:.1f}% regression, threshold: {threshold * 100:.1f}%)"
                 )
 
     return len(failures) == 0, failures
@@ -129,11 +212,23 @@ def compare_k6_results(
         print("Run with --create-baseline to create initial baseline")
         return 2
 
-    current = load_json(current_file)
-    baseline = load_json(baseline_file)
+    current_raw = load_json(current_file)
+    baseline_raw = load_json(baseline_file)
+
+    # Normalize both to common format
+    current = normalize_results(current_raw)
+    baseline = normalize_results(baseline_raw)
+
+    # If either has no scenarios, it's an unrecognized format
+    if not current.get("scenarios") or not baseline.get("scenarios"):
+        print(f"Comparing {current_file} against baseline {baseline_file}")
+        print(f"Regression threshold: {threshold * 100:.1f}%")
+        print()
+        print("❌ UNRECOGNIZED FORMAT: No comparable scenarios found")
+        return 2
 
     print(f"Comparing {current_file} against baseline {baseline_file}")
-    print(f"Regression threshold: {threshold*100:.1f}%")
+    print(f"Regression threshold: {threshold * 100:.1f}%")
     print()
 
     passed, failures = compare_metrics(current, baseline, threshold)
@@ -155,7 +250,13 @@ def create_baseline(current_file: Path, baseline_file: Path) -> int:
         print(f"ERROR: Current results file not found: {current_file}")
         return 2
 
-    current = load_json(current_file)
+    current_raw = load_json(current_file)
+    current = normalize_results(current_raw)
+
+    if not current.get("scenarios"):
+        print(f"ERROR: Unrecognized format in {current_file}")
+        return 2
+
     baseline_file.parent.mkdir(parents=True, exist_ok=True)
     baseline_file.write_text(json.dumps(current, indent=2))
     print(f"✅ Baseline created at {baseline_file}")

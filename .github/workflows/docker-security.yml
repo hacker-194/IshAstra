@@ -71,7 +71,7 @@ jobs:
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051  # v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          # PEP 440 refs (v4.0.0rc1) are not SemVer; match the raw tag first so a
+          # PEP 440 refs (v4.1.0rc1) are not SemVer; match the raw tag first so a
           # release candidate is not dropped. This comment must stay outside the
           # block scalar: a comment line inside `tags: |` is a malformed tag rule.
           tags: |

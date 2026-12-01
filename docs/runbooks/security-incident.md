@@ -42,7 +42,7 @@
 # If API key compromised - REVOKE IMMEDIATELY
 curl -X POST http://ishastra.example.com/api/keys/revoke/<TENANT_ID> \
   -H "Authorization: Bearer $ADMIN_KEY" \
-  -d '{"key_prefix": "sk_live_compromised"}'
+  -d '{"key_prefix": "example-prefix"}'
 
 # If active attack - BLOCK SOURCE IPs
 kubectl apply -f - <<EOF

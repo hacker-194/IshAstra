@@ -1639,6 +1639,9 @@ class TestResolverRateLimit:
 
         monkeypatch.setattr(scope_module, "_host_buckets", {})
         monkeypatch.setattr(scope_module.socket, "getaddrinfo", fake_getaddrinfo)
+        # Measure the resolver budget, not the answer cache.
+        monkeypatch.setattr(scope_module, "_resolve_cache_ttl", lambda: 0.0)
+        scope_module.clear_resolution_cache()
 
         results = [scope_module.resolve_sync("hammer.example", 443) for _ in range(120)]
 
@@ -1654,6 +1657,8 @@ class TestResolverRateLimit:
 
         monkeypatch.setattr(scope_module, "_host_buckets", {})
         monkeypatch.setattr(scope_module.socket, "getaddrinfo", fake_getaddrinfo)
+        monkeypatch.setattr(scope_module, "_resolve_cache_ttl", lambda: 0.0)
+        scope_module.clear_resolution_cache()
 
         for _ in range(scope_module.RESOLVE_BURST + 5):
             scope_module.resolve_sync("first.example", 443)

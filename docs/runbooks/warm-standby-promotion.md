@@ -67,7 +67,7 @@ ls -lh /backups/ishastra-*.db
 # 1. Clone repo (same version as primary)
 git clone https://github.com/hacker-194/IshAstra
 cd IshAstra
-git checkout v4.0.0-rc1  # pin to same tag as primary
+git checkout v4.0.0  # pin to same tag as primary
 
 # 2. Install ishastra CLI
 python3 -m venv /opt/ishastra/venv

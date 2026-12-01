@@ -35,7 +35,7 @@ High-level system design and data flows.
 │          └───────────────────────┼───────────────────────┘              │
 │                                  ▼                                      │
 │  ┌──────────────────────────────────────────────────────────────────┐  │
-│  │              CAPABILITY ISSUER (Phase 2)                          │  │
+│  │              CAPABILITY ISSUER                           │  │
 │  │  Ed25519 JWT (TTL ≤900s) — tenant, engagement, targets,          │  │
 │  │  pinned_ips, allowed_ports/protocols/tools, budget, RoE hash     │  │
 │  └────────────────────────────────┬────────────────────────────────┘  │

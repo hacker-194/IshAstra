@@ -159,7 +159,7 @@ jobs:
             --set postgresql.auth.database=ishastra_test \
             --set postgresql.auth.username=postgres \
             --set global.image.repository=ghcr.io/hacker-194/ishastra \
-            --set global.image.tag=4.0.0rc1 \
+            --set global.image.tag=4.0.0 \
             --wait --timeout 5m
       - name: Verify service account exists
         run: |
@@ -176,7 +176,7 @@ jobs:
           ISHASTRA_DATABASE_URL: postgresql://postgres:postgres@ishastra-postgresql.ishastra.svc.cluster.local:5432/ishastra_test
           ISHASTRA_K8S_NAMESPACE: ishastra-assessments-test
           ISHASTRA_K8S_SERVICE_ACCOUNT: ishastra
-          ISHASTRA_K8S_IMAGE: ghcr.io/hacker-194/ishastra:4.0.0rc1
+          ISHASTRA_K8S_IMAGE: ghcr.io/hacker-194/ishastra:4.0.0
         run: |
           python -m pytest -q --no-cov tests/integration/test_k8s_jobs.py -k "not TestK8sJobQueueIntegration" --tb=short -x
       - name: Cleanup kind cluster

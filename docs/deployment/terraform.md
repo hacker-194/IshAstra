@@ -62,7 +62,7 @@ resource "helm_release" "ishastra" {
   name       = "ishastra"
   repository = "oci://ghcr.io/hacker-194/charts"
   chart      = "ishastra"
-  version    = "4.0.0-rc1"
+  version    = "4.0.0"
   namespace  = "ishastra"
   create_namespace = true
 

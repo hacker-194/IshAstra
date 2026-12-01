@@ -29,7 +29,6 @@ BREAK_GLASS_EVENT = "break_glass_activation"
 
 
 BREAK_GLASS_RESULT_SUCCESS = "success"
-BREAK_GLASS_RESULT_FAILURE = "failure"
 
 
 class BreakGlassError(ValueError):

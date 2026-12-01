@@ -7,7 +7,7 @@ Production-grade Kubernetes deployment for IshAstra - Authorized Security Assess
 ```
 ishastra/
 ├── Chart.yaml              # Chart metadata and dependencies
-├── values.yaml             # Default values (pilot-ready)
+├── values.yaml             # Default values
 ├── values-dev.yaml         # Development environment
 ├── values-staging.yaml     # Staging environment
 ├── values-prod.yaml        # Production environment
@@ -200,7 +200,7 @@ helm uninstall ishastra -n ishastra-prod
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `global.image.repository` | Image repository | `ghcr.io/hacker-194/ishastra` |
-| `global.image.tag` | Image tag | `4.0.0rc1` |
+| `global.image.tag` | Image tag | `4.0.0` |
 | `global.podSecurityStandard` | Pod Security Standard | `restricted` |
 
 ### API

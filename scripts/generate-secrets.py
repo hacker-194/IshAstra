@@ -71,8 +71,8 @@ def generate_api_key() -> str:
 
 
 def generate_password(length: int = 32) -> str:
-    """Generate a secure random password."""
-    alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*"
+    """Generate a secure random password safe for URLs and env files."""
+    alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
     return "".join(secrets.choice(alphabet) for _ in range(length))
 
 

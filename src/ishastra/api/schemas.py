@@ -704,23 +704,6 @@ class TierInfoModel(BaseModel):
     annual_price_usd: float
 
 
-class TierUpgradeRequest(BaseModel):
-    """Request to upgrade/downgrade tier."""
-
-    tier: PricingTierEnum = Field(..., description="Target tier")
-    billing_cycle: Literal["monthly", "annual"] = Field(default="monthly", description="Billing cycle")
-
-
-class TierUpgradeResponse(BaseModel):
-    """Response for tier upgrade/downgrade."""
-
-    previous_tier: PricingTierEnum
-    new_tier: PricingTierEnum
-    effective_date: float
-    billing_cycle: str
-    prorated: bool = False
-
-
 class UsageReportModel(BaseModel):
     """Usage report for a tenant."""
 

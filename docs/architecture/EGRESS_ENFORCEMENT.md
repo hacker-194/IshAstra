@@ -1,4 +1,4 @@
-# Egress Enforcement (Phase 2)
+# Egress Enforcement
 
 Every outbound connection a worker makes must pass the egress gateway. This
 document states what is enforced today, which test proves it, and what is not
@@ -57,7 +57,7 @@ that follows a redirect yet, so that property is PARTIAL.
   `scope.resolve()` (semaphore + timeout).
 - **All** answers must be in `token.pinned_ips`. One unexpected answer denies
   the connection; there is no "first matching IP" fallback (that was the
-  Phase 0 hole).
+  earlier gap).
 - A token with no pinned IPs is denied. Pinning happens in the dispatcher, not
   in the gateway, because the token is signed before the gateway sees it.
 
@@ -158,7 +158,7 @@ sudo nft -f egress.nft
 # then, from the worker: nc -vz 1.1.1.1 443   (must hang/fail)
 ```
 
-## Adversarial matrix status (Phase 2)
+## Adversarial matrix status
 
 | Test | Status | Evidence / reason |
 |---|---|---|
@@ -182,7 +182,7 @@ sudo nft -f egress.nft
 | Worker crash or timeout | VERIFIED | `test_wall_clock_timeout_is_a_failed_run` (2s limit, killed, removed), `test_container_with_no_output_is_a_failure`, dispatcher `test_worker_failure_still_revokes_and_stops` |
 | Tampered artifact or manifest | VERIFIED | `test_offline_verification_rejects_tampered_artifact`, `..._tampered_manifest`, `test_missing_artifact_is_rejected` |
 | Unsigned manifest or unknown key id | VERIFIED | `test_unsigned_manifest_fails_verification`, `test_unknown_key_id_fails_verification` |
-| Untrusted plugin escape | NOT IMPLEMENTED | Plugins still load in-process; Phase 4 |
+| Untrusted plugin escape | NOT IMPLEMENTED | Plugins still load in-process; not yet implemented |
 
 ## Limitations
 
@@ -215,6 +215,6 @@ docker network create --internal ishastra-worker-net
 # attach gateway to ishastra-worker-net and ishastra-egress-net
 nft add rule ip filter DOCKER-USER ip saddr <worker-subnet> \
     ip daddr != <gateway-ip> drop
-# then run the Phase 2 e2e test against the local lab container:
+# then run the egress enforcement e2e test against the local lab container:
 pytest -q tests/e2e -m egress
 ```

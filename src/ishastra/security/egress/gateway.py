@@ -24,6 +24,7 @@ import contextlib
 import ipaddress
 import json
 import logging
+import ssl
 import sys
 import time
 from dataclasses import dataclass, field
@@ -38,6 +39,11 @@ log = logging.getLogger(__name__)
 
 _MAX_HEADER_LINES = 100
 _MAX_LINE_BYTES = 16 * 1024
+
+# Rate limiting for gateway authorization calls
+_GATEWAY_RATE_LIMIT_WINDOW = 60.0  # 1 minute window
+_GATEWAY_MAX_AUTH_PER_WINDOW = 100  # Max authorization attempts per token per window
+_gateway_auth_buckets: dict[str, tuple[float, int]] = {}  # jti -> (window_start, count)
 
 
 @dataclass(frozen=True)
@@ -166,22 +172,46 @@ class EgressGateway:
             return
 
         headers = await self._read_headers(reader)
+        if headers is None:
+            await self._refuse(writer, 431, "request headers too large")
+            return
         token = self._token_from_headers(headers)
         if token is None:
             await self._refuse(writer, 401, "no capability token on the request")
             return
 
-        decision = await self.authorize_connection(token, client_ip, target_host, target_port, "https")
+        protocol = token.allowed_protocols[0] if token.allowed_protocols else "https"
+        decision = await self.authorize_connection(
+            token, client_ip, target_host, target_port, protocol=protocol
+        )
         if not decision.allowed:
             await self._record(decision, token, client_ip)
             await self._refuse(writer, 403, decision.reason)
             return
 
+        # Use the same protocol for the upstream connection
+        protocol = token.allowed_protocols[0] if token.allowed_protocols else "https"
+
         try:
-            upstream_reader, upstream_writer = await asyncio.wait_for(
-                asyncio.open_connection(decision.pinned_ip, decision.target_port),
-                timeout=self.connection_timeout,
-            )
+            # For HTTPS targets, establish TLS connection with certificate verification
+            if protocol == "https":
+                ssl_context = ssl.create_default_context()
+                ssl_context.check_hostname = False  # We verify via pinned IP, not hostname
+                ssl_context.verify_mode = ssl.CERT_REQUIRED
+                upstream_reader, upstream_writer = await asyncio.wait_for(
+                    asyncio.open_connection(
+                        decision.pinned_ip,
+                        decision.target_port,
+                        ssl=ssl_context,
+                        server_hostname=target_host,  # For SNI
+                    ),
+                    timeout=self.connection_timeout,
+                )
+            else:
+                upstream_reader, upstream_writer = await asyncio.wait_for(
+                    asyncio.open_connection(decision.pinned_ip, decision.target_port),
+                    timeout=self.connection_timeout,
+                )
         except (TimeoutError, OSError) as exc:
             await self._record(
                 GatewayDecision(
@@ -241,19 +271,25 @@ class EgressGateway:
                 task.result()
         del pending
 
-    async def _read_headers(self, reader: asyncio.StreamReader) -> dict[str, str]:
-        """Read request headers with caps so a client cannot grow memory."""
+    async def _read_headers(self, reader: asyncio.StreamReader) -> dict[str, str] | None:
+        """Read request headers with caps so a client cannot grow memory.
+
+        Returns None if limits are exceeded (caller should reject the connection).
+        """
         headers: dict[str, str] = {}
         for _ in range(_MAX_HEADER_LINES):
             line = await reader.readline()
             if not line or line in (b"\r\n", b"\n"):
                 break
             if len(line) > _MAX_LINE_BYTES:
-                break
+                return None  # Exceeds line length limit
             text = line.decode("latin-1").strip()
             if ":" in text:
                 key, value = text.split(":", 1)
                 headers[key.strip().lower()] = value.strip()
+        else:
+            # Exceeded max header lines
+            return None
         return headers
 
     def _token_from_headers(self, headers: dict[str, str]) -> CapabilityToken | None:
@@ -304,7 +340,11 @@ class EgressGateway:
             )
 
         verified = result.token
-        assert verified is not None  # verify_async never returns a null token
+        assert verified is not None
+
+        # Rate limit authorization calls per token
+        if not self._check_gateway_rate_limit(verified.jti):
+            return self._deny(verified, target_host, target_port, "gateway authorization rate limit exceeded")
 
         if self.expected_job_id and verified.job_id != self.expected_job_id:
             return self._deny(
@@ -379,16 +419,41 @@ class EgressGateway:
             resolved_ips=resolved_ips,
         )
 
+    def _check_gateway_rate_limit(self, jti: str) -> bool:
+        """Check if token has exceeded gateway authorization rate limit."""
+        now = time.time()
+        window_start, count = _gateway_auth_buckets.get(jti, (now, 0))
+        if now - window_start >= _GATEWAY_RATE_LIMIT_WINDOW:
+            window_start = now
+            count = 0
+        if count >= _GATEWAY_MAX_AUTH_PER_WINDOW:
+            return False
+        _gateway_auth_buckets[jti] = (window_start, count + 1)
+        return True
+
     @staticmethod
     def _host_matches(patterns: tuple[str, ...], host: str) -> bool:
-        """Exact match, or ``*.example.com`` matching only real subdomains."""
+        """Exact match, or ``*.example.com`` matching only real subdomains.
+
+        Matching is done at the DNS label level to prevent bypasses like
+        example.com.attacker.com matching *.example.com.
+        """
         lowered = host.lower().rstrip(".")
+        host_labels = lowered.split(".")
         for pattern in patterns:
             pattern = pattern.lower().rstrip(".")
             if pattern == lowered:
                 return True
-            if pattern.startswith("*.") and lowered.endswith(pattern[1:]):
-                return True
+            if pattern.startswith("*."):
+                suffix = pattern[2:]  # e.g., "example.com" from "*.example.com"
+                suffix_labels = suffix.split(".")
+                # Host matches if it has at least one more label than suffix
+                # and its trailing labels equal the suffix labels
+                if (
+                    len(host_labels) > len(suffix_labels)
+                    and host_labels[-len(suffix_labels) :] == suffix_labels
+                ):
+                    return True
         return False
 
     async def _record(
@@ -467,7 +532,7 @@ async def main() -> int:
     verifier = CapabilityVerifier.from_issuer_config(config, database=db, require_job_running=False)
 
     # Create gateway
-    listen_host = os.environ.get("ISHASTRA_GATEWAY_LISTEN_HOST", "0.0.0.0")
+    listen_host = os.environ.get("ISHASTRA_GATEWAY_LISTEN_HOST", "0.0.0.0")  # nosec: B104 - gateway listens for worker connections
     listen_port = int(os.environ.get("ISHASTRA_GATEWAY_LISTEN_PORT", "8080"))
 
     gateway = EgressGateway(

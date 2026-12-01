@@ -29,13 +29,7 @@ NUCLEI_SEVERITY_MAP = {
     "unknown": "info",
 }
 
-# ZAP numeric risk codes: 3=High, 2=Medium, 1=Low, 0=Informational
-ZAP_RISKCODE_TO_SEVERITY = {
-    "3": "high",
-    "2": "medium",
-    "1": "low",
-    "0": "info",
-}
+
 ZAP_RISK_TO_SEVERITY = {
     "high": "high",
     "medium": "medium",

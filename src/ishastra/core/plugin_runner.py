@@ -30,7 +30,6 @@ log = logging.getLogger(__name__)
 
 PLUGIN_PROTOCOL_VERSION = 1
 DEFAULT_PLUGIN_TIMEOUT = 300.0
-MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 
 
 class PluginError(AdapterError):
@@ -131,7 +130,7 @@ class PluginProcess:
         clean_env = {
             "PATH": self.env.get("PATH", os.environ.get("PATH", "")),
             "HOME": self.env.get("HOME", os.environ.get("HOME", "")),
-            "TMPDIR": self.env.get("TMPDIR", "/tmp"),
+            "TMPDIR": self.env.get("TMPDIR", "/tmp"),  # nosec: B108 - standard temp dir for plugins
             "LANG": "C.UTF-8",
             "LC_ALL": "C.UTF-8",
         }
@@ -321,7 +320,7 @@ class PluginRunner:
 
         # Make executable if needed
         if not os.access(self.plugin_path, os.X_OK):
-            os.chmod(self.plugin_path, 0o755)
+            os.chmod(self.plugin_path, 0o755)  # nosec: B103 - plugin must be executable
 
         self._process = PluginProcess(command=[str(self.plugin_path)])
         self._process.start()

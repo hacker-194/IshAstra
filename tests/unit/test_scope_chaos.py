@@ -54,6 +54,7 @@ def test_a_loopback_answer_is_a_denial(monkeypatch):
 
 def test_the_resolver_budget_exhausting_is_a_denial(monkeypatch):
     monkeypatch.setattr(scope_module, "_host_bucket_allow", lambda host, **_: False)
+    scope_module.clear_resolution_cache()  # a cached answer would bypass the budget
     denial, _reason, destination = _scope().destination("https://example.com/")
     assert denial == "resolution_failed"
     assert destination is None

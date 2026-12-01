@@ -85,4 +85,4 @@ class MyAdapter(AdapterBase):
 
 ## Historical Note
 
-Prior to Phase 2 hardening, `nmap`, `nikto`, and `sqlmap` would fall back to direct connections when no gateway was configured. The `tcp-port-scanner` plugin and plugin template defaulted to `enforcement = "none"`. This was documented in `AUDIT.md` §5 as an enforcement reality gap. Phase 2 (2026-11-25) made all external tools fail closed.
+Before the egress enforcement work (2026-11-25), `nmap`, `nikto`, and `sqlmap` would fall back to direct connections when no gateway was configured. The `tcp-port-scanner` plugin and plugin template defaulted to `enforcement = "none"`. This was documented in `AUDIT.md` §5 as an enforcement reality gap. Since 2026-11-25, all external tools fail closed.

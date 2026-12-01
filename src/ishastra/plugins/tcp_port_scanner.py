@@ -14,6 +14,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlparse
 
 
 @dataclass
@@ -160,9 +161,7 @@ class TCPScannerAdapter:
                 result.partial = True
                 break
 
-            # TODO: In production, connect via CONNECT proxy to gateway_url
-            # For now, direct connection with gateway check (fail-closed ensured above)
-            if self._check_port(host, port, timeout=2.0):
+            if self._check_port(host, port, timeout=min(2.0, timeout), gateway_url=gateway_url):
                 open_ports.append(port)
                 result.findings.append(
                     Finding(
@@ -206,13 +205,42 @@ class TCPScannerAdapter:
                 return [int(p) for p in ports if isinstance(p, (int, str))]
         return list(self.DEFAULT_PORTS)
 
-    def _check_port(self, host: str, port: int, timeout: float) -> bool:
-        """Check if a TCP port is open."""
+    def _check_port(self, host: str, port: int, timeout: float, gateway_url: str) -> bool:
+        """Check if a TCP port is open via CONNECT proxy to gateway."""
         try:
-            sock = socket.create_connection((host, port), timeout=timeout)
+            # Parse gateway URL
+            parsed = urlparse(gateway_url)
+            gateway_host = parsed.hostname or "127.0.0.1"
+            gateway_port = parsed.port or 8080
+
+            # Connect to gateway
+            sock = socket.create_connection((gateway_host, gateway_port), timeout=timeout)
+
+            # Send CONNECT request
+            connect_request = f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n"
+            sock.sendall(connect_request.encode())
+
+            # Read response
+            sock.settimeout(timeout)
+            response = b""
+            while b"\r\n\r\n" not in response:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                response += chunk
+
+            # Check if CONNECT succeeded (2xx)
+            response_str = response.decode("latin-1", errors="ignore")
+            if "HTTP/1.1 2" in response_str or "HTTP/1.0 2" in response_str:
+                sock.close()
+                return True
             sock.close()
-            return True
-        except (TimeoutError, ConnectionRefusedError, OSError):
+            return False
+        except (TimeoutError, ConnectionRefusedError, OSError) as e:
+            # Gateway unreachable - raise to fail closed
+            if isinstance(e, (TimeoutError, ConnectionRefusedError)):
+                raise RuntimeError(f"gateway {gateway_host}:{gateway_port} unreachable: {e}") from e
+            # Other OS errors might be target port closed - return False
             return False
 
     def on_shutdown(self) -> None:

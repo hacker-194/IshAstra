@@ -15,8 +15,6 @@ from typing import Any
 
 from ishastra.core.findings import Finding, to_sarif
 
-FORMATS = ("sarif", "json", "csv", "html", "pdf", "defectdojo")
-
 DEFECTDOJO_SEVERITY = {
     "critical": "Critical",
     "high": "High",

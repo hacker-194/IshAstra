@@ -9,27 +9,24 @@ Manages the lifecycle of worker containers:
 6. Worker cleanup on cancel/expiry/completion
 7. Capability injection at startup
 
-Called by:
-- src/ishastra/control_plane/dispatcher.py (Dispatcher starts workers for jobs)
-- src/ishastra/api/routers/assessments.py (API triggers worker execution)
-- Tests in tests/unit/test_worker_manager.py
-
-No existing file serves this purpose - new v4.0 worker manager for Phase 2.
+Used by:
+- src/ishastra/control_plane/dispatcher.py (starts workers for jobs)
+- src/ishastra/api/routers/assessments.py (API-triggered worker execution)
 
 Data schemas:
 - Reads: CapabilityToken, WorkerConfig, ResourceLimits
 - Writes: WorkerResult, job state updates (jobs table), workspace artifacts
 - Uses: Docker CLI, capability issuer for token injection
-
-User instruction: "continue with Workstream D" / "proceed with Phase 2 Vertical Slice"
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 import logging
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -42,7 +39,7 @@ from ishastra.security.capabilities.token import CapabilityToken
 
 log = logging.getLogger(__name__)
 
-WORKER_ROOT = Path("/tmp/ishastra-workers")
+WORKER_ROOT = Path("/tmp/ishastra-workers")  # nosec: B108 - worker workspace root
 CONTAINER_PREFIX = "ishastra-worker-"
 JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -152,14 +149,25 @@ class WorkerManager:
         env["ISHASTRA_ENGAGEMENT_ID"] = config.engagement_id
 
         job_root = WORKER_ROOT / config.job_id
-        job_root.mkdir(parents=True, exist_ok=True)
+        job_root.mkdir(parents=True, exist_ok=True, mode=0o700)
         workspace = workspace or job_root / "workspace"
-        workspace.mkdir(parents=True, exist_ok=True)
-        workspace.chmod(0o777)
+        workspace.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # When we run as root the container uses its configured non-root user and
+        # needs the bind mount handed over. When we run unprivileged the container
+        # is started as the same uid:gid (see _container_user), so the workspace
+        # and env file are already accessible without a chown.
+        if os.geteuid() == 0:
+            with contextlib.suppress(OSError, ValueError):
+                uid, _, gid = config.user.partition(":")
+                os.chown(workspace, int(uid), int(gid or uid))
         env["ISHASTRA_CAPABILITY_TOKEN"] = self._encode_token(capability_token)
         env_file = job_root / ".env"
         env_file.write_text("".join(f"{key}={value}\n" for key, value in env.items()))
         env_file.chmod(0o600)
+        if os.geteuid() == 0:
+            with contextlib.suppress(OSError, ValueError):
+                uid, _, gid = config.user.partition(":")
+                os.chown(env_file, int(uid), int(gid or uid))
 
         cmd = self._build_docker_command(config, env_file, workspace)
 
@@ -198,6 +206,17 @@ class WorkerManager:
         """Encode token as base64 URL-safe JSON for environment variable."""
         return base64.urlsafe_b64encode(json.dumps(token.to_dict()).encode()).decode()
 
+    def _container_user(self, config: WorkerConfig) -> str:
+        """Container uid:gid that can read/write the bind-mounted workspace.
+
+        Root callers drop to the configured non-root user and hand it the
+        workspace. Unprivileged callers run the container as themselves, which
+        keeps the owner-only workspace writable without weakening its mode.
+        """
+        if os.geteuid() == 0:
+            return config.user
+        return f"{os.getuid()}:{os.getgid()}"
+
     def _build_docker_command(
         self,
         config: WorkerConfig,
@@ -232,7 +251,7 @@ class WorkerManager:
         cmd.extend(
             [
                 "--tmpfs",
-                "/tmp:rw,noexec,nosuid,size=100m",
+                "/tmp:rw,noexec,nosuid,size=100m",  # nosec: B108 - Docker tmpfs mount for container isolation
                 "--mount",
                 f"type=bind,src={workspace},dst={config.working_dir}",
             ]
@@ -244,7 +263,7 @@ class WorkerManager:
         for opt in config.security_opt:
             cmd.extend(["--security-opt", opt])
 
-        cmd.extend(["--user", config.user])
+        cmd.extend(["--user", self._container_user(config)])
 
         cmd.extend(["--env-file", str(env_file)])
 

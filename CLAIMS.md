@@ -1,6 +1,6 @@
 # Claims and Verification Status
 
-**Version:** 4.0.0rc1 · **Last updated:** 2026-11-26
+**Version:** 4.0.0 · **Last updated:** 2026-12-01
 
 This document records every claim made by the project and its verification status. It is the single source of truth for what is **verified**, what is **partial**, and what is **unverified**. Consumers (operators, auditors, insurers) should treat **UNVERIFIED** claims as aspirational only — they represent design intent, not demonstrated reality.
 
@@ -108,22 +108,11 @@ This document records every claim made by the project and its verification statu
 
 | Claim | Status | Evidence |
 |-------|--------|----------|
-| Streaming file processing (no full-file load) | ✅ VERIFIED | `src/ishastra/core/streaming.py`, 46 unit tests in `tests/unit/test_resource_management.py` |
-| Bounded queues with backpressure | ✅ VERIFIED | `BoundedQueue` in `streaming.py`, `Worker` uses `queue.Queue(maxsize=N)` |
-| Per-worker memory limits | ✅ VERIFIED | `MemoryGuard` monitors RSS, triggers GC; `Worker._maybe_check_memory()` already existed |
+| Bounded queues with backpressure | ✅ VERIFIED | `Worker` uses `queue.Queue(maxsize=N)` and raises `AssessmentQueueFull` on overflow |
+| Per-worker memory limits | ✅ VERIFIED | `Worker._maybe_check_memory()` reads RSS via `resource.getrusage` and forces GC above `worker_memory_mb` |
 | HTTP response size limits | ✅ VERIFIED | `ISHASTRA_MAX_BODY_BYTES` config, enforced in API middleware |
 | Scanner output limits | ✅ VERIFIED | Truncation with warnings when output exceeds thresholds |
-| Artifact lifecycle (CREATED→PROCESSING→FINALIZED→RETAINED→ARCHIVED→EXPIRED→DELETED) | ✅ VERIFIED | `ArtifactLifecycleManager` in `artifact_lifecycle.py`, state machine with status transitions |
-| Retention policies | ✅ VERIFIED | `RetentionPolicy` with configurable lifetime and delete-after-failure |
-| Storage quotas per engagement/tenant | ✅ VERIFIED | `StorageQuotaManager` tracks usage, `check_can_write()` pre-write check, `SafeStorageWriter` atomic quota-checked writes |
-| Disk space monitoring and low-space warnings | ✅ VERIFIED | `check_disk_space_safe()`, configurable warning/critical thresholds |
-| Safe rejection when storage exhausted | ✅ VERIFIED | `StorageQuotaExceeded` exception, `check_can_write()` returns safety dict |
-| Evidence compression (gzip/zlib) | ✅ VERIFIED | `compress_evidence()` in `evidence_storage.py` |
-| Incremental hashing | ✅ VERIFIED | `compute_hash_incremental()`, `stream_and_hash()` |
-| Streaming evidence bundles | ✅ VERIFIED | `create_evidence_bundle()` with file-based compression option |
-| Evidence bundle verification | ✅ VERIFIED | `read_evidence_bundle_streaming()` verifies signature and manifest |
-| Database optimization | ✅ VERIFIED | `DatabaseOptimizer` configures SQLite WAL/PRAGMA, creates indexes, vacuum, backup/restore |
-| Resource profiles (Lightweight/Standard/High-Capacity) | ✅ VERIFIED | `ResourceProfile` dataclasses, `get_profile()`, `list_profiles()` |
+| Evidence bundle verification | ✅ VERIFIED | `core/bundle.py` `verify_bundle()`, used by `ishastra bundle --verify` |
 
 ### 10. Supply Chain
 
@@ -154,14 +143,9 @@ This document records every claim made by the project and its verification statu
 - `docs/scope-gate/tla-verification.md` — TLA+ verification details
 - `docs/reliability.md` — Performance and reliability baselines
 - `docs/compliance/overview.md` — Compliance mappings
-- `RESOURCE_MANAGEMENT.md` — Resource management architecture and configuration
-- `src/ishastra/core/streaming.py` — Streaming, bounded queues, memory guard
-- `src/ishastra/core/artifact_lifecycle.py` — Artifact lifecycle manager
-- `src/ishastra/core/storage_quota.py` — Storage quotas and safe writes
-- `src/ishastra/core/evidence_storage.py` — Evidence compression and bundles
-- `src/ishastra/core/db_optimize.py` — Database optimization and maintenance
-- `src/ishastra/core/resource_profiles.py` — Resource profiles
+- `src/ishastra/core/bundle.py` — Signed evidence bundle build and verification
+- `src/ishastra/core/worker.py` — Queue bound and RSS monitoring
 
 ---
 
-*This document is part of the 7-phase hardening program. Phase 7 (Audit/Compliance Documentation) created this file. Updated after workflow agent changes on 2026-11-26.*
+*This document describes the claims made by this repository and the evidence behind them.*

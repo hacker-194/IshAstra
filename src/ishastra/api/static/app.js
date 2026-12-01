@@ -19,6 +19,7 @@ const state = {
   reducedMotion: false,
   sidebarOpen: false,
   activeModal: null,
+  modalTrigger: null, // element that opened the modal for focus restoration
   bulkSelection: new Set(),
   sortConfig: { key: null, direction: 'asc' },
   filters: {},
@@ -196,6 +197,7 @@ function openModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
 
+  state.modalTrigger = document.activeElement; // store trigger for focus restoration
   state.activeModal = modalId;
   modal.showModal();
   document.body.style.overflow = 'hidden';
@@ -210,10 +212,16 @@ function closeModal(modalId) {
   const modal = document.getElementById(modalId) || document.querySelector(`dialog[data-modal="${modalId}"]`);
   if (!modal) return;
 
+  const trigger = state.modalTrigger;
   modal.close();
   document.body.style.overflow = '';
   state.activeModal = null;
+  state.modalTrigger = null;
   modal.removeEventListener('keydown', trapFocus);
+
+  if (trigger && typeof trigger.focus === 'function') {
+    trigger.focus();
+  }
 }
 
 function closeActiveModal() {

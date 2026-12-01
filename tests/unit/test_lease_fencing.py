@@ -17,6 +17,7 @@ from ishastra.core import store
 
 class MockRow(dict):
     """Mock row that supports both dict access and attribute access."""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.__dict__ = self
@@ -41,7 +42,7 @@ def make_mock_pg_db():
     # Transaction connection (used by renew_lease, get_lease_holder, release_lease, list_active_leases)
     txn_conn = AsyncMock()
     txn_conn.fetchrow = AsyncMock()  # For _fetchone on PostgreSQL
-    txn_conn.fetch = AsyncMock()     # For _fetchall on PostgreSQL
+    txn_conn.fetch = AsyncMock()  # For _fetchall on PostgreSQL
     txn_conn.execute = AsyncMock(return_value="DELETE 1")  # For _execute
 
     @asynccontextmanager
@@ -56,7 +57,7 @@ def make_mock_pg_db():
 def mock_is_pg_connection(conn):
     """Mock _is_postgresql_connection to return True for our mock connections."""
     # Check if it's one of our mock connections
-    return hasattr(conn, 'fetchrow') and callable(conn.fetchrow)
+    return hasattr(conn, "fetchrow") and callable(conn.fetchrow)
 
 
 class TestLeaseFencing:
@@ -99,11 +100,9 @@ class TestLeaseFencing:
         assert lease1.fencing_token == 1
 
         # Second acquisition by same holder (renewal)
-        advisory_conn.fetchrow.return_value = MockRow({
-            "holder": "holder-1",
-            "expires_at": time.time() + 10,
-            "fencing_token": 1
-        })
+        advisory_conn.fetchrow.return_value = MockRow(
+            {"holder": "holder-1", "expires_at": time.time() + 10, "fencing_token": 1}
+        )
         lease2 = await store.try_acquire_lease("test-lease", "holder-1", ttl_seconds=30.0)
         assert lease2.fencing_token == 2
 
@@ -112,11 +111,9 @@ class TestLeaseFencing:
         db, advisory_conn, txn_conn = setup_db
 
         # Old lease expired
-        advisory_conn.fetchrow.return_value = MockRow({
-            "holder": "holder-1",
-            "expires_at": time.time() - 10,
-            "fencing_token": 5
-        })
+        advisory_conn.fetchrow.return_value = MockRow(
+            {"holder": "holder-1", "expires_at": time.time() - 10, "fencing_token": 5}
+        )
         lease = await store.try_acquire_lease("test-lease", "holder-2", ttl_seconds=30.0)
         assert lease.fencing_token == 1
         assert lease.holder == "holder-2"
@@ -124,11 +121,9 @@ class TestLeaseFencing:
     async def test_try_acquire_lease_denied_when_held_by_other(self, setup_db):
         """Test that acquisition fails when lease held by another holder."""
         db, advisory_conn, txn_conn = setup_db
-        advisory_conn.fetchrow.return_value = MockRow({
-            "holder": "holder-1",
-            "expires_at": time.time() + 10,
-            "fencing_token": 1
-        })
+        advisory_conn.fetchrow.return_value = MockRow(
+            {"holder": "holder-1", "expires_at": time.time() + 10, "fencing_token": 1}
+        )
 
         lease = await store.try_acquire_lease("test-lease", "holder-2", ttl_seconds=30.0)
         assert lease is None
@@ -199,11 +194,18 @@ class TestLeaseFencing:
         """Test that list_active_leases includes fencing token."""
         db, advisory_conn, txn_conn = setup_db
         txn_conn.fetch.return_value = [
-            MockRow({
-                "name": "lease1", "holder": "holder-1", "category": "scheduler",
-                "lock_id": 123, "acquired_at": time.time(), "expires_at": time.time() + 30,
-                "ttl_seconds": 30.0, "fencing_token": 3
-            })
+            MockRow(
+                {
+                    "name": "lease1",
+                    "holder": "holder-1",
+                    "category": "scheduler",
+                    "lock_id": 123,
+                    "acquired_at": time.time(),
+                    "expires_at": time.time() + 30,
+                    "ttl_seconds": 30.0,
+                    "fencing_token": 3,
+                }
+            )
         ]
 
         leases = await store.list_active_leases()
@@ -227,11 +229,9 @@ class TestLeaseFencingFailover:
             patch("ishastra.core.store._is_postgresql_connection", side_effect=mock_is_pg_connection),
         ):
             # Old lease expired
-            advisory_conn.fetchrow.return_value = MockRow({
-                "holder": "holder-1",
-                "expires_at": time.time() - 5,
-                "fencing_token": 10
-            })
+            advisory_conn.fetchrow.return_value = MockRow(
+                {"holder": "holder-1", "expires_at": time.time() - 5, "fencing_token": 10}
+            )
 
             lease = await store.try_acquire_lease("scheduler", "holder-2", ttl_seconds=30.0)
 
@@ -247,11 +247,9 @@ class TestLeaseFencingFailover:
             patch("ishastra.core.store._is_postgresql_connection", side_effect=mock_is_pg_connection),
         ):
             # New holder acquired, old lease expired
-            advisory_conn.fetchrow.return_value = MockRow({
-                "holder": "holder-2",
-                "expires_at": time.time() + 20,
-                "fencing_token": 1
-            })
+            advisory_conn.fetchrow.return_value = MockRow(
+                {"holder": "holder-2", "expires_at": time.time() + 20, "fencing_token": 1}
+            )
 
             # Old holder tries to acquire (should fail - held by other)
             lease = await store.try_acquire_lease("scheduler", "holder-1", ttl_seconds=30.0)
@@ -305,11 +303,7 @@ class TestLeaseFencingConcurrency:
                 call_count += 1
                 if call_count == 1:
                     return None  # First acquire - no existing lease
-                return MockRow({
-                    "holder": "holder-1",
-                    "expires_at": time.time() + 30,
-                    "fencing_token": 1
-                })
+                return MockRow({"holder": "holder-1", "expires_at": time.time() + 30, "fencing_token": 1})
 
             advisory_conn.fetchrow.side_effect = mock_fetchrow
 
@@ -341,11 +335,9 @@ class TestLeaseFencingConcurrency:
                 # Subsequent calls return current token (1, then 2)
                 current_token = call_count
                 call_count += 1
-                return MockRow({
-                    "holder": "holder-1",
-                    "expires_at": time.time() + 10,
-                    "fencing_token": current_token
-                })
+                return MockRow(
+                    {"holder": "holder-1", "expires_at": time.time() + 10, "fencing_token": current_token}
+                )
 
             advisory_conn.fetchrow.side_effect = mock_fetchrow
 

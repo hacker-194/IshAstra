@@ -9,7 +9,7 @@ scope, producing signed evidence.
 
 - Operator holds a valid capability token for the engagement.
 - The target has been authorized with explicit permission (see
-  [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md)).
+  [ACCEPTABLE_USE.md](https://github.com/hacker-194/IshAstra/blob/main/ACCEPTABLE_USE.md)).
 - IshAstra deployment has `ISHASTRA_ENV=production` set (refuses placeholder
   keys, disables `/docs`).
 - Egress gateway is running if external tools (nmap, nikto, sqlmap, nuclei)

@@ -176,7 +176,7 @@ class SQLiteAssessmentQueue:
     def _enqueue(self, job_id: str, tenant_id: str) -> None:
         """Add a job to the in-memory queue from database row."""
         with self._get_conn() as conn:
-            row = conn.execute(f"SELECT * FROM {QUEUE_TABLE} WHERE job_id = ?", (job_id,)).fetchone()
+            row = conn.execute(f"SELECT * FROM {QUEUE_TABLE} WHERE job_id = ?", (job_id,)).fetchone()  # nosec: B608 - QUEUE_TABLE constant
         if row:
             job = _job_from_row(dict(row))
             with self._lock:
@@ -196,7 +196,7 @@ class SQLiteAssessmentQueue:
         await self.start()
 
         with self._get_conn() as conn:
-            count = conn.execute(f"SELECT COUNT(*) FROM {QUEUE_TABLE} WHERE state = 'queued'").fetchone()[0]
+            count = conn.execute(f"SELECT COUNT(*) FROM {QUEUE_TABLE} WHERE state = 'queued'").fetchone()[0]  # nosec: B608
         if count >= self.queue_max:
             raise AssessmentQueueFull(f"assessment queue is full ({self.queue_max} waiting)")
 
@@ -208,7 +208,7 @@ class SQLiteAssessmentQueue:
                 INSERT INTO {QUEUE_TABLE}
                 (job_id, tenant_id, target, profile, actor, policy, state, created_at, idempotency_key)
                 VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?)
-                """,
+                """,  # nosec: B608 - QUEUE_TABLE constant
                 (
                     job.id,
                     job.policy.get("tenant_id", "") if job.policy else "",
@@ -327,7 +327,7 @@ class SQLiteAssessmentQueue:
                 AND claimed_at IS NOT NULL
                 AND visibility_timeout IS NOT NULL
                 AND (claimed_at + visibility_timeout) < ?
-                """,
+                """,  # nosec: B608 - QUEUE_TABLE constant
                 (now,),
             )
 
@@ -342,7 +342,7 @@ class SQLiteAssessmentQueue:
                     LIMIT 1
                 )
                 RETURNING *
-                """,
+                """,  # nosec: B608 - QUEUE_TABLE constant
                 (now, self._worker_id, self.visibility_seconds),
             ).fetchone()
             conn.commit()
@@ -381,13 +381,13 @@ class SQLiteAssessmentQueue:
     def _mark_completed(self, job_id: str) -> None:
         """Mark job as completed in database."""
         with self._get_conn() as conn:
-            conn.execute(f"UPDATE {QUEUE_TABLE} SET state = 'completed' WHERE job_id = ?", (job_id,))
+            conn.execute(f"UPDATE {QUEUE_TABLE} SET state = 'completed' WHERE job_id = ?", (job_id,))  # nosec: B608
             conn.commit()
 
     def _mark_failed(self, job_id: str, error: str) -> None:
         """Mark job as failed in database."""
         with self._get_conn() as conn:
-            row = conn.execute(f"SELECT retries FROM {QUEUE_TABLE} WHERE job_id = ?", (job_id,)).fetchone()
+            row = conn.execute(f"SELECT retries FROM {QUEUE_TABLE} WHERE job_id = ?", (job_id,)).fetchone()  # nosec: B608
             retries = row["retries"] if row else 0
             if retries < 3:
                 conn.execute(
@@ -396,11 +396,11 @@ class SQLiteAssessmentQueue:
                     SET state = 'queued', retries = retries + 1,
                         claimed_by = NULL, claimed_at = NULL, visibility_timeout = NULL
                     WHERE job_id = ?
-                    """,
+                    """,  # nosec: B608
                     (job_id,),
                 )
             else:
-                conn.execute(f"UPDATE {QUEUE_TABLE} SET state = 'failed' WHERE job_id = ?", (job_id,))
+                conn.execute(f"UPDATE {QUEUE_TABLE} SET state = 'failed' WHERE job_id = ?", (job_id,))  # nosec: B608
             conn.commit()
 
 

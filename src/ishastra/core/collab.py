@@ -235,7 +235,7 @@ class CollabClient:
         parsed = parse_url(url)
         if not parsed or parsed.scheme not in ("http", "https"):
             raise ValueError("Invalid collab poll URL scheme")
-        with urlopen(url, timeout=self.timeout) as response:
+        with urlopen(url, timeout=self.timeout) as response:  # nosec: B310 - URL scheme validated above
             payload = json.loads(response.read(65536).decode("utf-8", errors="replace"))
         callbacks = payload.get("callbacks", []) if isinstance(payload, dict) else []
         return [item for item in callbacks if isinstance(item, dict)]

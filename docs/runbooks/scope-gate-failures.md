@@ -114,11 +114,11 @@ kubectl logs -n ishastra -l app.kubernetes.io/name=ishastra,component=api --tail
 curl -X POST http://ishastra.example.com/api/keys/revoke/<TENANT_ID> \
   -H "Authorization: Bearer $ADMIN_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"key_prefix": "sk_live_abc123"}'
+  -d '{"key_prefix": "example-prefix"}'
 
 # Or via database directly
 kubectl exec -n ishastra ishastra-api-xxx -- sqlite3 /var/lib/ishastra/ishastra.db "
-UPDATE api_keys SET revoked = 1 WHERE prefix = 'sk_live_abc123';
+UPDATE api_keys SET revoked = 1 WHERE prefix = 'example-prefix';
 "
 ```
 

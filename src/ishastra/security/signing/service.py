@@ -9,25 +9,19 @@ implement RFC 8785 number/string formatting. Signing and verification use the
 same bytes, so tampering is still detected, but do not claim JCS compliance.
 Provides `ishastra evidence verify` offline command.
 
-Called by:
-- src/ishastra/execution/worker_manager.py (WorkerManager creates evidence after job)
-- src/ishastra/control_plane/dispatcher.py (Dispatcher triggers evidence creation)
-- src/ishastra/cli.py (ishastra evidence verify command)
-- Tests in tests/unit/test_evidence_signing.py
-
-No existing file serves this purpose - new v4.0 evidence signing for Phase 2.
+Used by:
+- src/ishastra/execution/worker_manager.py (creates evidence after a job)
+- src/ishastra/control_plane/dispatcher.py (triggers evidence creation)
+- src/ishastra/cli.py (`ishastra evidence verify`)
 
 Data schemas:
 - Reads: Ed25519 private key, workspace artifacts
-- Writes: SignedEvidence manifest (JSON with artifacts[], signatures, key_id)
-- Verification: RFC 8785 canonical JSON, SHA-256 hashes, Ed25519 signatures
-
-User instruction: "continue with Workstream D" / "proceed with Phase 2 Vertical Slice"
+- Writes: signed evidence manifest (JSON with artifacts[], signatures, key_id)
+- Verification: canonical JSON, SHA-256 hashes, Ed25519 signatures
 """
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import logging
@@ -38,16 +32,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey,
-    Ed25519PublicKey,
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from ishastra.security.ed25519 import (
+    b64decode as _unb64,
 )
-from cryptography.hazmat.primitives.serialization import (
-    Encoding,
-    NoEncryption,
-    PrivateFormat,
-    PublicFormat,
+from ishastra.security.ed25519 import (
+    canonical,
+    fingerprint,
+    new_keypair,
+    public_key,
+    sign_bytes,
+    verify_bytes,
 )
 
 log = logging.getLogger(__name__)
@@ -57,71 +53,14 @@ PRIVATE_KEY_PREFIX = "ishastra-evidence-private:"
 PUBLIC_KEY_PREFIX = "ishastra-evidence-public:"
 
 
-def _b64(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
-
-
-def _unb64(text: str) -> bytes:
-    padding = "=" * (-len(text) % 4)
-    return base64.urlsafe_b64decode(text + padding)
-
-
-def canonical_json(value: Any) -> bytes:
-    """Stable JSON bytes for signing: sorted keys, no whitespace.
-
-    Not full RFC 8785 (number formatting differs). Signer and verifier both
-    use this function, so a modified manifest is still rejected.
-    """
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+canonical_json = canonical
+sign = sign_bytes
+verify_signature = verify_bytes
 
 
 def sha256_hash(data: bytes) -> str:
     """SHA-256 hash as hex string."""
     return hashlib.sha256(data).hexdigest()
-
-
-def new_keypair() -> tuple[str, str]:
-    """Generate a new Ed25519 keypair for evidence signing.
-
-    Returns:
-        (private_key_b64, public_key_b64) - URL-safe base64 without padding
-    """
-    key = Ed25519PrivateKey.generate()
-    private = key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
-    public = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    return _b64(private), _b64(public)
-
-
-def public_key(private_key: str) -> str:
-    """Derive public key from private key."""
-    try:
-        key = Ed25519PrivateKey.from_private_bytes(_unb64(private_key))
-    except (ValueError, TypeError) as exc:
-        raise ValueError(f"invalid Ed25519 private key: {exc}") from None
-    return _b64(key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
-
-
-def fingerprint(public: str) -> str:
-    """Short stable identifier for a key (first 32 hex chars of SHA-256)."""
-    try:
-        return hashlib.sha256(_unb64(public)).hexdigest()[:32]
-    except (ValueError, TypeError) as exc:
-        raise ValueError(f"invalid Ed25519 public key: {exc}") from None
-
-
-def sign(payload: bytes, private_key: str) -> str:
-    """Sign a payload with Ed25519 private key."""
-    key = Ed25519PrivateKey.from_private_bytes(_unb64(private_key))
-    return _b64(key.sign(payload))
-
-
-def verify_signature(payload: bytes, signature: str, public: str) -> bool:
-    """Verify an Ed25519 signature."""
-    try:
-        Ed25519PublicKey.from_public_bytes(_unb64(public)).verify(_unb64(signature), payload)
-        return True
-    except (InvalidSignature, ValueError, TypeError):
-        return False
 
 
 def write_private_key(path: str | Path, private_key: str) -> None:

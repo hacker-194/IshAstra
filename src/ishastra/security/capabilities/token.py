@@ -1,47 +1,33 @@
 """Capability tokens for worker authorization.
 
-Ed25519-signed JWT tokens (RFC 8037) binding worker to job/scope/policy.
-TTL <= 15 minutes. Revocation via database-backed list.
+Ed25519-signed tokens binding a worker to one job, scope and policy.
+TTL <= 15 minutes, revoked through a database-backed list.
 
-Called by:
+Used by:
 - src/ishastra/security/capabilities/issuer.py (CapabilityIssuer.issue_token)
 - src/ishastra/security/capabilities/verifier.py (CapabilityVerifier.verify)
-- src/ishastra/execution/worker_manager.py (WorkerManager injects token into worker)
-- Tests in tests/unit/test_capability_token.py
+- src/ishastra/execution/worker_manager.py (injects the token into the worker)
 
-No existing file serves this purpose - this is the new v4.0 capability token implementation
-for Phase 2 Vertical Slice (Security Spine).
-
-Data schemas:
-- Reads: Ed25519 private key from config/secrets (base64 URL-safe)
-- Writes: CapabilityToken dict to worker environment / database
-- Token structure: JWT-like with fields (jti, iat, exp, tenant_id, engagement_id, job_id,
-  targets[], pinned_ips[], allowed_ports[], allowed_protocols[], allowed_tools[],
-  policy_hash, rules_of_engagement_hash, request_budget, bandwidth_limit_mb, issuer, signature)
-
-User instruction: "continue with Workstream D" / "proceed with Phase 2 Vertical Slice"
+Token fields: jti, iat, exp, tenant_id, engagement_id, job_id, targets[],
+(pinned_ips[], allowed_ports[], allowed_protocols[], allowed_tools[],
+policy_hash, rules_of_engagement_hash, request_budget, bandwidth_limit_mb,
+issuer, signature).
 """
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import json
 import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey,
-    Ed25519PublicKey,
-)
-from cryptography.hazmat.primitives.serialization import (
-    Encoding,
-    NoEncryption,
-    PrivateFormat,
-    PublicFormat,
+from ishastra.security.ed25519 import (
+    canonical,
+    fingerprint,
+    new_keypair,
+    public_key,
+    sign,
+    verify_signature,
 )
 
 CAPABILITY_VERSION = "ishastra-capability/1"
@@ -50,68 +36,22 @@ DEFAULT_AUDIENCE = "ishastra-egress-gateway"
 
 MAX_TTL_SECONDS = 15 * 60
 
+__all__ = [
+    "CAPABILITY_VERSION",
+    "DEFAULT_AUDIENCE",
+    "MAX_TTL_SECONDS",
+    "CapabilityToken",
+    "canonical",
+    "create_capability_token",
+    "fingerprint",
+    "new_keypair",
+    "public_key",
+    "sign",
+    "verify_signature",
+]
+
 PRIVATE_KEY_PREFIX = "ishastra-capability-private:"
 PUBLIC_KEY_PREFIX = "ishastra-capability-public:"
-
-
-def _b64(raw: bytes) -> str:
-    """URL-safe base64 without padding."""
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
-
-
-def _unb64(text: str) -> bytes:
-    """Decode URL-safe base64 without padding."""
-    padding = "=" * (-len(text) % 4)
-    return base64.urlsafe_b64decode(text + padding)
-
-
-def new_keypair() -> tuple[str, str]:
-    """Generate a new Ed25519 keypair for capability signing.
-
-    Returns:
-        (private_key_b64, public_key_b64) - URL-safe base64 without padding
-    """
-    key = Ed25519PrivateKey.generate()
-    private = key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
-    public = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    return _b64(private), _b64(public)
-
-
-def public_key(private_key: str) -> str:
-    """Derive public key from private key."""
-    try:
-        key = Ed25519PrivateKey.from_private_bytes(_unb64(private_key))
-    except (ValueError, TypeError) as exc:
-        raise ValueError(f"invalid Ed25519 private key: {exc}") from None
-    return _b64(key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
-
-
-def fingerprint(public: str) -> str:
-    """Short stable identifier for a key (first 32 hex chars of SHA-256)."""
-    try:
-        return hashlib.sha256(_unb64(public)).hexdigest()[:32]
-    except (ValueError, TypeError) as exc:
-        raise ValueError(f"invalid Ed25519 public key: {exc}") from None
-
-
-def canonical(value: Any) -> bytes:
-    """Canonical JSON for signing: sorted keys, no whitespace."""
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-
-
-def sign(payload: Any, private_key: str) -> str:
-    """Sign a payload with Ed25519 private key."""
-    key = Ed25519PrivateKey.from_private_bytes(_unb64(private_key))
-    return _b64(key.sign(canonical(payload)))
-
-
-def verify_signature(payload: Any, signature: str, public: str) -> bool:
-    """Verify an Ed25519 signature."""
-    try:
-        Ed25519PublicKey.from_public_bytes(_unb64(public)).verify(_unb64(signature), canonical(payload))
-        return True
-    except (InvalidSignature, ValueError, TypeError):
-        return False
 
 
 @dataclass(frozen=True)

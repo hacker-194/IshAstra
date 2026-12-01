@@ -8,10 +8,8 @@ Call sites updated:
 - list_evidence_packs(): falls back to DB listing, could use object storage
 - get_evidence_pack(): calls load_evidence_pack (object storage)
 
-Data schemas:
-- Evidence packs: dict with metadata, summary, by_framework, by_category, controls, findings
-
-User instruction: "complete phase 4" (Object storage backend for findings/reports/evidence)
+Data schema: evidence packs are dicts with metadata, summary, by_framework,
+by_category, controls and findings.
 """
 
 from __future__ import annotations

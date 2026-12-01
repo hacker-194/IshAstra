@@ -37,7 +37,10 @@ def is_enabled(environ: Any = None) -> bool:
 
 def _endpoint(value: str | None) -> str:
     endpoint = value or os.environ.get("ISHASTRA_AI_ENDPOINT", DEFAULT_ENDPOINT)
-    host = urlparse(endpoint).hostname
+    parsed = urlparse(endpoint)
+    if parsed.scheme not in ("http", "https"):
+        raise AIError(f"AI endpoint must use http/https scheme; got {parsed.scheme!r}")
+    host = parsed.hostname
     if host not in _LOCAL_HOSTS:
         raise AIError(
             f"AI endpoint must be local ({', '.join(sorted(_LOCAL_HOSTS))}); got {host or endpoint!r}"
@@ -89,7 +92,7 @@ def _chat(endpoint: str, model: str, prompt: str, timeout: float) -> str:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec: B310 - endpoint validated in _endpoint()
             data = json.loads(response.read())
     except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
         raise AIError(f"local model call failed: {exc}") from exc

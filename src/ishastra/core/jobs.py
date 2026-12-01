@@ -388,8 +388,24 @@ def _execute(job: Job) -> None:
             # Create per-job rate limiter to enforce RoE rate limit across all adapters
             rate_limiter = JobRateLimiter(rate_limit_rps)
 
+            # Job-level deadline: adapters share one overall budget
+            job_timeout = job.policy.get("timeout", 300.0)
+            deadline = time.monotonic() + job_timeout
+
             tenant_for_metrics = job.scope_snapshot.tenant_id if job.scope_snapshot else None
             for adapter in adapters:
+                # Check job-level deadline before each adapter
+                if time.monotonic() >= deadline:
+                    job.runs.append(
+                        AdapterRun(
+                            adapter=adapter.id,
+                            state=RunState.TIMEOUT,
+                            detail="job deadline exhausted before adapter started",
+                        )
+                    )
+                    partial = True
+                    continue
+
                 if job.cancelled:
                     job.runs.append(
                         AdapterRun(
@@ -448,9 +464,10 @@ def _execute(job: Job) -> None:
                     high_risk = job.policy.get("high_risk")
                     if high_risk is not None:
                         context["high_risk"] = high_risk
+                    remaining = max(0.05, deadline - time.monotonic())
                     result = adapter.assess(
                         job.target,
-                        timeout=job.policy.get("timeout", 300.0),
+                        timeout=remaining,
                         cancel=job._cancel,
                         context=context,
                     )

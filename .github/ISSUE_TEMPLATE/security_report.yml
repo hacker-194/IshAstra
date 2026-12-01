@@ -1,0 +1,93 @@
+name: Security Vulnerability Report
+description: Report a security vulnerability privately
+title: "[SECURITY]: "
+labels: ["security", "vulnerability"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **⚠️ This template creates a PRIVATE security advisory, not a public issue.**
+        Use GitHub's private advisory flow at: https://github.com/hacker-194/IshAstra/security/advisories/new
+
+        Only use this template if you cannot use the advisory flow. Reports here will be visible to maintainers only.
+  - type: textarea
+    id: impact
+    attributes:
+      label: Vulnerability Impact
+      description: Describe the security impact (what can an attacker achieve?)
+      placeholder: |
+        Example: An attacker can bypass the scope gate by...
+      validations:
+        required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity (CVSS if known)
+      description: Estimated severity
+      options:
+        - Critical (CVSS 9.0-10.0)
+        - High (CVSS 7.0-8.9)
+        - Medium (CVSS 4.0-6.9)
+        - Low (CVSS 0.1-3.9)
+        - Unknown / Need help assessing
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      options:
+        - Scope Gate (authorization bypass)
+        - API (auth, rate limiting, input validation)
+        - Adapters (SSRF, command injection, output parsing)
+        - Workers (isolation, resource limits)
+        - Crypto / Audit Chain (tampering, key management)
+        - Container / Helm (privilege escalation, supply chain)
+        - Landing/Frontend (XSS, CSRF)
+        - Kubernetes/RBAC (privilege escalation)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction Steps
+      description: Minimal steps to reproduce (use authorized targets only)
+      placeholder: |
+        1. Configure scope.json with...
+        2. Run: ishastra assess run --target ...
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: proof_of_concept
+    attributes:
+      label: Proof of Concept
+      description: Code, commands, or scripts demonstrating the issue (sanitized)
+      render: text
+  - type: textarea
+    id: affected_versions
+    attributes:
+      label: Affected Versions
+      description: Which versions/commits are affected?
+      placeholder: |
+        - 3.5.0
+        - main branch commit abc123
+    validations:
+      required: true
+  - type: textarea
+    id: mitigation
+    attributes:
+      label: Suggested Mitigation / Fix
+      description: How should this be fixed? (optional)
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I've verified this affects an authorized target only
+          required: true
+        - label: I've not disclosed this publicly
+          required: true
+        - label: I understand this will be handled per SECURITY.md timelines
+          required: true

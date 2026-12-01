@@ -30,6 +30,13 @@ def _int(name: str, default: int, *, minimum: int = 1) -> int:
         return default
 
 
+def _float(name: str, default: float, *, minimum: float = 0.0) -> float:
+    try:
+        return max(minimum, float(os.environ.get(name, default)))
+    except ValueError:
+        return default
+
+
 def _csv(name: str) -> tuple[str, ...]:
     return tuple(item.strip() for item in os.environ.get(name, "").split(",") if item.strip())
 
@@ -90,6 +97,7 @@ class Settings:
     scope_jwks: str = ""
 
     scope_max_age: int = 86_400
+    scope_resolve_cache_ttl_seconds: float = 5.0
     workers: int = 1
     queue_max: int = 32
     cors_origins: tuple[str, ...] = ()
@@ -102,6 +110,7 @@ class Settings:
     audit_hmac_key: str = ""
     webhook_secret: str = ""
     notify_webhook_url: str = ""
+    evidence_disk_reserve_mb: int = 64
 
     smtp_host: str = ""
     smtp_port: int = 587
@@ -247,6 +256,8 @@ class Settings:
             scope_mode=scope_mode,
             scope_jwks=os.environ.get("ISHASTRA_SCOPE_JWKS", "").strip(),
             scope_max_age=_int("ISHASTRA_SCOPE_MAX_AGE_SECONDS", 86_400),
+            scope_resolve_cache_ttl_seconds=_float("ISHASTRA_SCOPE_RESOLVE_CACHE_TTL_SECONDS", 5.0),
+            evidence_disk_reserve_mb=_int("ISHASTRA_DISK_RESERVE_MB", 64, minimum=0),
             workers=_int("ISHASTRA_WORKERS", 1),
             queue_max=_int("ISHASTRA_QUEUE_MAX", 32),
             cors_origins=_csv("ISHASTRA_CORS_ORIGINS"),

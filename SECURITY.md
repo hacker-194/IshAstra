@@ -90,7 +90,7 @@ These are stated so nobody builds against guarantees that do not exist. The full
 - **k8s-jobs queue is experimental.** Integration tests exist but are skipped without a cluster. Not the default queue mode.
 - **redis-streams queue mode has no integration tests in CI.** Code exists but is untested in the test suite.
 - **Not on PyPI yet.** Install from the repository or build the wheel.
-- **Resource management components are implemented but not characterized.** Streaming, bounded queues, artifact lifecycle, storage quotas, evidence compression, DB optimization, and resource profiles are coded and unit-tested (46 tests) but carry no benchmark numbers, no soak data, and no documented production tuning guidance beyond RESOURCE_MANAGEMENT.md.
+- **No storage quotas or artifact lifecycle enforcement.** The platform does not enforce per-tenant disk quotas or artifact retention states; disk-full writes surface as ordinary I/O errors. Enforced limits are the evidence bundle ceiling, API request-body limits, the worker queue bound, and the worker RSS check.
 
 ## Hardening checklist for operators
 

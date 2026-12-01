@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
-import shutil
 import signal
 import subprocess
 import threading
@@ -236,51 +235,3 @@ def run_in_sandbox(
         cancelled=(failure == "cancelled"),
         output_limit_exceeded=(failure == "output_limit"),
     )
-
-
-def get_scanner_binary(scanner: str) -> str | None:
-    """Get the path to a scanner binary, checking sandbox availability.
-
-    Args:
-        scanner: One of 'nmap', 'nuclei', 'nikto', 'sqlmap'
-
-    Returns:
-        Binary path if available, None otherwise
-    """
-    binary = shutil.which(scanner)
-    if not binary:
-        return None
-
-    if _SANDBOX_ENABLED:
-        try:
-            result = subprocess.run(
-                [binary, "--version"] if scanner != "nikto" else [binary, "-Version"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                env={"PATH": os.environ.get("PATH", "")},
-            )
-            if result.returncode != 0:
-                log.warning("Scanner %s binary check failed: %s", scanner, result.stderr)
-                return None
-        except (OSError, subprocess.SubprocessError) as exc:
-            log.warning("Scanner %s binary unusable: %s", scanner, exc)
-            return None
-
-    return binary
-
-
-SCANNER_SECCOMP_PROFILES = {
-    "nmap": "ishastra-seccomp-nmap",
-    "nuclei": "ishastra-seccomp-nuclei",
-    "nikto": "ishastra-seccomp-nikto",
-    "sqlmap": "ishastra-seccomp-sqlmap",
-}
-
-
-def get_scanner_seccomp_profile(scanner: str) -> str:
-    """Get the seccomp profile for a specific scanner."""
-    return SCANNER_SECCOMP_PROFILES.get(scanner, "runtime/default")
-
-
-_AI_OFF_BY_DEFAULT = os.environ.get("ISHASTRA_AI_OFF_BY_DEFAULT", "1").strip() == "1"

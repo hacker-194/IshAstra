@@ -5,7 +5,11 @@ SQLite database, then submits assessments against the loopback detection lab.
 Unlike ``load_check.py`` this exercises scope checks, adapter execution, job
 persistence and finding writes — the work an assessment actually does.
 
-The result is a single-machine smoke measurement, not a capacity commitment.
+Submissions can be paced (``--rate`` jobs/s) with only ``--in-flight`` jobs
+outstanding. A queue-full ``503`` is retried with backoff, so a long soak stays
+below ``ISHASTRA_QUEUE_MAX`` instead of aborting.
+
+The result is a single-machine measurement, not a capacity commitment.
 """
 
 from __future__ import annotations
@@ -14,19 +18,21 @@ import argparse
 import asyncio
 import json
 import os
+import secrets
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
 
 from ishastra.lab.target import LabTarget
 
-API_KEY = "assessment-load-admin-key-123456"
-AUDIT_KEY = "assessment-load-audit-key-123456"
+API_KEY = secrets.token_urlsafe(24)
+AUDIT_KEY = secrets.token_urlsafe(24)
 TERMINAL = {"completed", "partial", "failed", "cancelled"}
 
 
@@ -34,6 +40,45 @@ def _percentile(values: list[float], fraction: float) -> float:
     ordered = sorted(values)
     index = min(len(ordered) - 1, max(0, round(fraction * (len(ordered) - 1))))
     return ordered[index]
+
+
+class Pacer:
+    """Emit one submission slot every ``1/rate`` seconds for ``duration`` seconds.
+
+    ``rate=0`` means as fast as the in-flight limit allows. ``duration=0`` means
+    no time limit. A ``clock`` is injectable so the pacing is testable without
+    sleeping.
+    """
+
+    def __init__(
+        self,
+        rate: float,
+        duration: float,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if rate < 0:
+            raise ValueError("rate must not be negative")
+        if duration < 0:
+            raise ValueError("duration must not be negative")
+        self._clock = clock
+        self.interval = 1.0 / rate if rate > 0 else 0.0
+        self.duration = duration
+        self.started = clock()
+        self.next_slot = self.started
+        self.expired = False
+
+    def wait(self) -> float | None:
+        """Seconds to sleep before the next submission, or None when time is up."""
+        now = self._clock()
+        if self.duration and now - self.started >= self.duration:
+            self.expired = True
+            return None
+        if not self.interval:
+            return 0.0
+        delay = max(0.0, self.next_slot - now)
+        self.next_slot = max(self.next_slot + self.interval, now)
+        return delay
 
 
 async def _wait_for_health(client: httpx.AsyncClient, base_url: str, timeout: float = 30.0) -> None:
@@ -48,55 +93,97 @@ async def _wait_for_health(client: httpx.AsyncClient, base_url: str, timeout: fl
     raise RuntimeError("API did not become healthy within the timeout")
 
 
+async def _submit_with_retry(
+    client: httpx.AsyncClient, base_url: str, headers: dict[str, str], target_url: str
+) -> str:
+    """Submit one job, backing off when the bounded queue answers 503."""
+    for attempt in range(7):
+        response = await client.post(
+            f"{base_url}/api/assess",
+            headers=headers,
+            json={"target": target_url, "profile": "web", "wait": False},
+        )
+        if response.status_code == 503 and attempt < 6:
+            await asyncio.sleep(min(8.0, 0.25 * 2**attempt))
+            continue
+        response.raise_for_status()
+        return response.json()["id"]
+    raise RuntimeError("unreachable")
+
+
 async def _run(
-    base_url: str, target_url: str, *, jobs: int, submit_concurrency: int, timeout: float
-) -> tuple[list[dict], list[float], float]:
+    base_url: str,
+    target_url: str,
+    *,
+    jobs: int,
+    in_flight: int,
+    rate: float,
+    duration: float,
+    timeout: float,
+) -> tuple[list[dict], list[float], float, int]:
     headers = {"Authorization": f"Bearer {API_KEY}"}
-    semaphore = asyncio.Semaphore(submit_concurrency)
+    pacer = Pacer(rate, duration)
+    submitted_at: dict[str, float] = {}
+    rows: list[dict] = []
+    latencies: list[float] = []
+    submitted = 0
+
     async with httpx.AsyncClient(timeout=30.0) as client:
         await _wait_for_health(client, base_url)
-        started = time.perf_counter()
+        started = time.monotonic()
+        drain_deadline = started + (duration if duration else 0.0) + timeout
 
-        async def submit_one() -> str:
-            async with semaphore:
-                response = await client.post(
-                    f"{base_url}/api/assess",
-                    headers=headers,
-                    json={"target": target_url, "profile": "web", "wait": False},
-                )
-                response.raise_for_status()
-                return response.json()["id"]
+        while True:
+            if not submitted_at and ((jobs and submitted >= jobs) or pacer.expired):
+                break
+            if not submitted_at and time.monotonic() >= drain_deadline:
+                break
 
-        job_ids = await asyncio.gather(*(submit_one() for _ in range(jobs)))
+            while (
+                len(submitted_at) < in_flight
+                and not (jobs and submitted >= jobs)
+                and not pacer.expired
+            ):
+                delay = pacer.wait()
+                if delay is None:
+                    break
+                if delay:
+                    await asyncio.sleep(delay)
+                job_id = await _submit_with_retry(client, base_url, headers, target_url)
+                submitted_at[job_id] = time.monotonic()
+                submitted += 1
 
-        latencies: list[float] = []
-        rows: list[dict] = []
-        pending = set(job_ids)
-        submitted_at = dict.fromkeys(job_ids, started)
-        deadline = time.monotonic() + timeout
-        while pending and time.monotonic() < deadline:
-            for job_id in list(pending):
+            for job_id in list(submitted_at):
                 response = await client.get(f"{base_url}/api/assess/{job_id}", headers=headers)
                 if response.status_code != 200:
                     continue
                 row = response.json()
                 if row["state"] in TERMINAL:
-                    pending.discard(job_id)
+                    latencies.append((time.monotonic() - submitted_at.pop(job_id)) * 1000)
                     rows.append(row)
-                    latencies.append((time.perf_counter() - submitted_at[job_id]) * 1000)
-            if pending:
-                await asyncio.sleep(0.1)
-        wall_seconds = time.perf_counter() - started
 
-        for job_id in pending:
+            if time.monotonic() >= drain_deadline:
+                break
+            await asyncio.sleep(0.1)
+
+        for job_id in submitted_at:
             rows.append({"id": job_id, "state": "timed_out"})
-    return rows, latencies, wall_seconds
+        wall_seconds = time.monotonic() - started
+
+    return rows, latencies, wall_seconds, submitted
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jobs", type=int, default=50)
-    parser.add_argument("--submit-concurrency", type=int, default=10)
+    parser.add_argument("--jobs", type=int, default=50, help="Total jobs; 0 with --duration")
+    parser.add_argument(
+        "--in-flight", type=int, default=10, help="Concurrent outstanding jobs"
+    )
+    parser.add_argument(
+        "--submit-concurrency", type=int, default=None, help="Alias for --in-flight"
+    )
+    parser.add_argument("--rate", type=float, default=0.0, help="Submissions per second")
+    parser.add_argument("--duration", type=float, default=0.0, help="Soak seconds")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--port", type=int, default=8098)
@@ -106,6 +193,12 @@ def main() -> int:
         help="PostgreSQL DSN (default: temporary SQLite database)",
     )
     args = parser.parse_args()
+    if args.submit_concurrency is not None:
+        args.in_flight = args.submit_concurrency
+    if args.jobs <= 0 and args.duration <= 0:
+        parser.error("--jobs must be positive unless --duration is set")
+    if args.duration and args.rate <= 0:
+        parser.error("--duration requires a positive --rate")
 
     repo_root = Path(__file__).resolve().parent.parent
     with tempfile.TemporaryDirectory(prefix="ishastra-assessment-load-") as tmp, LabTarget() as lab:
@@ -156,12 +249,14 @@ def main() -> int:
             env=env,
         )
         try:
-            rows, latencies, wall_seconds = asyncio.run(
+            rows, latencies, wall_seconds, submitted = asyncio.run(
                 _run(
                     f"http://127.0.0.1:{args.port}",
                     f"{lab.base_url}/",
                     jobs=args.jobs,
-                    submit_concurrency=args.submit_concurrency,
+                    in_flight=args.in_flight,
+                    rate=args.rate,
+                    duration=args.duration,
                     timeout=args.timeout,
                 )
             )
@@ -178,7 +273,10 @@ def main() -> int:
     completed = states.get("completed", 0) + states.get("partial", 0)
     failed = len(rows) - completed
 
+    print(f"submitted: {submitted}")
     print(f"jobs: {len(rows)}")
+    print(f"in-flight: {args.in_flight}")
+    print(f"rate: {args.rate:.2f} jobs/s" if args.rate else "rate: unpaced")
     print(f"worker concurrency: {args.workers}")
     print(f"states: {states}")
     print(f"throughput: {len(rows) / wall_seconds:.2f} jobs/s")

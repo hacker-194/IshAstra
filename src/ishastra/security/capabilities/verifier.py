@@ -1,16 +1,13 @@
 """Capability token verifier.
 
-Validates capability tokens for the egress gateway and worker manager.
+Validates capability tokens for the egress gateway.
 
 ``verify_async`` performs the full set of checks: signature, exp/iat, revocation,
 job state and policy binding. The sync ``verify`` only does the cryptographic
 checks and refuses to answer when database-backed checks are configured, so a
 caller cannot accidentally treat an unchecked token as valid.
 
-Called by:
-- src/ishastra/security/egress/gateway.py (authorize_connection)
-- src/ishastra/execution/worker_manager.py (before starting a worker)
-- Tests in tests/unit/test_egress_gateway.py
+Called by the egress gateway when authorizing a connection.
 """
 
 from __future__ import annotations

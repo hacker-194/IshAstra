@@ -184,22 +184,19 @@ class TestAssessmentFlow:
     async def test_create_and_run_assessment(self, client: AsyncClient, db_session, scope):
         # Create assessment
         response = await client.post(
-            "/api/v1/assessments",
+            "/api/assess",
             json={
-                "scope_id": scope.id,
-                "targets": ["https://api.example.com"],
-                "adapters": ["http_probe"],
+                "target": "https://api.example.com",
+                "profile": "web",
+                "wait": False,
             },
             headers={"Authorization": "Bearer test_key"}
         )
         assert response.status_code == 202
-        assessment_id = response.json()["id"]
+        job_id = response.json()["id"]
         
-        # Wait for completion (in test, worker runs inline)
-        await wait_for_completion(assessment_id)
-        
-        # Verify findings
-        response = await client.get(f"/api/v1/assessments/{assessment_id}/findings")
+        # Retrieve the queued job
+        response = await client.get(f"/api/assess/{job_id}")
         assert response.status_code == 200
 ```
 
@@ -302,23 +299,19 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Assessment Flow', () => {
   test('create assessment and view findings', async ({ page, request }) => {
-    // Create scope via API
-    const scope = await request.post('/api/v1/scopes', {
-      data: { name: "E2E Test", authorized_networks: ["10.0.0.0/8"] }
-    });
-    expect(scope.ok()).toBeTruthy();
-    
-    // Create assessment
-    const assessment = await request.post('/api/v1/assessments', {
-      data: { scope_id: scope.id, targets: ["https://httpbin.org"], adapters: ["http_probe"] }
+    // Submit an assessment against a target authorized by the configured scope
+    const assessment = await request.post('/api/assess', {
+      data: { target: "https://httpbin.org", profile: "web" },
+      headers: { Authorization: `Bearer ${apiKey}` },
     });
     expect(assessment.ok()).toBeTruthy();
+    const job = await assessment.json();
     
     // Poll for completion
-    await waitForAssessment(assessment.id, 'completed');
+    await waitForAssessment(job.id, 'completed');
     
     // View findings in UI
-    await page.goto(`/assessments/${assessment.id}`);
+    await page.goto(`/assessments/${job.id}`);
     await expect(page.locator('[data-testid="findings-table"]')).toBeVisible();
   });
 });

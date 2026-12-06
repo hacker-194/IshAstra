@@ -1,0 +1,11 @@
+submitted: 67118
+jobs: 67118
+in-flight: 32
+rate: 20.00 jobs/s
+worker concurrency: 4
+states: {'completed': 65348, 'partial': 1770}
+throughput: 18.65 jobs/s
+job latency p50: 846.8 ms
+job latency p95: 1496.7 ms
+job latency p99: 1507.2 ms
+wall time: 3598.93 s

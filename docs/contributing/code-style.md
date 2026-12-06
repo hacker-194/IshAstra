@@ -281,16 +281,13 @@ finding_cte = (
 
 ```python
 # Resource-oriented URLs
-GET    /api/v1/scopes              # List scopes
-POST   /api/v1/scopes              # Create scope
-GET    /api/v1/scopes/{id}         # Get scope
-PATCH  /api/v1/scopes/{id}         # Update scope
-POST   /api/v1/scopes/{id}/activate # Activate scope (action)
-
-# Nested resources
-GET    /api/v1/scopes/{id}/versions
-GET    /api/v1/assessments/{id}/findings
-GET    /api/v1/assessments/{id}/report
+GET    /api/scope                  # Read active scope
+GET    /api/policies               # List visible engagement policies
+POST   /api/policies               # Create a managed policy
+POST   /api/assess                 # Submit an assessment
+GET    /api/assess/{job_id}        # Read an assessment job
+GET    /api/assess/{job_id}/sarif  # Export findings as SARIF
+POST   /api/proof/verify           # Verify a proof pack
 ```
 
 ### Response Format

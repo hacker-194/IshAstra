@@ -1,7 +1,7 @@
 """Durable assessment queue backed by PostgreSQL.
 
 ``ISHASTRA_QUEUE_MODE=postgres`` replaces the SQLite queue with PostgreSQL's
-``FOR UPDATE SKIP LOCKED``: several dispatcher/worker processes share one
+``FOR UPDATE SKIP LOCKED``: several worker processes share one
 queue without claiming the same job, and queued work survives every restart.
 
 Delivery is at-least-once, execution at-most-once per claim: a row is moved

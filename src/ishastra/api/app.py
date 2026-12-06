@@ -150,6 +150,7 @@ async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     await api_keys.load_async()
     await policies.registry.load_async()
     await get_audit_log().load_async()
+
     await get_monitor().load_async()
     installed = await _load_scope_async()
 

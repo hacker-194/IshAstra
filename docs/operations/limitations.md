@@ -23,8 +23,16 @@ off, not an undiscovered bug.
 
 ## Operations
 
-- SQLite is the default backend and allows one writer. Use PostgreSQL for more
-  than a single worker.
+- SQLite is suitable for local use and supervised single-process pilots. The
+  documented production baseline is single-host PostgreSQL; it still has no
+  HA or automatic failover.
+- The PostgreSQL queue worker now issues short-lived, job-bound egress
+  gateway capability tokens. The supported Compose deployment blocks direct
+  outbound access from the API/queue process and lets target egress reach only
+  the gateway. Assessments still share the Compose API/queue process: Compose
+  is not a per-assessment container isolation boundary. Use the Kubernetes
+  Jobs queue with gVisor/runtime isolation and a verified NetworkPolicy for
+  job-level isolation.
 - PDF reports require the system libraries WeasyPrint needs; without them the
   CLI falls back to printable HTML.
 - Imported SARIF/Nuclei/ZAP findings carry the importing tool's confidence; the

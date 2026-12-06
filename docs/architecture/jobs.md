@@ -45,10 +45,11 @@ in-process queue.
   optional queue bound (`ISHASTRA_QUEUE_MAX`).
 - `ishastra worker gateway` runs a dedicated worker for the Redis Streams queue
   when the API and workers are separate processes.
-- The database is single-writer: one process holds the worker lease. A second
-  process pointed at the same database exits instead of competing for jobs.
-  Scale with threads, or with a multi-process queue mode, not with a second
-  lease holder.
+- The in-process and SQLite paths use a per-database worker lease to prevent
+  competing local workers. The PostgreSQL queue uses database-backed job
+  claims, allowing multiple worker processes to claim distinct jobs.
+- PostgreSQL queue support does not establish a supported multi-host or HA
+  topology. The documented production deployment remains single-host.
 
 ## Job record
 

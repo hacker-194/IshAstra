@@ -14,6 +14,24 @@ def test_default_mode_is_the_in_process_worker(monkeypatch):
     assert worker.concurrency == 2
 
 
+def test_default_mode_follows_the_configured_database(monkeypatch):
+    """Production on SQLite must not select the PostgreSQL queue.
+
+    That combination is the documented single-host deployment, and selecting
+    postgres made it fail at startup.
+    """
+    monkeypatch.delenv("ISHASTRA_DATABASE_URL", raising=False)
+    monkeypatch.setenv("ISHASTRA_ENV", "production")
+    monkeypatch.setenv("ISHASTRA_DB", "/var/lib/ishastra/ishastra.db")
+    assert queue._default_mode() == "sqlite"
+
+    monkeypatch.setenv("ISHASTRA_DB", "postgresql://ishastra_app:pw@postgres:5432/ishastra")
+    assert queue._default_mode() == "postgres"
+
+    monkeypatch.setenv("ISHASTRA_ENV", "development")
+    assert queue._default_mode() == "inprocess"
+
+
 def test_unknown_mode_fails_instead_of_silently_degrading(monkeypatch):
     monkeypatch.setattr(queue, "QUEUE_MODE", "celery")
     with pytest.raises(ValueError, match="ISHASTRA_QUEUE_MODE must be one of"):

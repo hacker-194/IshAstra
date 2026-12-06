@@ -13,6 +13,9 @@ authorization.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 import logging
 import os
 import secrets
@@ -20,6 +23,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
 import ishastra.core.adapters as adapter_module
@@ -93,6 +97,8 @@ class Job:
     runs: list[AdapterRun] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     error: str = ""
+    # Organization workspace this job belongs to ('' = the submitting tenant only).
+    org_id: str = ""
 
     attempts: int = 0
     worker_id: str = ""
@@ -248,6 +254,59 @@ def _set_state(job: Job, state: JobState) -> None:
     metrics.record_job_state(previous, state.value, tenant)
 
 
+def _canonical_hash(value: Any) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _issue_gateway_capability(job: Job, pinned_ip: str, allowed_tools: list[str]) -> dict[str, Any]:
+    """Issue a short-lived, job-bound capability for the configured egress gateway."""
+    private_key_path = os.environ.get("ISHASTRA_CAPABILITY_PRIVATE_KEY_PATH")
+    gateway_url = os.environ.get("ISHASTRA_GATEWAY_URL")
+    if not gateway_url:
+        raise RuntimeError("ISHASTRA_GATEWAY_URL is required for remote assessments")
+    if not private_key_path:
+        raise RuntimeError("ISHASTRA_CAPABILITY_PRIVATE_KEY_PATH is required for remote assessments")
+
+    key_path = Path(private_key_path)
+    if not key_path.is_file():
+        raise RuntimeError(f"gateway capability key not found: {private_key_path}")
+
+    from ishastra.security.capabilities.issuer import CapabilityIssuer
+
+    private_key = key_path.read_text(encoding="utf-8").strip()
+    issuer = CapabilityIssuer(CapabilityIssuer.create_config(signing_key_private=private_key))
+    if job.scope_snapshot is None:
+        raise RuntimeError("job has no scope snapshot")
+
+    scope = job.scope_snapshot
+    engagement_id = scope.authorization_ref or job.policy.get("policy_id") or job.id
+    rules = scope.rules_of_engagement or {}
+    token = issuer.issue_token(
+        tenant_id=scope.tenant_id or job.actor,
+        engagement_id=engagement_id,
+        job_id=job.id,
+        scope=scope,
+        policy_hash=_canonical_hash(job.policy),
+        rules_of_engagement_hash=_canonical_hash(rules),
+        allowed_tools=allowed_tools,
+        request_budget=int(job.policy.get("request_budget", 10000)),
+        bandwidth_limit_mb=int(job.policy.get("bandwidth_limit_mb", 1000)),
+        pinned_ips=[pinned_ip],
+        ttl_seconds=min(900, max(60, int(job.policy.get("timeout", 300.0)))),
+    )
+    encoded = (
+        base64.urlsafe_b64encode(json.dumps(token.to_dict(), separators=(",", ":")).encode())
+        .decode()
+        .rstrip("=")
+    )
+    return {
+        "gateway_url": gateway_url,
+        "capability_token": token.to_dict(),
+        "proxy_authorization": f"Bearer {encoded}",
+    }
+
+
 def execute(job: Job) -> None:
     """Run a prepared job and record its wall-clock duration."""
     started = time.monotonic()
@@ -345,6 +404,27 @@ def _execute(job: Job) -> None:
                 job.finished_at = time.time()
                 _reset_pin()
                 return
+
+            gateway_context: dict[str, Any] = {}
+            if os.environ.get("ISHASTRA_GATEWAY_URL"):
+                if pinned is None:
+                    _set_state(job, JobState.FAILED)
+                    job.error = "gateway capability requires a resolved pinned destination"
+                    job.finished_at = time.time()
+                    _reset_pin()
+                    return
+                try:
+                    gateway_context = _issue_gateway_capability(
+                        job,
+                        pinned.ip,
+                        [adapter.id for adapter in adapters],
+                    )
+                except Exception as exc:
+                    _set_state(job, JobState.FAILED)
+                    job.error = f"gateway capability issuance failed: {type(exc).__name__}"
+                    job.finished_at = time.time()
+                    _reset_pin()
+                    return
 
             auth_principal = None
             if job.scope_snapshot.auth and job.scope_snapshot.auth.users:
@@ -449,6 +529,7 @@ def _execute(job: Job) -> None:
                 start = time.monotonic()
                 try:
                     context: dict[str, Any] = {"auth_principal": auth_principal} if auth_principal else {}
+                    context.update(gateway_context)
                     if rate_limit_rps:
                         context["rate_limit_rps"] = rate_limit_rps
                     # Also pass the rate limiter for fine-grained control within adapters

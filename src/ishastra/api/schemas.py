@@ -109,6 +109,12 @@ class AssessRequest(BaseModel):
         "Supports token, session, form_login, and multi_step types. "
         "Credentials are encrypted at rest.",
     )
+    org_id: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Bind the assessment to an organization workspace so every "
+        "member can see it. Requires the org_member role or higher.",
+    )
 
 
 class FindingStatusUpdate(BaseModel):
@@ -169,6 +175,7 @@ class JobSummaryResponse(BaseModel):
     finished_at: float | None
     verdict: str
     findings_count: int
+    org_id: str = ""
     poll_url: str
     cancel_url: str
     sarif_url: str

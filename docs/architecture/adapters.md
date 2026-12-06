@@ -494,13 +494,16 @@ from my_adapters.custom_ssh import CustomSSHAdapter
 adapter_registry.register(CustomSSHAdapter)
 
 # Now available via API
-POST /api/v1/assessments
+POST /api/assess
 {
-  "scope_id": "...",
-  "targets": ["ssh://server.example.com"],
-  "adapters": ["custom_ssh"]
+  "target": "https://app.example.com",
+  "profile": "web"
 }
 ```
+
+The assessment API accepts a built-in profile, not an arbitrary adapter list.
+Custom adapters must be integrated into the running application before they
+can be selected.
 
 ### SDK Helper Functions
 

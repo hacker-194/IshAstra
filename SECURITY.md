@@ -1,6 +1,6 @@
 # Security Policy
 
-**Version:** 3.5.x · **Last updated:** 2026-11-19
+**Version:** 4.0.0 · **Last updated:** 2026-12-06
 
 IshAstra runs security tools, so the platform itself is held to the same standard:
 default-deny authorization, tamper-evident audit, and no silent failure paths.
@@ -11,9 +11,9 @@ do not claim.
 
 | Version | Supported | Notes |
 |---------|-----------|-------|
-| 3.5.x | Yes | Active fixes |
-| 3.4.x | Critical fixes only | Upgrade path is a restore-tested upgrade, see `DEPLOYMENT.md` |
-| < 3.4 | No | — |
+| 4.0.0 | Yes | Active fixes |
+| 3.5.x | No | Upgrade to 4.0.0 |
+| < 3.5 | No | — |
 
 Only the latest release on `master` receives security fixes.
 
@@ -81,14 +81,20 @@ Details: [`docs/scope-gate/concepts.md`](docs/scope-gate/concepts.md),
 
 These are stated so nobody builds against guarantees that do not exist. The full list lives in CLAIMS.md.
 
-- **Single-writer database.** One worker lease holder per database; no clustering or automated failover. PostgreSQL multi-node HA is not supported (see CLAIMS.md §3).
-- **SQLite is the pilot backend.** PostgreSQL is supported single-host only; multi-node or HA PostgreSQL is not supported by core code.
+- **Single-host production baseline.** PostgreSQL is used by the documented
+  single-host Compose deployment. Multi-host operation, HA, and automatic
+  failover are not supported. SQLite remains for local use and supervised
+  single-process pilots (see `CLAIMS.md`).
 - **No third-party security audit or certification.** TLA+ model checking (6 invariants, 21.4M states) and adversarial unit tests are evidence, not a penetration test. No SOC 2, ISO 27001, or PCI DSS certificate exists.
 - **Compliance docs are control mappings, not certifications.** `docs/compliance/*` maps controls to IshAstra features; no auditor has issued a certificate.
-- **External tools require the egress gateway.** nmap, nikto, and sqlmap refuse to run without it; they still execute on the worker host after the check (no sandbox isolation). Plugin adapters may declare `enforcement="none"`.
-- **No soak or multi-node performance data.** Single-machine baselines exist (`docs/reliability.md`). The soak CI job (`benchmark-soak`, 100 VU, 1h) and regression detection script exist but have not produced a baseline artifact yet.
+- **Remote assessments are not available in the Compose baseline.** Compose
+  blocks direct target egress from the API and routes target traffic through the
+  gateway, but workers do not issue the capability tokens it requires. The
+  gateway therefore rejects remote connections. Other deployment types need
+  independently verified egress controls, and tools are not sandboxed per job.
+- **Limited performance evidence.** A one-hour paced single-host CI soak is recorded in [`docs/reliability.md`](docs/reliability.md). The separate 100-VU Locust soak and multi-node performance tests have not run; there is no general capacity commitment.
 - **k8s-jobs queue is experimental.** Integration tests exist but are skipped without a cluster. Not the default queue mode.
-- **redis-streams queue mode has no integration tests in CI.** Code exists but is untested in the test suite.
+- **Redis Streams is not an HA guarantee.** Functional queue tests exist, but no multi-host failover or production throughput guarantee is established. See [`docs/reliability.md`](docs/reliability.md).
 - **Not on PyPI yet.** Install from the repository or build the wheel.
 - **No storage quotas or artifact lifecycle enforcement.** The platform does not enforce per-tenant disk quotas or artifact retention states; disk-full writes surface as ordinary I/O errors. Enforced limits are the evidence bundle ceiling, API request-body limits, the worker queue bound, and the worker RSS check.
 
@@ -99,7 +105,7 @@ These are stated so nobody builds against guarantees that do not exist. The full
 - [ ] `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_ENCRYPTION_KEY` from a
       secret manager, rotated after bootstrap
 - [ ] Signed scope document loaded; unsigned/expired documents rejected
-- [ ] Host-level egress filtering behind the scope gate
+- [ ] Verify Compose network segmentation and retain host-level egress filtering
 - [ ] Backups off-host and **one restore rehearsed**
 - [ ] `/api/ready` probed by the load balancer; alert routed to a human
 - [ ] Image pinned by digest

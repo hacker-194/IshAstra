@@ -32,10 +32,22 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Default queue mode: postgres for production, inprocess for dev
-_env = os.environ.get("ISHASTRA_ENV", "development").strip().lower()
-_default_mode = "postgres" if _env == "production" else "inprocess"
-QUEUE_MODE = os.environ.get("ISHASTRA_QUEUE_MODE", _default_mode).strip().lower()
+
+def _default_mode() -> str:
+    """Threads in development, a durable queue in production.
+
+    Production picks the queue from the backend actually configured: a SQLite
+    deployment gets the SQLite queue. Assuming PostgreSQL here made
+    ``ISHASTRA_ENV=production`` with SQLite fail at startup, and SQLite is the
+    documented zero-dependency single-host configuration.
+    """
+    if os.environ.get("ISHASTRA_ENV", "development").strip().lower() != "production":
+        return "inprocess"
+    dsn = (os.environ.get("ISHASTRA_DATABASE_URL") or os.environ.get("ISHASTRA_DB") or "").strip()
+    return "postgres" if dsn.startswith(("postgresql://", "postgres://")) else "sqlite"
+
+
+QUEUE_MODE = os.environ.get("ISHASTRA_QUEUE_MODE", _default_mode()).strip().lower()
 QUEUE_MODE_K8S_JOBS = "k8s-jobs"
 QUEUE_MODE_REDIS_STREAMS = "redis-streams"
 QUEUE_MODE_SQLITE = "sqlite"

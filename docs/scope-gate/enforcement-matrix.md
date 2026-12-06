@@ -3,6 +3,12 @@
 This document records how each adapter enforces the scope gate. The gate validates
 *before* any connection is made; adapters must re-check or fail closed.
 
+> **Production boundary:** this matrix describes adapter and gateway
+> components, not a per-assessment container guarantee. PostgreSQL queue
+> consumers issue job-bound gateway capability tokens. Compose direct target
+> egress is blocked and tools must use the gateway. Assessments share the
+> Compose process; Kubernetes Jobs provide separate pods and a NetworkPolicy.
+
 ## Adapter Enforcement Summary
 
 | Adapter ID | Type | Enforcement | Gateway Required | Notes |
@@ -26,12 +32,14 @@ This document records how each adapter enforces the scope gate. The gate validat
 | Enforcement | Meaning |
 |-------------|---------|
 | `firewall` | Host-level egress filtering (nftables/iptables) + in-process scope re-check. The adapter connects only to the pinned destination returned by `checked_destination()`. |
-| `proxy` | Egress gateway CONNECT proxy. The adapter adds the gateway URL to its command line (nmap `--proxies`, nikto `-useproxy`, sqlmap `--proxy`). **Fail-closed**: if no gateway URL is configured (`ISHASTRA_GATEWAY_URL` env var or `gateway_url` in job context), the adapter raises `AdapterError` and does not execute. |
+| `proxy` | Egress gateway CONNECT proxy. The adapter adds the gateway URL to its command line (nmap `--proxies`, nikto `-useproxy`, sqlmap `--proxy`). **Fail-closed**: if no gateway URL is configured, the adapter does not execute. The gateway also requires a valid capability token; production queue integration does not currently supply one. |
 | `none` | **Not permitted for external tools.** Only allowed for purely internal adapters that do not make outbound connections (e.g., static analysis). Any adapter that makes network connections must declare `firewall` or `proxy`. |
 
 ## Fail-Closed Guarantee
 
-All adapters with `enforcement = "proxy"` **must** refuse to execute when no gateway URL is available. This prevents a configuration mistake (missing `ISHASTRA_GATEWAY_URL`) from silently becoming a gate bypass.
+All adapters with `enforcement = "proxy"` refuse to execute when no gateway URL
+is available. This prevents a missing-URL bypass, but it does not mean that
+setting the URL alone provides end-to-end production authorization.
 
 ### Verification Tests
 
@@ -46,7 +54,7 @@ All adapters with `enforcement = "proxy"` **must** refuse to execute when no gat
 
 The gateway URL is provided via:
 
-1. **Environment variable** (production): `ISHASTRA_GATEWAY_URL=http://gateway:8080`
+1. **Environment variable** (for configured adapter execution): `ISHASTRA_GATEWAY_URL=http://gateway:8080`
 2. **Job context** (testing/per-job): `{"gateway_url": "http://gateway:8080"}`
 
 The job execution code in `src/ishastra/core/jobs.py` reads `ISHASTRA_GATEWAY_URL` from the environment and adds it to the adapter context.

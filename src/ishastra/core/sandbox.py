@@ -23,7 +23,8 @@ log = logging.getLogger(__name__)
 MAX_TOOL_OUTPUT_BYTES = 16 * 1024 * 1024
 
 
-_SANDBOX_ENABLED = os.environ.get("ISHASTRA_SANDBOX_ENABLED", "false").lower() == "true"
+_SANDBOX_ENABLED = os.environ.get("ISHASTRA_SANDBOX_ENABLED", "false").lower() in {"1", "true", "yes"}
+_SANDBOX_REQUIRED = os.environ.get("ISHASTRA_SANDBOX_REQUIRED", "false").lower() in {"1", "true", "yes"}
 _SECCOMP_PROFILE = os.environ.get("ISHASTRA_SECCOMP_PROFILE", "runtime/default")
 
 
@@ -133,6 +134,11 @@ def run_in_sandbox(
     """
     if cancel.is_set():
         raise SandboxCancelled(f"{Path(argv[0]).name} cancelled before start")
+
+    if _SANDBOX_REQUIRED and not _SANDBOX_ENABLED:
+        raise SandboxUnavailable("ISHASTRA_SANDBOX_REQUIRED=1 but sandbox isolation is disabled")
+    if _SANDBOX_REQUIRED and (seccomp_profile or _SECCOMP_PROFILE) == "runtime/default":
+        raise SandboxUnavailable("sandbox isolation is required but no kernel/seccomp profile is configured")
 
     env = {
         "PATH": os.environ.get("PATH", ""),

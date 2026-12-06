@@ -496,15 +496,25 @@ class NiktoAdapter(BaseAdapter):
 ### Via API
 
 ```bash
-curl -X POST https://api.example.com/api/v1/assessments \
+curl -X POST https://api.example.com/api/assess \
   -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "scope_id": "scope-123",
-    "targets": ["https://app.example.com"],
-    "adapters": ["nmap", "nuclei", "sqlmap", "nikto"]
+    "target": "https://app.example.com",
+    "profile": "web-deep"
   }'
 ```
+
+The assessment endpoint selects a profile; it does not accept a list of
+arbitrary external tools. Availability depends on the selected profile and
+installed binaries. Production workers do not currently issue or attach
+gateway capability tokens, so configuring a gateway URL does not establish
+end-to-end gateway enforcement. In the single-host Compose deployment, direct
+target egress is blocked and the gateway rejects remote connections without
+those tokens. Other deployment types need their own verified egress boundary.
+Review the
+[production limitations](../quickstart/production.md) before enabling
+external tools.
 
 ### Via CLI
 

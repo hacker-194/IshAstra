@@ -15,10 +15,8 @@
 /docs/tla/ @hacker-194
 
 # Additional security-critical modules
-/src/ishastra/execution/worker_manager.py @hacker-194
 /src/ishastra/security/egress/gateway.py @hacker-194
 /src/ishastra/security/capabilities/ @hacker-194
-/src/ishastra/control_plane/ @hacker-194
 
 # API and core business logic
 /src/ishastra/api/ @hacker-194

@@ -1,13 +1,18 @@
 # Egress Enforcement
 
-Every outbound connection a worker makes must pass the egress gateway. This
-document states what is enforced today, which test proves it, and what is not
-yet enforced. Nothing here is claimed beyond the tests named.
+The single-host Compose deployment now puts the API/queue process and database
+on internal networks, with no direct route from the API to target networks.
+The gateway is the only service attached to the target-egress network; Caddy
+has a separate public-facing network for TLS. The gateway validates capability
+tokens. The PostgreSQL queue process issues short-lived, job-bound tokens and
+attaches proxy authorization to external-tool execution. Compose assessments
+share the API/queue process and are not isolated in separate containers.
+Kubernetes Jobs provide separate pods and require a verified NetworkPolicy.
 
 ## Mechanism
 
 ```
-worker (no DNS, no direct route)
+API / queue consumer (internal service DNS; no direct target route)
   └─ HTTP proxy CONNECT host:port
        └─ CapabilityVerifier.verify_async  (signature, version, audience,
                                             iat/exp, revocation, job RUNNING)
@@ -47,8 +52,8 @@ A token carries `audience` (`ishastra-egress-gateway`) and `version`
 | ICMP, raw packet, UDP, SYN scan | **Disabled** until enforcement exists and is tested |
 | TLS interception | Not done, by design. The authorized subject is the CONNECT `host:port`; a Host/SNI mismatch inside TLS cannot be verified |
 
-Every redirect is a new connection and is authorized again. There is no test
-that follows a redirect yet, so that property is PARTIAL.
+Each new CONNECT request is authorized independently; the redirect-hop test
+verifies an out-of-scope destination is denied.
 
 ## DNS and pinning
 
@@ -58,8 +63,8 @@ that follows a redirect yet, so that property is PARTIAL.
 - **All** answers must be in `token.pinned_ips`. One unexpected answer denies
   the connection; there is no "first matching IP" fallback (that was the
   earlier gap).
-- A token with no pinned IPs is denied. Pinning happens in the dispatcher, not
-  in the gateway, because the token is signed before the gateway sees it.
+- A token with no pinned IPs is denied. The PostgreSQL queue resolves and pins
+  the destination before issuing a token and binds the token to the job.
 
 ## Budget and receipts
 
@@ -178,8 +183,6 @@ sudo nft -f egress.nft
 | Replayed capability | PARTIAL | Reuse within TTL is capped by `request_budget`; no replay-specific test |
 | Wrong audience / algorithm confusion | VERIFIED (audience, version) | `test_wrong_audience_is_denied`, `test_unknown_token_version_is_denied`. Raw Ed25519 has no JWT `alg` field to confuse |
 | Capability for job A used on job B | VERIFIED | `test_token_for_another_job_is_denied` (gateway `expected_job_id`) |
-| Worker resource exhaustion | PARTIAL | memory OOM forced (`test_oom_killed_container_is_detected`); CPU/pids limits present but not forced; disk check is post-run |
-| Worker crash or timeout | VERIFIED | `test_wall_clock_timeout_is_a_failed_run` (2s limit, killed, removed), `test_container_with_no_output_is_a_failure`, dispatcher `test_worker_failure_still_revokes_and_stops` |
 | Tampered artifact or manifest | VERIFIED | `test_offline_verification_rejects_tampered_artifact`, `..._tampered_manifest`, `test_missing_artifact_is_rejected` |
 | Unsigned manifest or unknown key id | VERIFIED | `test_unsigned_manifest_fails_verification`, `test_unknown_key_id_fails_verification` |
 | Untrusted plugin escape | NOT IMPLEMENTED | Plugins still load in-process; not yet implemented |
@@ -191,17 +194,15 @@ sudo nft -f egress.nft
   ports, metadata and UDP DNS in a Linux container namespace. Applying it on
   the bare host still requires root there, and the DOCKER-USER fallback has
   argv tests only.
-- **Worker container not exercised.** `WorkerManager` builds a hardened
-  `docker run` argv (no host mount, token via an owner-only `--env-file`, tmpfs
-  workspace, `docker cp` collection), but no test starts a container.
-  `--network` defaults to `ishastra-worker-net`, which an operator must attach
-  to the gateway only. See `docs/security/WORKER_SECURITY.md`.
+- **Compose token integration is job-bound but shares a process.** The
+  PostgreSQL queue process issues short-lived capability tokens bound to the
+  job, tenant, scope, policy, pinned destination, and allowed tools. Other
+  deployment topologies need an independently verified egress boundary. See
+  `docs/security/WORKER_SECURITY.md`.
+- **No per-assessment isolation.** Assessments share the API process and its
+  container. Network isolation is service-level, not a sandbox for each job.
 - **Single gateway process.** Budget counters and receipts are per process;
   receipts are durable in `audit_chain`, budgets are not.
-- **No IPv6 pinning test.** Bracketed IPv6 targets are parsed; they are
-  untested.
-- **No redirect test.** The per-hop property follows from CONNECT semantics,
-  not from a test.
 
 ## Local commands
 
@@ -210,11 +211,4 @@ sudo nft -f egress.nft
 pytest -q --no-cov tests/unit/test_egress_gateway.py \
                   tests/unit/test_evidence_signing.py
 
-# The unverified part, on a host that has Docker + nftables:
-docker network create --internal ishastra-worker-net
-# attach gateway to ishastra-worker-net and ishastra-egress-net
-nft add rule ip filter DOCKER-USER ip saddr <worker-subnet> \
-    ip daddr != <gateway-ip> drop
-# then run the egress enforcement e2e test against the local lab container:
-pytest -q tests/e2e -m egress
 ```

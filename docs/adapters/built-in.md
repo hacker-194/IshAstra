@@ -345,13 +345,12 @@ Yield Finding objects
 
 ```bash
 # Submit assessment with built-in adapters
-curl -X POST https://api.example.com/api/v1/assessments \
+curl -X POST https://api.example.com/api/assess \
   -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "scope_id": "scope-123",
-    "targets": ["https://app.example.com"],
-    "adapters": ["http_probe", "crawler", "dynamic_validation"]
+    "target": "https://app.example.com",
+    "profile": "web-deep"
   }'
 ```
 

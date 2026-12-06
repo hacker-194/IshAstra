@@ -161,7 +161,14 @@ class TCPScannerAdapter:
                 result.partial = True
                 break
 
-            if self._check_port(host, port, timeout=min(2.0, timeout), gateway_url=gateway_url):
+            proxy_authorization = str((context or {}).get("proxy_authorization") or "").strip()
+            if self._check_port(
+                host,
+                port,
+                timeout=min(2.0, timeout),
+                gateway_url=gateway_url,
+                proxy_authorization=proxy_authorization,
+            ):
                 open_ports.append(port)
                 result.findings.append(
                     Finding(
@@ -205,7 +212,14 @@ class TCPScannerAdapter:
                 return [int(p) for p in ports if isinstance(p, (int, str))]
         return list(self.DEFAULT_PORTS)
 
-    def _check_port(self, host: str, port: int, timeout: float, gateway_url: str) -> bool:
+    def _check_port(
+        self,
+        host: str,
+        port: int,
+        timeout: float,
+        gateway_url: str,
+        proxy_authorization: str = "",
+    ) -> bool:
         """Check if a TCP port is open via CONNECT proxy to gateway."""
         try:
             # Parse gateway URL
@@ -217,7 +231,8 @@ class TCPScannerAdapter:
             sock = socket.create_connection((gateway_host, gateway_port), timeout=timeout)
 
             # Send CONNECT request
-            connect_request = f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n"
+            authorization = f"Proxy-Authorization: {proxy_authorization}\r\n" if proxy_authorization else ""
+            connect_request = f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n{authorization}\r\n"
             sock.sendall(connect_request.encode())
 
             # Read response

@@ -34,7 +34,10 @@ class HelloAdapter(Adapter):
         finding = Finding(
             id=f"{self.id.upper()}-REACHABLE",
             title="Target reachable via Scope Gate",
-            description=f"Successfully connected to {dest.host}:{dest.port} (pinned IP: {dest.ip}) through all three authorization layers.",
+            description=(
+                f"Successfully connected to {dest.host}:{dest.port} "
+                f"(pinned IP: {dest.ip}) through all three authorization layers."
+            ),
             severity="info",
             category="network",
             location=target,

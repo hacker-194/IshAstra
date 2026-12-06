@@ -48,7 +48,7 @@ async def async_validation_example():
 
     results = await asyncio.gather(*[ScopeGate.validate_outbound_async(target, scope) for target in targets])
 
-    for target, result in zip(targets, results):
+    for target, result in zip(targets, results, strict=True):
         status = "OK" if result.allowed else "DENIED"
         print(f"{status} {target}: {result.denial_code or 'allowed'}")
 
@@ -228,7 +228,7 @@ def generate_ephemeral_scope(
 def ci_cd_example():
     """Generate scope for a CI pipeline run."""
 
-    scope_doc = generate_ephemeral_scope(
+    return generate_ephemeral_scope(
         program="PR Validation - acme/api-service",
         authorized_by="CI System",
         authorization_ref=f"PR-{os.environ.get('PR_NUMBER', '123')}",
@@ -238,8 +238,6 @@ def ci_cd_example():
         expires_in_hours=2,
         output_path=Path("scope.ephemeral.json"),
     )
-
-    return scope_doc
 
 
 def create_break_glass_scope(
@@ -257,7 +255,7 @@ def create_break_glass_scope(
 
     expires_at = datetime.now(UTC) + timedelta(hours=expires_in_hours)
 
-    scope_doc = {
+    return {
         "version": 2,
         "program": f"Emergency Access - {incident_ticket}",
         "authorized_by": f"{approver_1}, {approver_2}",
@@ -276,8 +274,6 @@ def create_break_glass_scope(
             "created_at": datetime.now(UTC).isoformat(),
         },
     }
-
-    return scope_doc
 
 
 class ScopeMetricsCollector:

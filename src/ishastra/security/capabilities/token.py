@@ -3,10 +3,7 @@
 Ed25519-signed tokens binding a worker to one job, scope and policy.
 TTL <= 15 minutes, revoked through a database-backed list.
 
-Used by:
-- src/ishastra/security/capabilities/issuer.py (CapabilityIssuer.issue_token)
-- src/ishastra/security/capabilities/verifier.py (CapabilityVerifier.verify)
-- src/ishastra/execution/worker_manager.py (injects the token into the worker)
+Used by the capability issuer and egress gateway verifier.
 
 Token fields: jti, iat, exp, tenant_id, engagement_id, job_id, targets[],
 (pinned_ips[], allowed_ports[], allowed_protocols[], allowed_tools[],

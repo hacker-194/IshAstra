@@ -1,0 +1,24 @@
+# CI-only overlay for `docker compose -f compose.yaml -f compose.ci.yaml`.
+#
+# It uses a test scope, isolates gateway egress, and publishes the API on loopback
+# so the workflow can check readiness without Caddy's TLS. Never use this file
+# for a real deployment.
+services:
+  ishastra:
+    environment:
+      ISHASTRA_SCOPE_FILE: /etc/ishastra/scope.json
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ishastra_data:/var/lib/ishastra
+
+  gateway:
+    environment:
+      ISHASTRA_SCOPE_FILE: /etc/ishastra/scope.json
+    volumes:
+      - ishastra_data:/var/lib/ishastra
+      - gateway_keys:/etc/ishastra/keys:ro
+
+networks:
+  gateway_egress:
+    internal: true

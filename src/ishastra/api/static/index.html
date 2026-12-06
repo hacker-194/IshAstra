@@ -175,6 +175,17 @@
             </button>
           </li>
           <li>
+            <button class="nav-item" data-view="organizations">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
+                <path d="M3 21h18"/>
+                <path d="M5 21V7l7-4 7 4v14"/>
+                <path d="M9 21v-4h6v4"/>
+                <path d="M9 9h.01M9 13h.01M15 9h.01M15 13h.01"/>
+              </svg>
+              <span class="nav-label">Organizations</span>
+            </button>
+          </li>
+          <li>
             <button class="nav-item" data-view="tenants">
               <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
                 <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
@@ -804,6 +815,117 @@
                   </tr>
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Organizations View -->
+      <section class="view-panel" id="view-organizations" aria-labelledby="page-title" hidden>
+        <div class="view-toolbar">
+          <div class="toolbar-filters">
+            <label for="org-search" class="visually-hidden">Search organizations</label>
+            <input type="search" class="input" id="org-search" placeholder="Search organizations…" aria-label="Search organizations">
+          </div>
+          <div class="toolbar-actions">
+            <button class="btn btn-primary" id="btn-create-org">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              <span>New Organization</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-body p-0">
+            <div class="table-wrapper" role="region" aria-label="Organizations table" tabindex="0">
+              <table class="data-table" id="orgs-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Organization</th>
+                    <th scope="col">Slug</th>
+                    <th scope="col">Created</th>
+                    <th scope="col"><span class="visually-hidden">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody id="orgs-tbody">
+                  <tr class="table-empty-row">
+                    <td colspan="4" class="table-empty">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="48" height="48">
+                        <path d="M3 21h18"/>
+                        <path d="M5 21V7l7-4 7 4v14"/>
+                        <path d="M9 21v-4h6v4"/>
+                      </svg>
+                      <h3>No organizations</h3>
+                      <p>Create an organization to share assessments and findings with your team.</p>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div id="org-detail" hidden>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title" id="org-detail-name">Organization</h2>
+                <p class="card-subtitle" id="org-detail-meta"></p>
+              </div>
+              <div class="toolbar-actions">
+                <button class="btn btn-ghost" id="btn-edit-org">Edit</button>
+                <button class="btn btn-danger" id="btn-delete-org">Delete</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="org-detail-grid">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Teams</h2>
+                <button class="btn btn-secondary btn-sm" id="btn-create-team" hidden>New Team</button>
+              </div>
+              <div class="card-body p-0">
+                <div class="table-wrapper" role="region" aria-label="Teams table" tabindex="0">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Team</th>
+                        <th scope="col">Slug</th>
+                        <th scope="col">Created</th>
+                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                      </tr>
+                    </thead>
+                    <tbody id="teams-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Members</h2>
+                <button class="btn btn-secondary btn-sm" id="btn-add-member" hidden>Add Member</button>
+              </div>
+              <div class="card-body p-0">
+                <div class="table-wrapper" role="region" aria-label="Members table" tabindex="0">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">User</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Team</th>
+                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                      </tr>
+                    </thead>
+                    <tbody id="members-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1445,6 +1567,108 @@
       <footer class="modal-footer">
         <button class="btn btn-ghost" value="cancel">Cancel</button>
         <button class="btn btn-primary" id="btn-confirm-tenant" value="default">Create Tenant</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Organization Modal -->
+  <dialog class="modal" id="modal-org" aria-modal="true" aria-labelledby="modal-org-title">
+    <form class="modal-form" id="org-form">
+      <header class="modal-header">
+        <h2 id="modal-org-title">New Organization</h2>
+        <button class="modal-close" type="button" data-modal-close="modal-org" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="org-name" class="form-label required">Name</label>
+          <input type="text" class="input" id="org-name" placeholder="Acme Security" required maxlength="128">
+        </div>
+        <div class="form-group">
+          <label for="org-slug" class="form-label">Slug</label>
+          <input type="text" class="input" id="org-slug" placeholder="acme-security" pattern="[a-z0-9-]+" maxlength="64" aria-describedby="org-slug-hint">
+          <p id="org-slug-hint" class="form-hint">Optional. Lowercase letters, digits and hyphens; generated from the name when omitted.</p>
+        </div>
+      </div>
+      <footer class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-modal-close="modal-org">Cancel</button>
+        <button class="btn btn-primary" type="submit">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Team Modal -->
+  <dialog class="modal" id="modal-team" aria-modal="true" aria-labelledby="modal-team-title">
+    <form class="modal-form" id="team-form">
+      <header class="modal-header">
+        <h2 id="modal-team-title">New Team</h2>
+        <button class="modal-close" type="button" data-modal-close="modal-team" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="team-name" class="form-label required">Team Name</label>
+          <input type="text" class="input" id="team-name" placeholder="Red Team" required maxlength="128">
+        </div>
+        <div class="form-group">
+          <label for="team-slug" class="form-label">Slug</label>
+          <input type="text" class="input" id="team-slug" placeholder="red-team" pattern="[a-z0-9-]+" maxlength="64" aria-describedby="team-slug-hint">
+          <p id="team-slug-hint" class="form-hint">Optional. Generated from the team name when omitted.</p>
+        </div>
+      </div>
+      <footer class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-modal-close="modal-team">Cancel</button>
+        <button class="btn btn-primary" type="submit">Create Team</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Add Member Modal -->
+  <dialog class="modal" id="modal-member" aria-modal="true" aria-labelledby="modal-member-title">
+    <form class="modal-form" id="member-form">
+      <header class="modal-header">
+        <h2 id="modal-member-title">Add Member</h2>
+        <button class="modal-close" type="button" data-modal-close="modal-member" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="member-user" class="form-label required">User ID</label>
+          <input type="text" class="input" id="member-user" placeholder="user@example.com" required maxlength="128" aria-describedby="member-user-hint">
+          <p id="member-user-hint" class="form-hint">The identifier the user signs in with.</p>
+        </div>
+        <div class="form-group">
+          <label for="member-role" class="form-label">Role</label>
+          <select class="select" id="member-role">
+            <option value="org_member" selected>org_member</option>
+            <option value="org_admin">org_admin</option>
+            <option value="team_lead">team_lead</option>
+            <option value="team_member">team_member</option>
+            <option value="viewer">viewer</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="member-team" class="form-label">Team</label>
+          <select class="select" id="member-team">
+            <option value="">No team</option>
+          </select>
+        </div>
+      </div>
+      <footer class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-modal-close="modal-member">Cancel</button>
+        <button class="btn btn-primary" type="submit">Add Member</button>
       </footer>
     </form>
   </dialog>

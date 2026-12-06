@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 
-from ishastra.core import organizations, store
+from ishastra.core import store
 from ishastra.core.organizations import (
     Organization,
     Team,
@@ -66,10 +66,8 @@ def temp_db():
 
 @pytest_asyncio.fixture
 async def db(temp_db):
-    """Initialize database with org hierarchy migrations."""
+    """Initialize the core schema, including the organization hierarchy."""
     await store.get_database()
-
-    await organizations.run_org_hierarchy_migrations(temp_db)
     yield
     await store.close_database()
 

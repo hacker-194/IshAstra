@@ -75,6 +75,10 @@ services:
       - ISHASTRA_SCOPE_DIR=/etc/ishastra/scopes
       - ISHASTRA_SCOPE_JWKS=/etc/ishastra/scope-jwks.json
       - ISHASTRA_SCOPE_MAX_AGE_SECONDS=86400
+      - ISHASTRA_WORKERS
+      - ISHASTRA_QUEUE_MODE
+      - ISHASTRA_RETENTION_DAYS
+      - ISHASTRA_TRUSTED_PROXIES
       - ISHASTRA_OIDC_ISSUER=${ISHASTRA_OIDC_ISSUER:-}
       - ISHASTRA_OIDC_CLIENT_ID=${ISHASTRA_OIDC_CLIENT_ID:-}
       - ISHASTRA_OIDC_CLIENT_SECRET=${ISHASTRA_OIDC_CLIENT_SECRET:-}
@@ -137,8 +141,6 @@ services:
       - ISHASTRA_REDIS_URL=redis://redis:6379/0
       - ISHASTRA_CAPABILITY_PRIVATE_KEY_PATH=/etc/ishastra/keys/capability-private.key
       - ISHASTRA_CAPABILITY_PUBLIC_KEY_PATH=/etc/ishastra/keys/capability-public.key
-      - ISHASTRA_EVIDENCE_PRIVATE_KEY_PATH=/etc/ishastra/keys/evidence-private.key
-      - ISHASTRA_EVIDENCE_PUBLIC_KEY_PATH=/etc/ishastra/keys/evidence-public.key
       - ISHASTRA_LOG_LEVEL=INFO
       - PYTHONUNBUFFERED=1
       - ISHASTRA_GATEWAY_LISTEN_HOST=0.0.0.0
@@ -153,6 +155,8 @@ services:
       redis:
         condition: service_healthy
       migrate:
+        condition: service_completed_successfully
+      gateway-keys:
         condition: service_completed_successfully
     restart: unless-stopped
     cap_drop:
@@ -177,60 +181,44 @@ services:
           cpus: '0.25'
           memory: 128M
 
-  worker-manager:
+  # The egress gateway refuses to start without an Ed25519 keypair, and there
+  # is nothing to sign with until one exists. This one-shot init container
+  # creates it once; existing keys are left untouched so restarts do not
+  # invalidate tokens that workers already hold.
+  gateway-keys:
     build:
       context: .
       dockerfile: Dockerfile
       target: runtime
-    container_name: ishastra-worker-manager
-    image: ishastra/worker-manager:dev
-    command: ["worker", "manager"]
-    environment:
-      - ISHASTRA_DATABASE_URL=postgresql://ishastra_app:${ISHASTRA_APP_PASSWORD:?set ISHASTRA_APP_PASSWORD in .env}@postgres:5432/ishastra
-      - ISHASTRA_REDIS_URL=redis://redis:6379/0
-      - ISHASTRA_CAPABILITY_PRIVATE_KEY_PATH=/etc/ishastra/keys/capability-private.key
-      - ISHASTRA_CAPABILITY_PUBLIC_KEY_PATH=/etc/ishastra/keys/capability-public.key
-      - ISHASTRA_EVIDENCE_PRIVATE_KEY_PATH=/etc/ishastra/keys/evidence-private.key
-      - ISHASTRA_EVIDENCE_PUBLIC_KEY_PATH=/etc/ishastra/keys/evidence-public.key
-      - ISHASTRA_LOG_LEVEL=INFO
-      - ISHASTRA_WORKER_IMAGE=ishastra/worker:latest
-      - ISHASTRA_WORKER_NETWORK=ishastra-worker-net
-      - ISHASTRA_WORKER_GATEWAY_URL=http://egress-gateway:8080
-      - PYTHONUNBUFFERED=1
+    container_name: ishastra-gateway-keys
+    image: ishastra/api:dev
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "ishastra gateway-keys --out-dir /keys && chown -R 10001:10001 /keys"
     volumes:
-      - ./examples/keys:/etc/ishastra/keys:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ishastra-worker-root:/tmp/ishastra-workers
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-      egress-gateway:
-        condition: service_started
-    restart: unless-stopped
-    cap_drop:
-      - ALL
-    cap_add:
-      - NET_BIND_SERVICE
-    security_opt:
-      - no-new-privileges:true
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=100m
+      - ./examples/keys:/keys
+    restart: "no"
     networks:
       - ishastra-network
-      - ishastra-worker-net
-    deploy:
-      resources:
-        limits:
-          cpus: '1'
-          memory: 512M
-        reservations:
-          cpus: '0.25'
-          memory: 128M
+
+  # Prometheus authenticates its scrape with the API key from .env. Writing it
+  # from the environment means `docker compose up` needs no manual file step.
+  prometheus-token:
+    image: ishastra/api:dev
+    container_name: ishastra-prometheus-token
+    # Python rather than a shell: no `$` escaping to get wrong between Compose
+    # and the shell, and the value never shows up in `docker ps`.
+    entrypoint: ["/opt/venv/bin/python", "-c"]
+    command:
+      - "import os,pathlib;p=pathlib.Path('/token/token');p.write_text(os.environ['ISHASTRA_API_KEY']);os.chmod(p,0o644)"
+    environment:
+      - ISHASTRA_API_KEY=${ISHASTRA_API_KEY:?set ISHASTRA_API_KEY in .env}
+    volumes:
+      - ./deploy/monitoring/prometheus-secrets:/token
+    restart: "no"
+    networks:
+      - ishastra-network
 
   prometheus:
     image: prom/prometheus:v2.48.0
@@ -242,9 +230,14 @@ services:
       - '--web.enable-lifecycle'
     volumes:
       - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerting.yml:/etc/prometheus/alerting.yml:ro
+      - ./deploy/monitoring/prometheus-secrets/token:/etc/prometheus/token:ro
       - prometheus_data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
+    depends_on:
+      prometheus-token:
+        condition: service_completed_successfully
     networks:
       - ishastra-network
 
@@ -294,6 +287,34 @@ services:
     depends_on:
       ishastra:
         condition: service_healthy
+    networks:
+      - ishastra-network
+
+  node-exporter:
+    image: prom/node-exporter:v1.7.0
+    container_name: ishastra-node-exporter
+    command:
+      - '--path.rootfs=/host'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    volumes:
+      - /:/host:ro,rslave
+    pid: host
+    restart: unless-stopped
+    networks:
+      - ishastra-network
+
+  alertmanager:
+    image: prom/alertmanager:v0.26.0
+    container_name: ishastra-alertmanager
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+    volumes:
+      - ./deploy/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    restart: unless-stopped
     networks:
       - ishastra-network
 
@@ -369,6 +390,6 @@ volumes:
   redis_data:
   prometheus_data:
   grafana_data:
+  alertmanager_data:
   jaeger_data:
   keycloak_data:
-  ishastra-worker-root:

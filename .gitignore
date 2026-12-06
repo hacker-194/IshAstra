@@ -18,9 +18,10 @@ scope.json
 secrets/
 certs/
 
-# Local runtime state
+# Local runtime state (a .db.bak is a copy of real tenant data, never a fixture)
 *.db
 *.db-*
+*.db.bak
 *.sqlite
 *.sqlite3
 *.worker-lock
@@ -50,6 +51,9 @@ Thumbs.db
 # Development state (not for GitHub)
 .claude-flow/
 benchmarks/
+!docs/benchmarks/
+docs/benchmarks/*
+!docs/benchmarks/soak-1h-2026-12-05.txt
 graphify-out/
 tools/
 security-audit-reports/
@@ -72,6 +76,8 @@ kubeseal
 /detection-benchmark-results.json
 scope-signing-key.pem
 scope-jwks.json
+examples/keys/
+deploy/monitoring/prometheus-secrets/
 
 # Local agent state
 .freebuff/

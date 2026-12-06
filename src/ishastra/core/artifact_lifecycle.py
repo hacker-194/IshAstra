@@ -129,8 +129,12 @@ class Artifact:
         return (now if now is not None else time.time()) > self.expires_at
 
     def is_active(self) -> bool:
-        return self.status in (ArtifactStatus.CREATED, ArtifactStatus.PROCESSING,
-                                ArtifactStatus.FINALIZED, ArtifactStatus.RETAINED)
+        return self.status in (
+            ArtifactStatus.CREATED,
+            ArtifactStatus.PROCESSING,
+            ArtifactStatus.FINALIZED,
+            ArtifactStatus.RETAINED,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -200,10 +204,8 @@ class ArtifactLifecycleManager:
                 evidence_dir=os.path.join(settings.object_store_local_root or "./artifacts", "evidence"),
                 archives_dir=os.path.join(settings.object_store_local_root or "./artifacts", "archive"),
                 max_artifact_size_mb=(
-                min(settings.worker_memory_mb // 2, 500)
-                if settings.worker_memory_mb
-                else 500
-            ),
+                    min(settings.worker_memory_mb // 2, 500) if settings.worker_memory_mb else 500
+                ),
                 max_temp_size_mb=100,
                 max_evidence_bundle_size_mb=200,
                 max_packet_capture_size_mb=100,
@@ -270,8 +272,9 @@ class ArtifactLifecycleManager:
         if required > max_bytes:
             artifact.status = ArtifactStatus.FAILED
             artifact.processing_error = f"Artifact exceeds max size: {required} > {max_bytes}"
-            raise SizeLimitExceeded(limit=max_bytes, actual=required,
-                                    description=f"{artifact.artifact_type} exceeds maximum size")
+            raise SizeLimitExceeded(
+                limit=max_bytes, actual=required, description=f"{artifact.artifact_type} exceeds maximum size"
+            )
 
         temp_path = self._temp_dir / f"{artifact.id}.tmp"
         artifact.file_path = str(temp_path)
@@ -290,7 +293,7 @@ class ArtifactLifecycleManager:
             with open(temp_path, "wb") as f:
                 if isinstance(data, bytes):
                     for i in range(0, len(data), chunk_size):
-                        chunk = data[i:i + chunk_size]
+                        chunk = data[i : i + chunk_size]
                         f.write(chunk)
                         sha256_hash.update(chunk)
                 else:
@@ -410,13 +413,15 @@ class ArtifactLifecycleManager:
             if artifact.is_expired(now):
                 if not dry_run:
                     self.delete_artifact(artifact)
-                cleaned.append({
-                    "id": artifact_id,
-                    "type": artifact.artifact_type.value,
-                    "created": artifact.created_at,
-                    "expired": artifact.expires_at,
-                    "dry_run": dry_run,
-                })
+                cleaned.append(
+                    {
+                        "id": artifact_id,
+                        "type": artifact.artifact_type.value,
+                        "created": artifact.created_at,
+                        "expired": artifact.expires_at,
+                        "dry_run": dry_run,
+                    }
+                )
                 if artifact.id in self._artifacts:
                     del self._artifacts[artifact_id]
 
@@ -457,10 +462,12 @@ class ArtifactLifecycleManager:
             "by_type": {},
         }
 
-        for directory, key in [(self._artifact_dir, "artifacts_dir"),
-                                (self._temp_dir, "temp_dir"),
-                                (self._evidence_dir, "evidence_dir"),
-                                (self._archives_dir, "archive_dir")]:
+        for directory, key in [
+            (self._artifact_dir, "artifacts_dir"),
+            (self._temp_dir, "temp_dir"),
+            (self._evidence_dir, "evidence_dir"),
+            (self._archives_dir, "archive_dir"),
+        ]:
             if directory.exists():
                 for f in directory.iterdir():
                     if f.is_file():
@@ -498,10 +505,13 @@ class ArtifactLifecycleManager:
         except Exception as e:
             return {"error": str(e)}
 
-    def list_artifacts(self, tenant_id: str | None = None,
-                       status: ArtifactStatus | None = None,
-                       artifact_type: ArtifactType | None = None,
-                       limit: int = 100) -> list[Artifact]:
+    def list_artifacts(
+        self,
+        tenant_id: str | None = None,
+        status: ArtifactStatus | None = None,
+        artifact_type: ArtifactType | None = None,
+        limit: int = 100,
+    ) -> list[Artifact]:
         """List artifacts with optional filtering."""
         results = []
         for artifact in self._artifacts.values():

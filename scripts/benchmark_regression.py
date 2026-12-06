@@ -56,7 +56,7 @@ def compare_metrics(
             if regression > threshold:
                 failures.append(
                     f"{metric_name}: {current_val:.2f} vs baseline {baseline_val:.2f} "
-                    f"({regression*100:.1f}% regression, threshold: {threshold*100:.1f}%)"
+                    f"({regression * 100:.1f}% regression, threshold: {threshold * 100:.1f}%)"
                 )
 
     # Compare per-scenario metrics
@@ -83,7 +83,7 @@ def compare_metrics(
                 if regression > threshold:
                     failures.append(
                         f"[{scenario_name}] {metric_name}: {current_val:.2f} vs baseline {baseline_val:.2f} "
-                        f"({regression*100:.1f}% regression, threshold: {threshold*100:.1f}%)"
+                        f"({regression * 100:.1f}% regression, threshold: {threshold * 100:.1f}%)"
                     )
 
     # Check for success rate regression
@@ -105,9 +105,9 @@ def compare_metrics(
             regression = (baseline_success - current_success) / baseline_success
             if regression > threshold:
                 failures.append(
-                    f"[{scenario_name}] Success Rate: {current_success*100:.1f}% "
-                    f"vs baseline {baseline_success*100:.1f}% "
-                    f"({regression*100:.1f}% regression, threshold: {threshold*100:.1f}%)"
+                    f"[{scenario_name}] Success Rate: {current_success * 100:.1f}% "
+                    f"vs baseline {baseline_success * 100:.1f}% "
+                    f"({regression * 100:.1f}% regression, threshold: {threshold * 100:.1f}%)"
                 )
 
     return len(failures) == 0, failures
@@ -133,7 +133,7 @@ def compare_k6_results(
     baseline = load_json(baseline_file)
 
     print(f"Comparing {current_file} against baseline {baseline_file}")
-    print(f"Regression threshold: {threshold*100:.1f}%")
+    print(f"Regression threshold: {threshold * 100:.1f}%")
     print()
 
     passed, failures = compare_metrics(current, baseline, threshold)

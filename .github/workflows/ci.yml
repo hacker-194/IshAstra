@@ -65,17 +65,31 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Check if Helm chart exists
+        id: helm-check
+        run: |
+          if [ -d "deploy/helm/ishastra" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "Helm chart not present in this release (deploy/ excluded from open-source fork)"
+          fi
       - name: Set up Helm
+        if: steps.helm-check.outputs.exists == 'true'
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4
         with:
           version: v3.14.0
       - name: Update Helm dependencies
+        if: steps.helm-check.outputs.exists == 'true'
         run: helm dependency update ./deploy/helm/ishastra
       - name: Helm lint production
+        if: steps.helm-check.outputs.exists == 'true'
         run: helm lint ./deploy/helm/ishastra -f ./deploy/helm/ishastra/values-prod.yaml
       - name: Helm lint staging
+        if: steps.helm-check.outputs.exists == 'true'
         run: helm lint ./deploy/helm/ishastra -f ./deploy/helm/ishastra/values-staging.yaml
       - name: Helm lint dev
+        if: steps.helm-check.outputs.exists == 'true'
         run: helm lint ./deploy/helm/ishastra -f ./deploy/helm/ishastra/values-dev.yaml
 
   kubeconform:
@@ -84,22 +98,37 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Check if Helm chart exists
+        id: helm-check
+        run: |
+          if [ -d "deploy/helm/ishastra" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "Helm chart not present in this release (deploy/ excluded from open-source fork)"
+          fi
       - name: Set up Helm
+        if: steps.helm-check.outputs.exists == 'true'
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4
         with:
           version: v3.14.0
       - name: Update Helm dependencies
+        if: steps.helm-check.outputs.exists == 'true'
         run: helm dependency update ./deploy/helm/ishastra
       - name: Install kubeconform
+        if: steps.helm-check.outputs.exists == 'true'
         run: |
           curl -sSfL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz -C /usr/local/bin
       - name: Validate production manifests
+        if: steps.helm-check.outputs.exists == 'true'
         run: |
           helm template ishastra ./deploy/helm/ishastra -f ./deploy/helm/ishastra/values-prod.yaml | kubeconform -strict -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' -skip 'ServiceMonitor,PrometheusRule,Prometheus,Alertmanager'
       - name: Validate staging manifests
+        if: steps.helm-check.outputs.exists == 'true'
         run: |
           helm template ishastra ./deploy/helm/ishastra -f ./deploy/helm/ishastra/values-staging.yaml | kubeconform -strict -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' -skip 'ServiceMonitor,PrometheusRule,Prometheus,Alertmanager'
       - name: Validate dev manifests
+        if: steps.helm-check.outputs.exists == 'true'
         run: |
           helm template ishastra ./deploy/helm/ishastra -f ./deploy/helm/ishastra/values-dev.yaml | kubeconform -strict -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' -skip 'ServiceMonitor,PrometheusRule,Prometheus,Alertmanager'
 
@@ -111,11 +140,22 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Check if Helm chart exists
+        id: helm-check
+        run: |
+          if [ -d "deploy/helm/ishastra" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "Helm chart not present in this release (deploy/ excluded from open-source fork)"
+          fi
       - name: Set up Helm
+        if: steps.helm-check.outputs.exists == 'true'
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4  # v4
         with:
           version: v3.14.0
       - name: Set up kind
+        if: steps.helm-check.outputs.exists == 'true'
         uses: helm/kind-action@1.10.0
         with:
           cluster_name: ishastra-test
@@ -132,6 +172,7 @@ jobs:
             - role: worker
             - role: worker
       - name: Set up Python
+        if: steps.helm-check.outputs.exists == 'true'
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: ${{ env.PYTHON_DEFAULT }}
@@ -140,12 +181,16 @@ jobs:
             constraints.txt
             pyproject.toml
       - name: Install dependencies
+        if: steps.helm-check.outputs.exists == 'true'
         run: pip install -e ".[dev,k8s-jobs]" -c constraints.txt
       - name: Install kubernetes client
+        if: steps.helm-check.outputs.exists == 'true'
         run: pip install kubernetes
       - name: Update Helm dependencies
+        if: steps.helm-check.outputs.exists == 'true'
         run: helm dependency update ./deploy/helm/ishastra
       - name: Install Ishastra Helm chart (dev values)
+        if: steps.helm-check.outputs.exists == 'true'
         run: |
           helm upgrade --install ishastra ./deploy/helm/ishastra \
             -f ./deploy/helm/ishastra/values-dev.yaml \
@@ -162,16 +207,20 @@ jobs:
             --set global.image.tag=4.0.0 \
             --wait --timeout 5m
       - name: Verify service account exists
+        if: steps.helm-check.outputs.exists == 'true'
         run: |
           kubectl get sa ishastra -n ishastra-assessments-test
           kubectl get sa ishastra -n ishastra
       - name: Wait for resources to be ready
+        if: steps.helm-check.outputs.exists == 'true'
         run: |
           kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=ishastra -n ishastra --timeout=120s || true
       - name: Wait for PostgreSQL to be ready
+        if: steps.helm-check.outputs.exists == 'true'
         run: |
           kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=postgresql -n ishastra --timeout=180s
       - name: Run K8s integration tests
+        if: steps.helm-check.outputs.exists == 'true'
         env:
           ISHASTRA_DATABASE_URL: postgresql://postgres:postgres@ishastra-postgresql.ishastra.svc.cluster.local:5432/ishastra_test
           ISHASTRA_K8S_NAMESPACE: ishastra-assessments-test
@@ -180,7 +229,7 @@ jobs:
         run: |
           python -m pytest -q --no-cov tests/integration/test_k8s_jobs.py -k "not TestK8sJobQueueIntegration" --tb=short -x
       - name: Cleanup kind cluster
-        if: always()
+        if: steps.helm-check.outputs.exists == 'true' && always()
         run: kind delete cluster --name ishastra-test
 
   type-check:
@@ -1049,5 +1098,9 @@ jobs:
           trivy config --exit-code 1 --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml .
       - name: Run Trivy config scanner (Kubernetes manifests)
         run: |
-          trivy config --exit-code 1 --severity HIGH,CRITICAL \
-            --ignorefile .trivyignore.yaml ./deploy/helm/ishastra/
+          if [ -d "deploy/helm/ishastra" ]; then
+            trivy config --exit-code 1 --severity HIGH,CRITICAL \
+              --ignorefile .trivyignore.yaml ./deploy/helm/ishastra/
+          else
+            echo "Helm chart not present in this release (deploy/ excluded from open-source fork)"
+          fi

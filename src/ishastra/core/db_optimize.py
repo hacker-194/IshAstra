@@ -125,6 +125,7 @@ class DatabaseOptimizer:
                     await self._create_optimization_indexes(conn)
 
             import asyncio
+
             asyncio.run(_configure())
             log.info("Database optimization configured for %s", db_path)
 
@@ -151,6 +152,7 @@ class DatabaseOptimizer:
                 await self._create_optimization_indexes(conn)
 
         import asyncio
+
         asyncio.run(_configure())
 
     async def configure_sqlite_async(self, db_path: str | Path) -> None:
@@ -188,28 +190,20 @@ class DatabaseOptimizer:
             # Findings optimization: common query patterns
             "CREATE INDEX IF NOT EXISTS idx_findings_tenant_severity "
             "ON findings (tenant, severity) WHERE tenant IS NOT NULL",
-
             "CREATE INDEX IF NOT EXISTS idx_findings_job_status "
             "ON findings (job_id, status) WHERE job_id IS NOT NULL",
-
             "CREATE INDEX IF NOT EXISTS idx_findings_category_severity "
             "ON findings (category, severity) WHERE category IS NOT NULL",
-
             # Jobs optimization
             "CREATE INDEX IF NOT EXISTS idx_jobs_tenant_state_created "
             "ON jobs (tenant, state, created_at) WHERE tenant IS NOT NULL",
-
-            "CREATE INDEX IF NOT EXISTS idx_jobs_state_created "
-            "ON jobs (state, created_at)",
-
+            "CREATE INDEX IF NOT EXISTS idx_jobs_state_created ON jobs (state, created_at)",
             # Evidence packs optimization
             "CREATE INDEX IF NOT EXISTS idx_evidence_packs_tenant_created "
             "ON evidence_packs (tenant, created_at DESC) WHERE tenant IS NOT NULL",
-
             # Audit log optimization (if table exists)
             "CREATE INDEX IF NOT EXISTS idx_audit_log_tenant_ts "
             "ON audit_log (tenant, ts DESC) WHERE tenant IS NOT NULL",
-
             # Tenant users optimization
             "CREATE INDEX IF NOT EXISTS idx_tenant_users_tenant_active "
             "ON tenant_users (tenant_id, active) WHERE tenant_id IS NOT NULL",
@@ -228,6 +222,7 @@ class DatabaseOptimizer:
             return
 
         try:
+
             async def _configure():
                 async with pool.acquire() as conn:
                     # Set per-connection settings
@@ -250,6 +245,7 @@ class DatabaseOptimizer:
                 pool._timeout = self.config.connection_timeout
 
             import asyncio
+
             asyncio.run(_configure())
             log.info("PostgreSQL optimization configured")
 
@@ -271,8 +267,7 @@ class DatabaseOptimizer:
         async def _get_stats() -> dict[str, int]:
             async with aiosqlite.connect(str(db_path)) as conn:
                 cursor = await conn.execute(
-                    "SELECT page_count, page_size "
-                    "FROM pragma_page_count(), pragma_page_size()",
+                    "SELECT page_count, page_size FROM pragma_page_count(), pragma_page_size()",
                 )
                 row = await cursor.fetchone()
                 if row:
@@ -298,8 +293,9 @@ class DatabaseOptimizer:
             "timestamp": time.time(),
         }
 
-    async def backup_database(self, source_path: str | Path, backup_dir: str | Path,
-                              compress: bool | None = None) -> Path:
+    async def backup_database(
+        self, source_path: str | Path, backup_dir: str | Path, compress: bool | None = None
+    ) -> Path:
         """Create a backup of the database.
 
         Args:
@@ -329,6 +325,7 @@ class DatabaseOptimizer:
         if compress:
             # Compress the backup
             import gzip
+
             compressed_path = backup_path.with_suffix(".gz")
             with open(backup_path, "rb") as f_in, gzip.open(compressed_path, "wb") as f_out:
                 shutil.copyfileobj(f_in, f_out)
@@ -376,6 +373,7 @@ class DatabaseOptimizer:
         try:
             if backup.suffix == ".gz":
                 import gzip
+
                 with gzip.open(backup, "rb") as f_in, open(temp_path, "wb") as f_out:
                     shutil.copyfileobj(f_in, f_out)
             else:
@@ -448,16 +446,19 @@ class DatabaseOptimizer:
         page_size = page_size or self.config.default_page_size
         total_pages = (total_rows + page_size - 1) // page_size if total_rows > 0 else 0
 
-        return cast("dict[str, Any]", {
-            "page": page,
-            "page_size": page_size,
-            "total_rows": total_rows,
-            "total_pages": total_pages,
-            "has_next": page < total_pages,
-            "has_prev": page > 1,
-            "next_page": page + 1 if page < total_pages else None,
-            "prev_page": page - 1 if page > 1 else None,
-        })
+        return cast(
+            "dict[str, Any]",
+            {
+                "page": page,
+                "page_size": page_size,
+                "total_rows": total_rows,
+                "total_pages": total_pages,
+                "has_next": page < total_pages,
+                "has_prev": page > 1,
+                "next_page": page + 1 if page < total_pages else None,
+                "prev_page": page - 1 if page > 1 else None,
+            },
+        )
 
 
 def stream_large_query_results(
@@ -524,21 +525,27 @@ def create_optimized_connection_settings(profile: str = "standard") -> dict[str,
 
     # Profile-specific tuning
     if profile == "lightweight":
-        settings.update({
-            "pool_size": 1,
-            "max_overflow": 0,
-            "sqlite_wal": True,
-        })
+        settings.update(
+            {
+                "pool_size": 1,
+                "max_overflow": 0,
+                "sqlite_wal": True,
+            }
+        )
     elif profile == "standard":
-        settings.update({
-            "pool_size": 5,
-            "max_overflow": 5,
-        })
+        settings.update(
+            {
+                "pool_size": 5,
+                "max_overflow": 5,
+            }
+        )
     elif profile == "high-capacity":
-        settings.update({
-            "pool_size": 20,
-            "max_overflow": 30,
-            "pool_timeout": 60,
-        })
+        settings.update(
+            {
+                "pool_size": 20,
+                "max_overflow": 30,
+                "pool_timeout": 60,
+            }
+        )
 
     return settings

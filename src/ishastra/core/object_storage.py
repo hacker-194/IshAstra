@@ -383,11 +383,14 @@ class S3ObjectStore(ObjectStore):
         client = self._get_client()
         full_key = self._full_key(key)
         try:
-            return cast(str, client.generate_presigned_url(
-                "get_object",
-                Params={"Bucket": self.bucket, "Key": full_key},
-                ExpiresIn=expires_in,
-            ))
+            return cast(
+                str,
+                client.generate_presigned_url(
+                    "get_object",
+                    Params={"Bucket": self.bucket, "Key": full_key},
+                    ExpiresIn=expires_in,
+                ),
+            )
         except Exception as exc:
             log.warning("Failed to generate presigned URL: %s", exc)
             return None
@@ -541,10 +544,13 @@ class GCSObjectStore(ObjectStore):
         full_key = self._full_key(key)
         blob = self._bucket.blob(full_key)
         try:
-            return cast(str, blob.generate_signed_url(
-                expiration=expires_in,
-                method="GET",
-            ))
+            return cast(
+                str,
+                blob.generate_signed_url(
+                    expiration=expires_in,
+                    method="GET",
+                ),
+            )
         except Exception as exc:
             log.warning("Failed to generate signed URL: %s", exc)
             return None

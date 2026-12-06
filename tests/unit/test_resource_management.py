@@ -513,6 +513,7 @@ class TestResourceProfiles:
     def test_profile_defaults(self):
         """Test getting profile defaults as dict."""
         from ishastra.core.resource_profiles import get_profile_defaults
+
         defaults = get_profile_defaults("lightweight")
         assert defaults["worker_concurrency"] == 1
         assert defaults["max_artifact_size_mb"] == 100
@@ -618,6 +619,7 @@ class TestStreamingIntegration:
 
         # Whole file hash (for comparison)
         import hashlib
+
         whole_hash = hashlib.sha256(data).hexdigest()
 
         assert incremental_hash == whole_hash
@@ -631,6 +633,7 @@ class TestStreamingIntegration:
 
         # Get baseline memory
         import resource
+
         baseline = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
         # Stream the file (should not load entirely into memory)

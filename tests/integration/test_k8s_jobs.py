@@ -64,6 +64,7 @@ pytestmark = [
 @dataclass
 class K8sTestResources:
     """Test resource identifiers for cleanup."""
+
     namespace: str = "ishastra-assessments-test"
     job_name: str = ""
     netpol_name: str = ""
@@ -86,9 +87,7 @@ class K8sCluster:
             self.core_v1.read_namespace(self.namespace)
         except ApiException as e:
             if e.status == 404:
-                ns = client.V1Namespace(
-                    metadata=client.V1ObjectMeta(name=self.namespace)
-                )
+                ns = client.V1Namespace(metadata=client.V1ObjectMeta(name=self.namespace))
                 self.core_v1.create_namespace(ns)
             else:
                 raise
@@ -106,9 +105,7 @@ class K8sCluster:
 
     def create_service_account(self, name: str) -> None:
         """Create service account for testing."""
-        sa = client.V1ServiceAccount(
-            metadata=client.V1ObjectMeta(name=name, namespace=self.namespace)
-        )
+        sa = client.V1ServiceAccount(metadata=client.V1ObjectMeta(name=name, namespace=self.namespace))
         try:
             self.core_v1.create_namespaced_service_account(self.namespace, sa)
         except ApiException as e:
@@ -150,9 +147,7 @@ class K8sCluster:
             if e.status != 409:
                 raise
 
-    def wait_for_job_completion(
-        self, job_name: str, timeout: int = 60
-    ) -> client.V1JobStatus:
+    def wait_for_job_completion(self, job_name: str, timeout: int = 60) -> client.V1JobStatus:
         """Wait for Job to complete (succeed or fail after exhausting retries) and return final status."""
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -208,18 +203,14 @@ class K8sCluster:
         """Drain a node (evict all pods)."""
         # In kind/k3d, we can just cordon and delete pods
         self.cordon_node(node_name)
-        pods = self.core_v1.list_pod_for_all_namespaces(
-            field_selector=f"spec.nodeName={node_name}"
-        )
+        pods = self.core_v1.list_pod_for_all_namespaces(field_selector=f"spec.nodeName={node_name}")
         for pod in pods.items:
             if pod.metadata.namespace != "kube-system":
                 with contextlib.suppress(ApiException):
                     self.core_v1.delete_namespaced_pod(
                         pod.metadata.name,
                         pod.metadata.namespace,
-                        body=client.V1DeleteOptions(
-                            grace_period_seconds=0, propagation_policy="Foreground"
-                        ),
+                        body=client.V1DeleteOptions(grace_period_seconds=0, propagation_policy="Foreground"),
                     )
 
 
@@ -257,7 +248,7 @@ def create_assessment_job(
 ) -> client.V1Job:
     """Create an assessment Job for testing."""
     job_name = f"ishastra-assess-{job_id.lower().replace('_', '-')}"
-    job_name = job_name[:63].rstrip('-.')
+    job_name = job_name[:63].rstrip("-.")
 
     if command is None:
         command = ["sleep", "5"]
@@ -426,9 +417,7 @@ def create_network_policy(
         ),
     )
 
-    return k8s.networking_v1.create_namespaced_network_policy(
-        k8s.namespace, netpol
-    )
+    return k8s.networking_v1.create_namespaced_network_policy(k8s.namespace, netpol)
 
 
 class TestK8sJobCreation:
@@ -446,9 +435,7 @@ class TestK8sJobCreation:
         assert job.spec.template.spec.restart_policy == "Never"
 
         # Clean up
-        k8s_cluster.batch_v1.delete_namespaced_job(
-            job.metadata.name, k8s_cluster.namespace
-        )
+        k8s_cluster.batch_v1.delete_namespaced_job(job.metadata.name, k8s_cluster.namespace)
 
     def test_job_with_network_policy(self, k8s_cluster, test_job_resources):
         """Test Job creation with NetworkPolicy."""
@@ -466,9 +453,7 @@ class TestK8sJobCreation:
         assert netpol.spec.policy_types == ["Egress"]
 
         # Clean up
-        k8s_cluster.batch_v1.delete_namespaced_job(
-            job.metadata.name, k8s_cluster.namespace
-        )
+        k8s_cluster.batch_v1.delete_namespaced_job(job.metadata.name, k8s_cluster.namespace)
 
     def test_job_suspended_until_policy(self, k8s_cluster, test_job_resources):
         """Test that Job is created suspended when NetworkPolicy is required."""
@@ -485,15 +470,11 @@ class TestK8sJobCreation:
         )
 
         # Verify resumed
-        updated = k8s_cluster.batch_v1.read_namespaced_job(
-            job.metadata.name, k8s_cluster.namespace
-        )
+        updated = k8s_cluster.batch_v1.read_namespaced_job(job.metadata.name, k8s_cluster.namespace)
         assert updated.spec.suspend is False
 
         # Clean up
-        k8s_cluster.batch_v1.delete_namespaced_job(
-            job.metadata.name, k8s_cluster.namespace
-        )
+        k8s_cluster.batch_v1.delete_namespaced_job(job.metadata.name, k8s_cluster.namespace)
 
 
 class TestK8sJobFailureHandling:
@@ -517,9 +498,7 @@ class TestK8sJobFailureHandling:
         assert status.failed >= job.spec.backoff_limit
 
         # Clean up
-        k8s_cluster.batch_v1.delete_namespaced_job(
-            job.metadata.name, k8s_cluster.namespace
-        )
+        k8s_cluster.batch_v1.delete_namespaced_job(job.metadata.name, k8s_cluster.namespace)
 
     def test_active_deadline_terminates_job(self, k8s_cluster, test_job_resources):
         """Test that activeDeadlineSeconds terminates long-running Job."""
@@ -536,9 +515,7 @@ class TestK8sJobFailureHandling:
         assert status.failed is not None
 
         # Clean up
-        k8s_cluster.batch_v1.delete_namespaced_job(
-            job.metadata.name, k8s_cluster.namespace
-        )
+        k8s_cluster.batch_v1.delete_namespaced_job(job.metadata.name, k8s_cluster.namespace)
 
 
 class TestK8sPodEviction:
@@ -577,9 +554,7 @@ class TestK8sPodEviction:
         assert pod2.metadata.name != original_pod_name, "Pod was not recreated after eviction"
 
         # Clean up
-        k8s_cluster.batch_v1.delete_namespaced_job(
-            job.metadata.name, k8s_cluster.namespace
-        )
+        k8s_cluster.batch_v1.delete_namespaced_job(job.metadata.name, k8s_cluster.namespace)
 
     def test_oom_killed_pod_triggers_retry(self, k8s_cluster, test_job_resources):
         """Test that OOMKilled pod triggers Job retry."""
@@ -589,9 +564,7 @@ class TestK8sPodEviction:
             job_id,
             command=["sh", "-c", "python3 -c \"a = 'x' * 10**9\""],
             backoff_limit=1,
-            resources=client.V1ResourceRequirements(
-                limits={"memory": "64Mi"}, requests={"memory": "32Mi"}
-            ),
+            resources=client.V1ResourceRequirements(limits={"memory": "64Mi"}, requests={"memory": "32Mi"}),
         )
 
         status = k8s_cluster.wait_for_job_completion(job.metadata.name, timeout=60)
@@ -599,9 +572,7 @@ class TestK8sPodEviction:
         assert status.failed is not None
 
         # Clean up
-        k8s_cluster.batch_v1.delete_namespaced_job(
-            job.metadata.name, k8s_cluster.namespace
-        )
+        k8s_cluster.batch_v1.delete_namespaced_job(job.metadata.name, k8s_cluster.namespace)
 
 
 class TestK8sNodeDrain:
@@ -630,9 +601,7 @@ class TestK8sNodeDrain:
         k8s_cluster.core_v1.delete_namespaced_pod(
             pod.metadata.name,
             k8s_cluster.namespace,
-            body=client.V1DeleteOptions(
-                grace_period_seconds=0, propagation_policy="Foreground"
-            ),
+            body=client.V1DeleteOptions(grace_period_seconds=0, propagation_policy="Foreground"),
         )
 
         # Job should create new pod on different node
@@ -645,9 +614,7 @@ class TestK8sNodeDrain:
         k8s_cluster.uncordon_node(node_name)
 
         # Clean up
-        k8s_cluster.batch_v1.delete_namespaced_job(
-            job.metadata.name, k8s_cluster.namespace
-        )
+        k8s_cluster.batch_v1.delete_namespaced_job(job.metadata.name, k8s_cluster.namespace)
 
 
 class TestK8sNetworkPolicyCleanup:
@@ -663,9 +630,7 @@ class TestK8sNetworkPolicyCleanup:
         netpol_name = netpol.metadata.name
 
         # Verify NetworkPolicy exists
-        k8s_cluster.networking_v1.read_namespaced_network_policy(
-            netpol_name, k8s_cluster.namespace
-        )
+        k8s_cluster.networking_v1.read_namespaced_network_policy(netpol_name, k8s_cluster.namespace)
 
         # Delete the Job
         k8s_cluster.batch_v1.delete_namespaced_job(
@@ -677,9 +642,7 @@ class TestK8sNetworkPolicyCleanup:
         # NetworkPolicy should be garbage collected
         time.sleep(3)
         with pytest.raises(ApiException) as exc_info:
-            k8s_cluster.networking_v1.read_namespaced_network_policy(
-                netpol_name, k8s_cluster.namespace
-            )
+            k8s_cluster.networking_v1.read_namespaced_network_policy(netpol_name, k8s_cluster.namespace)
         assert exc_info.value.status == 404
 
     def test_network_policy_not_leaked_without_owner(self, k8s_cluster, test_job_resources):
@@ -700,17 +663,13 @@ class TestK8sNetworkPolicyCleanup:
                 },
             ),
             spec=client.V1NetworkPolicySpec(
-                pod_selector=client.V1LabelSelector(
-                    match_labels={"ishastra.job-id": job_id}
-                ),
+                pod_selector=client.V1LabelSelector(match_labels={"ishastra.job-id": job_id}),
                 policy_types=["Egress"],
                 egress=[],
             ),
         )
 
-        created = k8s_cluster.networking_v1.create_namespaced_network_policy(
-            k8s_cluster.namespace, netpol
-        )
+        created = k8s_cluster.networking_v1.create_namespaced_network_policy(k8s_cluster.namespace, netpol)
 
         # Delete the Job
         k8s_cluster.batch_v1.delete_namespaced_job(
@@ -735,16 +694,12 @@ class TestK8sNetworkPolicyCleanup:
 class TestK8sRBAC:
     """Tests for RBAC permission boundaries."""
 
-    def test_service_account_cannot_create_jobs_outside_namespace(
-        self, k8s_cluster, test_job_resources
-    ):
+    def test_service_account_cannot_create_jobs_outside_namespace(self, k8s_cluster, test_job_resources):
         """Test that ishastra SA cannot create Jobs in other namespaces."""
         # This test verifies the RBAC rules are restrictive
         # The SA should only have access to its own namespace
 
-        sa = k8s_cluster.core_v1.read_namespaced_service_account(
-            "ishastra", k8s_cluster.namespace
-        )
+        sa = k8s_cluster.core_v1.read_namespaced_service_account("ishastra", k8s_cluster.namespace)
         assert sa is not None
 
     def test_service_account_cannot_create_network_policy_outside_namespace(
@@ -778,9 +733,7 @@ class TestK8sTTLAndCleanup:
         # Wait for TTL cleanup
         time.sleep(15)
         with pytest.raises(ApiException) as exc_info:
-            k8s_cluster.batch_v1.read_namespaced_job(
-                job.metadata.name, k8s_cluster.namespace
-            )
+            k8s_cluster.batch_v1.read_namespaced_job(job.metadata.name, k8s_cluster.namespace)
         assert exc_info.value.status == 404
 
 
@@ -844,15 +797,11 @@ class TestK8sJobQueueIntegration:
         # Verify Job was created
         assert job.id in queue._job_names
         k8s_job_name = queue._job_names[job.id]
-        k8s_job = k8s_cluster.batch_v1.read_namespaced_job(
-            k8s_job_name, k8s_cluster.namespace
-        )
+        k8s_job = k8s_cluster.batch_v1.read_namespaced_job(k8s_job_name, k8s_cluster.namespace)
         assert k8s_job is not None
 
         # Clean up
-        k8s_cluster.batch_v1.delete_namespaced_job(
-            k8s_job_name, k8s_cluster.namespace
-        )
+        k8s_cluster.batch_v1.delete_namespaced_job(k8s_job_name, k8s_cluster.namespace)
 
     def test_queue_cancel_deletes_job(self, k8s_cluster, test_job_resources):
         """Test that queue.cancel deletes the K8s Job."""
@@ -908,9 +857,7 @@ class TestK8sJobQueueIntegration:
         # Job should be deleted
         time.sleep(2)
         with pytest.raises(ApiException) as exc_info:
-            k8s_cluster.batch_v1.read_namespaced_job(
-                k8s_job_name, k8s_cluster.namespace
-            )
+            k8s_cluster.batch_v1.read_namespaced_job(k8s_job_name, k8s_cluster.namespace)
         assert exc_info.value.status == 404
 
 

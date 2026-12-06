@@ -20,17 +20,21 @@ from typing import Any, BinaryIO, cast
 
 CHUNK_SIZE = 1024 * 1024  # 1MB default chunk size for streaming
 
+
 @dataclass
 class StreamingStats:
     """Statistics from a streaming operation."""
+
     bytes_processed: int = 0
     chunks_processed: int = 0
     duration_seconds: float = 0.0
     peak_memory_bytes: int = 0
 
+
 @dataclass
 class SizeLimitExceeded(Exception):
     """Raised when a stream or file exceeds the configured size limit."""
+
     limit: int
     actual: int
     description: str = ""
@@ -38,9 +42,8 @@ class SizeLimitExceeded(Exception):
     def __str__(self) -> str:
         return f"{self.description or 'Size limit exceeded'}: limit={self.limit}, actual={self.actual}"
 
-def stream_file(
-    path: str | Path, chunk_size: int = CHUNK_SIZE
-) -> Generator[bytes, None, None]:
+
+def stream_file(path: str | Path, chunk_size: int = CHUNK_SIZE) -> Generator[bytes, None, None]:
     """Yield chunks from a file without loading it entirely into memory.
 
     Processing pattern:
@@ -58,6 +61,7 @@ def stream_file(
                 break
             yield chunk
 
+
 def stream_file_with_hash(
     path: str | Path,
     hash_algo: Any = hashlib.sha256,
@@ -72,6 +76,7 @@ def stream_file_with_hash(
     for chunk in stream_file(path, chunk_size):
         hash_obj.update(chunk)
         yield chunk, hash_obj
+
 
 def compute_file_hash_incremental(
     path: str | Path,
@@ -92,6 +97,7 @@ def compute_file_hash_incremental(
             hash_obj.update(chunk)
     return cast(str, hash_obj.hexdigest())
 
+
 def stream_bytes(data: bytes | BinaryIO, chunk_size: int = CHUNK_SIZE) -> Generator[bytes, None, None]:
     """Stream bytes from a bytes object or BinaryIO buffer in chunks.
 
@@ -101,7 +107,7 @@ def stream_bytes(data: bytes | BinaryIO, chunk_size: int = CHUNK_SIZE) -> Genera
     if isinstance(data, bytes):
         offset = 0
         while offset < len(data):
-            yield data[offset:offset + chunk_size]
+            yield data[offset : offset + chunk_size]
             offset += chunk_size
     else:
         while True:
@@ -109,6 +115,7 @@ def stream_bytes(data: bytes | BinaryIO, chunk_size: int = CHUNK_SIZE) -> Genera
             if not chunk:
                 break
             yield chunk
+
 
 def bounded_stream_to_disk(
     source: bytes | BinaryIO,
@@ -148,6 +155,7 @@ def bounded_stream_to_disk(
     os.replace(tmp_path, str(dest_path))
     return bytes_written, hash_obj
 
+
 def check_disk_space(path: str | Path, required_bytes: int) -> tuple[bool, int]:
     """Check if there is enough free disk space at the given path.
 
@@ -161,6 +169,7 @@ def check_disk_space(path: str | Path, required_bytes: int) -> tuple[bool, int]:
         return free_bytes >= required_bytes, free_bytes
     except Exception:
         return False, 0
+
 
 class BoundedQueue:
     """A queue with backpressure that can signal when full.
@@ -203,9 +212,7 @@ class BoundedQueue:
                     self._current_size = max(0, self._current_size - (item_size or 0))
             return False
 
-    def get(
-        self, block: bool = True, timeout: float | None = None
-    ) -> Any:
+    def get(self, block: bool = True, timeout: float | None = None) -> Any:
         item = self._queue.get(block=block, timeout=timeout)
         if self._item_size_limit is not None:
             with self._lock:
@@ -237,6 +244,7 @@ class BoundedQueue:
     def current_memory_bytes(self) -> int:
         with self._lock:
             return self._current_size
+
 
 class MemoryGuard:
     """Per-worker memory guard that triggers GC or backoff when RSS exceeds a limit."""
@@ -270,11 +278,11 @@ class MemoryGuard:
             over, rss = self.check()
             if over:
                 import gc
+
                 gc.collect()
 
-def iter_findings_chunked(
-    items: list[int], chunk_size: int = 1000
-) -> Generator[list[int], None, None]:
+
+def iter_findings_chunked(items: list[int], chunk_size: int = 1000) -> Generator[list[int], None, None]:
     """Split a list of integers into chunks for batch processing.
 
     Args:
@@ -287,9 +295,8 @@ def iter_findings_chunked(
     for i in range(0, len(items), chunk_size):
         yield items[i : i + chunk_size]
 
-def paginate_results(
-    query_result: list[Any], page: int, page_size: int
-) -> tuple[list[Any], int, int]:
+
+def paginate_results(query_result: list[Any], page: int, page_size: int) -> tuple[list[Any], int, int]:
     """Paginate a list result.
 
     Returns (page_items, total_count, total_pages).

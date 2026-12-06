@@ -109,6 +109,7 @@ def compress_evidence(data: bytes, algorithm: str = "gzip", compression_level: i
         return bytes(gz_buffer.getvalue())
     if algorithm == "zlib":
         import zlib
+
         return zlib.compress(data, compression_level)
     raise ValueError(f"Unsupported compression algorithm: {algorithm}")
 
@@ -134,14 +135,13 @@ def decompress_evidence(data: bytes, original_size: int, algorithm: str = "gzip"
                 decompressed = gz.read()
         elif algorithm == "zlib":
             import zlib
+
             decompressed = zlib.decompress(data)
         else:
             raise ValueError(f"Unsupported compression algorithm: {algorithm}")
 
         if len(decompressed) != original_size:
-            raise ValueError(
-                f"Decompressed size mismatch: expected {original_size}, got {len(decompressed)}"
-            )
+            raise ValueError(f"Decompressed size mismatch: expected {original_size}, got {len(decompressed)}")
         return decompressed
     except Exception as e:
         raise ValueError(f"Decompression failed: {e}") from e
@@ -160,9 +160,9 @@ class CompressedEvidence:
     created_at: float = field(default_factory=time.time)
 
 
-def compress_and_hash_evidence(file_path: str | Path,
-                                compression_algorithm: str = "gzip",
-                                compression_level: int = 6) -> CompressedEvidence:
+def compress_and_hash_evidence(
+    file_path: str | Path, compression_algorithm: str = "gzip", compression_level: int = 6
+) -> CompressedEvidence:
     """Compress an evidence file and compute hashes of both versions.
 
     The original file is not modified. Both original and compressed
@@ -230,10 +230,12 @@ def save_compressed_evidence(
     return evidence
 
 
-def deduplicate_artifact(source_path: str | Path,
-                          existing_store: str | Path,
-                          chunk_size: int = 1024 * 1024,
-                          dedup_key: str | None = None) -> tuple[bool, str]:
+def deduplicate_artifact(
+    source_path: str | Path,
+    existing_store: str | Path,
+    chunk_size: int = 1024 * 1024,
+    dedup_key: str | None = None,
+) -> tuple[bool, str]:
     """Check if an artifact is a duplicate and store if not.
 
     Uses content-defined chunking with SHA-256 for deduplication.
@@ -277,6 +279,7 @@ def deduplicate_artifact(source_path: str | Path,
 @dataclass
 class EvidenceBundleInfo:
     """Information about an evidence bundle."""
+
     bundle_path: str
     bundle_size: int
     manifest: dict[str, Any]
@@ -377,7 +380,7 @@ def create_evidence_bundle(
         estimated_zip_size = total_raw_size * 0.7
         if estimated_zip_size > max_bundle_size_mb * 1024 * 1024:
             raise BundleError(
-                f"Estimated bundle size ({estimated_zip_size / (1024*1024):.1f} MB) "
+                f"Estimated bundle size ({estimated_zip_size / (1024 * 1024):.1f} MB) "
                 f"exceeds maximum ({max_bundle_size_mb} MB)"
             )
 
@@ -416,9 +419,7 @@ def create_evidence_bundle(
         files=file_metadata,
         created_at=cast(str, manifest["created_at"]),
         job_id=job_id,
-        compressed=any(
-            m.get("compressed", False) for m in file_metadata.values()
-        ),
+        compressed=any(m.get("compressed", False) for m in file_metadata.values()),
     )
 
 

@@ -3578,9 +3578,7 @@ def main(argv: list[str] | None = None) -> None:
     capability_keygen_parser.add_argument(
         "--output-secret", action="store_true", help="Also print base64 values for Kubernetes secret creation"
     )
-    capability_keygen_parser.add_argument(
-        "--force", action="store_true", help="Replace existing key files"
-    )
+    capability_keygen_parser.add_argument("--force", action="store_true", help="Replace existing key files")
 
     capability_key_rotate_parser = subparsers.add_parser(
         "capability-key-rotate", help="Rotate capability signing key and retain previous key for verification"
@@ -3588,9 +3586,7 @@ def main(argv: list[str] | None = None) -> None:
     capability_key_rotate_parser.add_argument(
         "--key", required=True, help="New private key output path (written 0600)"
     )
-    capability_key_rotate_parser.add_argument(
-        "--public", required=True, help="New public key output path"
-    )
+    capability_key_rotate_parser.add_argument("--public", required=True, help="New public key output path")
     capability_key_rotate_parser.add_argument(
         "--previous-private", required=True, help="Previous private key to retain for verification"
     )

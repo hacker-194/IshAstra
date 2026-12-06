@@ -107,9 +107,7 @@ def build_bundle(
         "version": VERSION,
         "created_at": created_at or datetime.now(UTC).isoformat(),
         "job_id": str(job.get("id") or ""),
-        "files": {
-            name: {"sha256": _compute_hash(raw), "size": len(raw)} for name, raw in files.items()
-        },
+        "files": {name: {"sha256": _compute_hash(raw), "size": len(raw)} for name, raw in files.items()},
     }
     signature = {
         "alg": ALGORITHM,

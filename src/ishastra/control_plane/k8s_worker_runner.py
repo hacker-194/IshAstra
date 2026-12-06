@@ -102,9 +102,7 @@ def _build_volumes(pvc_name: str, pvc_mount_path: str) -> list[client.V1Volume]:
         ),
         client.V1Volume(
             name="workspace",
-            persistent_volume_claim=client.V1PersistentVolumeClaimVolumeSource(
-                claim_name=pvc_name
-            ),
+            persistent_volume_claim=client.V1PersistentVolumeClaimVolumeSource(claim_name=pvc_name),
         ),
     ]
 
@@ -130,7 +128,7 @@ def _scope_egress_cidrs(
         return sorted(explicit)
 
     cidrs: set[str] = set()
-    for entry in (scope_include or []):
+    for entry in scope_include or []:
         entry = str(entry).strip()
         if not entry or entry.startswith("*"):
             continue
@@ -328,9 +326,7 @@ class K8sWorkerRunner:
         scope_exclude: list[str] = []
         scope_authorized_networks: list[str] = []
         scope_allowed_ports: list[int] = (
-            list(token.allowed_ports)
-            if token.allowed_ports
-            else [80, 443, 8443, 9443]
+            list(token.allowed_ports) if token.allowed_ports else [80, 443, 8443, 9443]
         )
 
         # Build the Job manifest
@@ -363,9 +359,7 @@ class K8sWorkerRunner:
         except ApiException as exc:
             if exc.status == 409:
                 log.warning("K8s Job %s already exists", job_name)
-                existing = self.batch_v1.read_namespaced_job(
-                    name=job_name, namespace=self.config.namespace
-                )
+                existing = self.batch_v1.read_namespaced_job(name=job_name, namespace=self.config.namespace)
                 job_uid = getattr(getattr(existing, "metadata", None), "uid", "") or ""
             else:
                 raise

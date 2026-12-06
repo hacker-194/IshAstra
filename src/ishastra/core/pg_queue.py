@@ -417,7 +417,7 @@ class PostgresAssessmentQueue:
             except Exception as e:
                 # Check for serialization failure (SQLSTATE 40001)
                 if "40001" in str(e) and attempt < max_retries - 1:
-                    delay = base_delay * (2 ** attempt)
+                    delay = base_delay * (2**attempt)
                     log.debug(
                         "Serialization failure claiming job, retrying in %.3fs (attempt %d/%d)",
                         delay,

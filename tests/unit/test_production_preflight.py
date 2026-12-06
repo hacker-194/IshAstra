@@ -84,19 +84,17 @@ def test_incomplete_scope_is_rejected(tmp_path: Path) -> None:
 
 def test_missing_backup_directory_is_rejected(tmp_path: Path) -> None:
     values, scope, _ = _fixture(tmp_path)
-    checks = run_checks(
-        values=values, scope_file=scope, backup_dir=tmp_path / "does-not-exist", skip_db=True
-    )
+    checks = run_checks(values=values, scope_file=scope, backup_dir=tmp_path / "does-not-exist", skip_db=True)
     assert _check(checks, "backup directory exists").level == "FAIL"
 
 
 def test_sqlite_pilot_downgrades_to_warning(tmp_path: Path) -> None:
     values, scope, backups = _fixture(
-        tmp_path, ISHASTRA_DATABASE_URL="", ISHASTRA_DB=str(tmp_path / "pilot.db"),
+        tmp_path,
+        ISHASTRA_DATABASE_URL="",
+        ISHASTRA_DB=str(tmp_path / "pilot.db"),
         ISHASTRA_QUEUE_MODE="inprocess",
     )
-    checks = run_checks(
-        values=values, scope_file=scope, backup_dir=backups, skip_db=True, allow_sqlite=True
-    )
+    checks = run_checks(values=values, scope_file=scope, backup_dir=backups, skip_db=True, allow_sqlite=True)
     assert _check(checks, "database backend").level == "WARN"
     assert _check(checks, "durable queue").level == "WARN"

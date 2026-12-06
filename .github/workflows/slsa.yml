@@ -1,0 +1,25 @@
+name: SLSA Provenance
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types:
+      - completed
+    branches: [master]
+
+permissions:
+  contents: read
+  id-token: write
+  packages: write
+  attestations: write
+
+jobs:
+  slsa-provenance:
+    name: Generate SLSA provenance
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v1.10.0
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    with:
+      image: ghcr.io/hacker-194/ishastra:ci-${{ github.event.workflow_run.head_sha }}
+      base64-subjects: "${{ toJson(format('{{\"docker://ghcr.io/hacker-194/ishastra:ci-{0}\"}}', github.event.workflow_run.head_sha)) }}"
+      upload-assets: true
+    secrets: inherit

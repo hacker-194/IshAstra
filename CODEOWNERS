@@ -31,7 +31,6 @@
 /src/ishastra/security/ @hacker-194
 
 # Kubernetes and deployment infrastructure
-/k8s/ @hacker-194
 /deploy/helm/ishastra/ @hacker-194
 /deploy/kustomize/ @hacker-194
 /deploy/monitoring/ @hacker-194

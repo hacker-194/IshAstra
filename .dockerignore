@@ -51,7 +51,6 @@ scripts/
 docs/
 tests/
 examples/
-k8s/
 migrations/
 monitoring/
 graphify-out/

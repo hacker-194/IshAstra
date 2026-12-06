@@ -30,7 +30,7 @@
 - [ ] Documentation (`docs/`)
 - [ ] Tests (`tests/`)
 - [ ] Landing/Frontend (`landing/`)
-- [ ] Kubernetes/Deployment (`k8s/`, `deploy/`)
+- [ ] Kubernetes/Deployment (`deploy/`)
 - [ ] Other: _____
 
 ## Testing

@@ -1,0 +1,162 @@
+
+
+
+
+
+
+site_name: IshAstra Documentation
+site_description: Authorization-first security assessment platform
+site_url: https://hacker-194.github.io/IshAstra/
+site_author: IshAstra Contributors
+repo_url: https://github.com/hacker-194/IshAstra
+repo_name: hacker-194/IshAstra
+edit_uri: edit/main/docs/
+copyright: Copyright &copy; 2024–2026 IshAstra Contributors — Apache-2.0
+
+theme:
+  name: material
+  language: en
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  font:
+    text: Inter
+    code: JetBrains Mono
+  icon:
+    logo: material/shield-check
+    repo: fontawesome/brands/github
+
+plugins:
+  - search
+  # No git-revision-date-localized: it warns on files whose git history is
+  # missing (renames, fresh checkouts) and `mkdocs build --strict` treats that
+  # as fatal, so the docs deploy would fail for reasons unrelated to content.
+  - minify:
+      minify_html: true
+  - glightbox
+  - mermaid2
+
+markdown_extensions:
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - admonition
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+      title: On this page
+
+nav:
+  - Home: index.md
+  - Quick Start:
+      - Overview: quickstart/overview.md
+      - Free Tier: quickstart/free-tier.md
+      - Local Dev: quickstart/local-dev.md
+      - Production: quickstart/production.md
+  - Architecture:
+      - Overview: architecture/overview.md
+      - Scope Gate: architecture/scope-gate.md
+      - Adapters: architecture/adapters.md
+      - Job Orchestration: architecture/jobs.md
+      - Proof Chain: architecture/proof-chain.md
+      - Schema Migrations: architecture/schema-migrations.md
+  - Operations:
+      - Limitations: operations/limitations.md
+      - Backup and Recovery: operations/backup-and-recovery.md
+  - Scope Gate:
+      - Concepts: scope-gate/concepts.md
+      - Configuration: scope-gate/configuration.md
+      - Policies: scope-gate/policies.md
+      - Break Glass: scope-gate/break-glass.md
+      - TLA+ Verification: scope-gate/tla-verification.md
+  - Adapters:
+      - Built-in: adapters/built-in.md
+      - External Tools: adapters/external.md
+      - Custom Adapters: adapters/custom.md
+      - SDK: adapters/sdk.md
+  - Deployment:
+      - Kubernetes: deployment/kubernetes.md
+      - Helm: deployment/helm.md
+      - Free Tier: deployment/free-tier.md
+      - Docker Compose: deployment/docker-compose.md
+      - Monitoring: deployment/monitoring.md
+      - Runbooks:
+          - API Down: runbooks/api-down.md
+          - Certificate Expiry: runbooks/certificate-expiry.md
+          - Database Connections: runbooks/db-connections.md
+          - Queue Backlog: runbooks/queue-backlog.md
+          - Scope Gate Denials: runbooks/scope-gate-denials.md
+          - Worker OOM: runbooks/worker-oom.md
+  - API Reference:
+      - Authentication: api/authentication.md
+      - Assessments: api/assessments.md
+      - Findings: api/findings.md
+      - Scope Management: api/scope-management.md
+      - Webhooks: api/webhooks.md
+  - Compliance:
+      - Overview: compliance/overview.md
+      - NIST 800-53: compliance/nist.md
+      - ISO 27001: compliance/iso27001.md
+      - SOC 2: compliance/soc2.md
+      - PCI DSS: compliance/pci-dss.md
+  - Security:
+      - Security Review: security-review.md
+      - Threat Model: security/threat-model.md
+  - Security Audit: security/audit-report.md
+  - Contributing:
+      - Development: contributing/development.md
+      - Code Style: contributing/code-style.md
+      - Testing: contributing/testing.md
+      - Releasing: contributing/releasing.md
+  - Changelog: changelog.md
+  - License: license.md
+  - License and cost: pricing.md
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/hacker-194/IshAstra
+  version:
+    provider: mike
+
+extra_css:
+  - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/extra.js

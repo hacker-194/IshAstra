@@ -1,0 +1,259 @@
+name: Security Scan
+
+on:
+  push:
+    branches: [main, master, "release/*"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main, master, "release/*"]
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      severity:
+        description: 'Fail on severity threshold'
+        required: true
+        default: 'high'
+        type: choice
+        options:
+          - 'critical'
+          - 'high'
+          - 'medium'
+          - 'low'
+
+env:
+  PYTHON_VERSION: "3.12"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  # Per-run group: a stuck historical run must never block new scans.
+  group: security-scan-${{ github.ref }}-${{ github.run_id }}
+
+jobs:
+  security-scan:
+    name: Security Scan (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            constraints.txt
+            pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          pip install -e ".[dev]" -c constraints.txt
+          pip install bandit[toml] semgrep
+
+      - name: Run Bandit
+        id: bandit
+        run: |
+          bandit -r src/ --exit-zero -f json -o bandit-results.json
+          bandit -r src/ --exit-zero -f txt -o bandit-results.txt
+
+      - name: Run Semgrep
+        id: semgrep
+        run: |
+          semgrep scan --config=auto --config=p/security-audit --config=p/owasp-top-ten --config=p/secrets \
+            --json=semgrep-results.json --sarif=semgrep-results.sarif src/ || true
+
+      - name: Upload Semgrep SARIF
+        uses: github/codeql-action/upload-sarif@d2aacf54c2fbc910db8d7ec338fdb54ea48c692d  # v3
+        if: always() && hashFiles('semgrep-results.sarif') != ''
+        with:
+          sarif_file: semgrep-results.sarif
+          category: semgrep
+
+      - name: Run consolidated security audit script
+        id: audit-script
+        run: |
+          python scripts/security_audit.py \
+            --output-dir security-reports \
+            --fail-on ${{ github.event.inputs.severity || 'high' }} \
+            --format json \
+            --scanners bandit semgrep
+
+      - name: Upload security audit reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: always()
+        with:
+          name: security-audit-reports
+          path: |
+            security-reports/
+            bandit-results.json
+            semgrep-results.json
+            semgrep-results.sarif
+          retention-days: 30
+
+  container-security-scan:
+    name: Container Security Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: security-scan
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3
+
+      - name: Build image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          tags: ishastra:security-scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: ishastra:security-scan
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '0'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+
+      - name: Upload Trivy results
+        uses: github/codeql-action/upload-sarif@d2aacf54c2fbc910db8d7ec338fdb54ea48c692d  # v3
+        if: always()
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy
+
+      - name: Run Trivy config scanner
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          scan-type: 'config'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-config.sarif'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '0'
+
+      - name: Upload Trivy config results
+        uses: github/codeql-action/upload-sarif@d2aacf54c2fbc910db8d7ec338fdb54ea48c692d  # v3
+        if: always()
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
+
+      - name: Run Hadolint (Dockerfile lint)
+        uses: hadolint/hadolint-action@54c9adbab1582c2ef04b2016b760714a4bfde3cf  # v3.1.0
+        with:
+          dockerfile: Dockerfile
+          verbose: true
+          failure-threshold: error
+
+      - name: Validate docker-compose files
+        env:
+          # Validation-only values; docker-compose.yml intentionally has no defaults.
+          POSTGRES_PASSWORD: ci-compose-postgres-password
+          GRAFANA_PASSWORD: ci-compose-grafana-password
+          KEYCLOAK_ADMIN_PASSWORD: ci-compose-keycloak-password
+        run: |
+          docker compose config --quiet
+          docker compose -f deploy/single-host/compose.yaml config --quiet
+
+  secret-scan:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          fetch-depth: 0
+
+      - name: Run TruffleHog
+        uses: trufflesecurity/trufflehog@d232362a64a09a9e7d58267b8f5acef00ae90e23  # v3.100.0
+        with:
+          path: ./
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+          extra_args: --json --only-verified
+
+  license-check:
+    name: License Compliance Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: |
+            constraints.txt
+            pyproject.toml
+
+      - name: Install pip-licenses
+        run: pip install pip-licenses
+
+      - name: Check licenses
+        run: |
+          pip-licenses --format=json --with-urls --with-description --with-license-file > licenses.json
+          NON_MIT=$(jq -r '.[] | select(.License != "MIT" and .License != "Apache-2.0" and .License != "BSD-3-Clause" and .License != "BSD-2-Clause" and .License != "ISC" and .License != "Python-2.0" and .License != "PSF-2.0") | "\(.Name): \(.License)"' licenses.json)
+          if [ -n "$NON_MIT" ]; then
+            echo "::warning::Non-MIT-compatible licenses found:"
+            echo "$NON_MIT"
+          else
+            echo "All dependencies have MIT-compatible licenses"
+          fi
+
+  security-gate:
+    name: Security Gate
+    runs-on: ubuntu-latest
+    needs: [security-scan, container-security-scan, secret-scan, license-check]
+    if: always()
+    steps:
+      - name: Check security scan results
+        if: failure() && needs.security-scan.result == 'failure'
+        run: |
+          echo "Security scan failed - blocking"
+          exit 1
+
+      - name: Check container scan results
+        if: failure() && needs.container-security-scan.result == 'failure'
+        run: |
+          echo "Container security scan failed - blocking"
+          exit 1
+
+      - name: Check secret scan
+        if: failure() && needs.secret-scan.result == 'failure'
+        run: |
+          echo "Secret scan failed - blocking"
+          exit 1
+
+      - name: All security gates passed
+        if: success()
+        run: |
+          echo "All security gates passed"

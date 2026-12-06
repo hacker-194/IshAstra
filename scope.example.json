@@ -1,0 +1,49 @@
+{
+  "version": 2,
+  "program": "NRB Compliance Assessment - Sample Bank",
+  "authorized_by": "Chief Information Security Officer",
+  "authorization_ref": "NRB-DIR-SEC-2024-001",
+  "include": [
+    "*.examplebank.com",
+    "api.examplebank.com",
+    "mobile.examplebank.com",
+    "ibank.examplebank.com"
+  ],
+  "exclude": [
+    "test.examplebank.com",
+    "dev.examplebank.com",
+    "staging.examplebank.com"
+  ],
+  "authorized_networks": [
+    "10.0.0.0/8",
+    "172.16.0.0/12"
+  ],
+  "allowed_ports": [80, 443, 8443, 9443],
+  "allow_broad_networks": false,
+  "auth": {
+    "users": [
+      {
+        "id": "test-user",
+        "cookies": [
+          {"name": "sessionid", "value": "REPLACE_WITH_YOUR_SESSION_ID"},
+          {"name": "csrftoken", "value": "REPLACE_WITH_YOUR_CSRF_TOKEN"}
+        ],
+        "headers": {
+          "X-Custom-Header": "custom-value"
+        },
+        "bearer": "REPLACE_WITH_YOUR_BEARER_TOKEN"
+      }
+    ]
+  },
+  "collab": {
+    "host": "canary.examplebank.com",
+    "port": 0
+  },
+  "expires_at": "2025-12-31T23:59:59Z",
+  "metadata": {
+    "engagement_type": "pentest",
+    "compliance_frameworks": "NRB,NTA,NCSP",
+    "scope_creator": "ishastra scope-wizard",
+    "tenant_id": "sample-bank"
+  }
+}

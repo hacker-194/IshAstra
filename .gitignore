@@ -1,0 +1,80 @@
+# Build artifacts
+build/
+dist/
+*.egg-info/
+src/hunt/target/
+
+# Environments and local configuration
+.venv/
+venv/
+env/
+.env
+.env.*
+!.env.example
+!.env.*.example
+config/scope.json
+scope.json
+.ishastra-demo/
+secrets/
+certs/
+
+# Local runtime state
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.worker-lock
+strix.db*
+lab*.json
+nft-was-invoked.json
+
+# Coverage and tool caches
+.coverage
+.coverage.*
+coverage.json
+coverage.xml
+htmlcov/
+.mypy_cache/
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+*.pyc
+__pycache__/
+
+# Editor and OS files
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local agent and knowledge-graph state
+# Development state (not for GitHub)
+.claude-flow/
+benchmarks/
+graphify-out/
+tools/
+security-audit-reports/
+security-reports/
+load-test/
+migrations/
+
+# TLA+ model checking (docs/tla): the TLC jar is fetched by CI, state dirs are scratch
+docs/tla/tla2tools.jar
+docs/tla/states/
+*.db-wal
+*.db-shm
+
+# Local deployment secrets and generated security artefacts (never commit)
+prod-secrets/
+evidence/
+backups/
+site/
+kubeseal
+/detection-benchmark-results.json
+scope-signing-key.pem
+scope-jwks.json
+
+# Local agent state
+.freebuff/
+
+# Mutation testing artifacts
+mutants/

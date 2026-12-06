@@ -1,0 +1,170 @@
+# IshAstra Worker Image - Security Assessment Scanner Runtime
+# Multi-stage build: builder installs scanners, runtime is minimal and hardened
+#
+# Build: docker build -f Dockerfile.worker -t ghcr.io/hacker-194/ishastra-worker:4.0.0 .
+# Scan:  docker scan ghcr.io/hacker-194/ishastra-worker:4.0.0
+
+############################
+# STAGE 1: Scanner Builder #
+############################
+FROM debian:bookworm-slim AS scanner-builder
+
+# Prevent interactive prompts during package install
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Install build dependencies and scanner tools
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    # Core utilities
+    ca-certificates \
+    curl \
+    wget \
+    gnupg \
+    unzip \
+    tar \
+    xz-utils \
+    git \
+    # Network scanners
+    nmap \
+    masscan \
+    # Additional security tools
+    ssh-audit \
+    # Python for custom scripts
+    python3 \
+    python3-pip \
+    python3-venv \
+    # Cleanup
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install sqlmap from official source (Debian package is broken)
+RUN git clone --depth 1 https://github.com/sqlmapproject/sqlmap.git /opt/sqlmap && \
+    # Create a proper wrapper that adds sqlmap to path
+    printf '#!/usr/bin/env python3\nimport sys\nsys.path.insert(0, "/opt/sqlmap")\nfrom sqlmap import main\nif __name__ == "__main__":\n    main()\n' > /usr/local/bin/sqlmap && \
+    chmod +x /usr/local/bin/sqlmap
+
+# Install httpx Python package in builder (provides httpx CLI via pip)
+# The projectdiscovery/httpx GitHub release contains a Python wrapper, not a Go binary
+RUN pip3 install --no-cache-dir --break-system-packages httpx
+
+# Install nuclei from upstream (not in Debian repos) - pinned version for reproducibility
+ENV NUCLEI_VERSION=3.11.1
+RUN curl -fsSL "https://github.com/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_linux_amd64.zip" -o /tmp/nuclei.zip && \
+    unzip -o /tmp/nuclei.zip -d /usr/local/bin/ && \
+    chmod +x /usr/local/bin/nuclei && \
+    rm /tmp/nuclei.zip
+
+# Install trivy from upstream (not in Debian repos) - pinned version for reproducibility
+ENV TRIVY_VERSION=0.77.0
+RUN curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.deb" -o /tmp/trivy.deb && \
+    dpkg -i /tmp/trivy.deb && \
+    rm /tmp/trivy.deb
+
+# Install nuclei templates (community maintained)
+RUN nuclei -update-templates -silent 2>/dev/null || true
+
+# Install additional Python tools
+RUN pip3 install --no-cache-dir --break-system-packages \
+    semgrep \
+    bandit \
+    safety \
+    pip-audit
+
+############################
+# STAGE 2: Runtime Image   #
+############################
+FROM debian:bookworm-slim AS runtime
+
+# Prevent interactive prompts
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Create non-root user (UID/GID 10001 matches Helm securityContext)
+RUN groupadd -g 10001 ishastra && \
+    useradd -u 10001 -g 10001 -m -s /bin/bash -d /home/ishastra ishastra
+
+# Install only runtime dependencies (no build tools)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    # Core runtime
+    ca-certificates \
+    libpcap0.8 \
+    libssl3 \
+    libcap2-bin \
+    libpcre3 \
+    liblua5.3-0 \
+    lua-lpeg \
+    liblinear4 \
+    # Network tools for connectivity testing
+    iputils-ping \
+    dnsutils \
+    netcat-openbsd \
+    curl \
+    # Python runtime for custom adapters
+    python3 \
+    python3-venv \
+    python3-pip \
+    python-is-python3 \
+    # Cleanup
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install httpx and dependencies in runtime (projectdiscovery/httpx is a Python package, not a Go binary)
+# Need 'cli' extra for the command-line tool
+RUN pip3 install --no-cache-dir --break-system-packages 'httpx[cli]'
+
+# Install ssh-audit via pip (Debian package puts modules in /usr/src not copied to runtime)
+RUN pip3 install --no-cache-dir --break-system-packages ssh-audit
+
+# Install additional Python tools in runtime (copied from builder but deps not included)
+RUN pip3 install --no-cache-dir --break-system-packages \
+    semgrep \
+    bandit \
+    safety \
+    pip-audit
+
+# Copy scanner binaries and data from builder
+COPY --from=scanner-builder /usr/bin/nmap /usr/bin/nmap
+COPY --from=scanner-builder /usr/bin/masscan /usr/bin/masscan
+COPY --from=scanner-builder /usr/local/bin/nuclei /usr/local/bin/nuclei
+COPY --from=scanner-builder /usr/local/bin/httpx /usr/local/bin/httpx
+COPY --from=scanner-builder /opt/sqlmap /opt/sqlmap
+COPY --from=scanner-builder /usr/local/bin/sqlmap /usr/local/bin/sqlmap
+COPY --from=scanner-builder /usr/bin/ssh-audit /usr/bin/ssh-audit
+COPY --from=scanner-builder /usr/bin/trivy /usr/bin/trivy
+COPY --from=scanner-builder /usr/local/bin/semgrep /usr/local/bin/semgrep
+COPY --from=scanner-builder /usr/local/bin/bandit /usr/local/bin/bandit
+COPY --from=scanner-builder /usr/local/bin/safety /usr/local/bin/safety
+COPY --from=scanner-builder /usr/local/bin/pip-audit /usr/local/bin/pip-audit
+
+# Copy nuclei templates
+COPY --from=scanner-builder /root/nuclei-templates /home/ishastra/nuclei-templates
+
+# Set ownership
+RUN chown -R ishastra:ishastra /home/ishastra
+
+# Create workspace directory
+RUN mkdir -p /workspace && chown ishastra:ishastra /workspace
+
+# Switch to non-root user
+USER 10001:10001
+WORKDIR /workspace
+
+# Environment variables
+ENV ISHASTRA_WORKER_VERSION=4.0.0 \
+    NUCLEI_TEMPLATES_DIR=/home/ishastra/nuclei-templates \
+    PATH=/home/ishastra/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+# Health check - verify scanners are available
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD nmap --version && nuclei -version && httpx --help >/dev/null 2>&1 && sqlmap -h >/dev/null 2>&1 && trivy --version || exit 1
+
+# Default command (overridden by dispatcher)
+ENTRYPOINT ["/bin/bash", "-c"]
+CMD ["echo 'IshAstra Worker v4.0.0 - Use ishastra worker command'"]
+
+# Labels for image metadata
+LABEL org.opencontainers.image.title="IshAstra Worker" \
+      org.opencontainers.image.description="Security assessment scanner runtime for IshAstra platform" \
+      org.opencontainers.image.version="4.0.0" \
+      org.opencontainers.image.vendor="IshAstra Contributors" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/hacker-194/IshAstra" \
+      org.opencontainers.image.base.name="debian:bookworm-slim"

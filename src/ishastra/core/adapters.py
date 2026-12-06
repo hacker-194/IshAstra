@@ -1096,6 +1096,21 @@ def _require_gateway(adapter_id: str, context: dict[str, Any] | None) -> str:
     return gateway_url
 
 
+def _gateway_proxy_env(context: dict[str, Any] | None) -> dict[str, str]:
+    """Supply the per-job proxy authorization to subprocess scanners."""
+    proxy = str((context or {}).get("gateway_url") or "").strip()
+    authorization = str((context or {}).get("proxy_authorization") or "").strip()
+    if not proxy or not authorization:
+        return {}
+    return {
+        "HTTP_PROXY": proxy,
+        "HTTPS_PROXY": proxy,
+        "ALL_PROXY": proxy,
+        "NO_PROXY": "",
+        "Proxy-Authorization": authorization,
+    }
+
+
 def _run_tool(
     argv: list[str],
     *,
@@ -1234,7 +1249,12 @@ class NmapAdapter(Adapter):
         )
         # Enforcement is "proxy": never run nmap without a gateway.
         argv.extend(["--proxies", _require_gateway(self.id, context)])
-        code, stdout, stderr = _run_tool(argv, timeout=timeout, cancel=cancel)
+        code, stdout, stderr = _run_tool(
+            argv,
+            timeout=timeout,
+            cancel=cancel,
+            env_extra=_gateway_proxy_env(context),
+        )
         if code != 0:
             raise AdapterError(f"nmap exited {code}: {stderr.strip()[:200]}")
 
@@ -1433,6 +1453,8 @@ class NucleiAdapter(Adapter):
             shutil.which("nuclei") or "nuclei",
             "-u",
             pinned_target,
+            "-proxy",
+            _require_gateway(self.id, context),
             "-H",
             f"Host: {host_header}",
             "-sni",
@@ -1454,7 +1476,12 @@ class NucleiAdapter(Adapter):
             "-timeout",
             str(max(1, int(timeout / 4))),
         ]
-        code, stdout, stderr = _run_tool(argv, timeout=timeout, cancel=cancel)
+        code, stdout, stderr = _run_tool(
+            argv,
+            timeout=timeout,
+            cancel=cancel,
+            env_extra=_gateway_proxy_env(context),
+        )
 
         result = AdapterResult()
         parsed = 0
@@ -1619,7 +1646,12 @@ class NiktoAdapter(Adapter):
         # Enforcement is "proxy": never run nikto without a gateway.
         argv.extend(["-useproxy", _require_gateway(self.id, context)])
 
-        code, stdout, stderr = _run_tool(argv, timeout=timeout, cancel=cancel)
+        code, stdout, stderr = _run_tool(
+            argv,
+            timeout=timeout,
+            cancel=cancel,
+            env_extra=_gateway_proxy_env(context),
+        )
         if code != 0 and not stdout.strip():
             raise AdapterError(f"nikto exited {code}: {stderr.strip()[:200]}")
 
@@ -1827,7 +1859,12 @@ class SqlmapAdapter(Adapter):
 
             argv.extend(["--proxy", gateway_url])
 
-            code, stdout, stderr = _run_tool(argv, timeout=timeout, cancel=cancel)
+            code, stdout, stderr = _run_tool(
+                argv,
+                timeout=timeout,
+                cancel=cancel,
+                env_extra=_gateway_proxy_env(context),
+            )
 
         result = AdapterResult()
 

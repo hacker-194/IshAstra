@@ -985,6 +985,67 @@ jobs:
           curl -fsS http://127.0.0.1:18000/api/health
           docker rm -f ishastra-smoke
 
+  compose-e2e:
+    name: Compose stack end-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3
+      - name: Build runtime image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: runtime
+          push: false
+          load: true
+          tags: ishastra:local
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Write deployment secrets
+        working-directory: deploy/single-host
+        run: |
+          set -euo pipefail
+          {
+            echo "SITE_ADDRESS=:80"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo "ISHASTRA_APP_PASSWORD=$(openssl rand -hex 24)"
+            echo "ISHASTRA_API_KEY=compose-e2e-key-0123456789abcdef"
+            echo "ISHASTRA_AUDIT_HMAC_KEY=$(openssl rand -hex 32)"
+            echo "ISHASTRA_ENCRYPTION_KEY=$(openssl rand -base64 32)"
+          } > .env
+          chmod 600 .env
+      - name: Create signed CI scope
+        working-directory: deploy/single-host
+        run: |
+          set -euo pipefail
+          cp ci-scope.json scope.json
+          docker run --rm --user 0:0 -v "$PWD:/workspace" -w /workspace ishastra:local \
+            scope-keygen --kid ci-compose-e2e --key scope-signing-key.pem --jwks scope-jwks.json
+          docker run --rm --user 0:0 -v "$PWD:/workspace" -w /workspace ishastra:local \
+            scope-sign --scope scope.json --key scope-signing-key.pem --kid ci-compose-e2e
+      - name: Start the stack
+        working-directory: deploy/single-host
+        run: docker compose -f compose.yaml -f compose.ci.yaml up -d
+      - name: Readiness, scope gate, and authentication checks
+        env:
+          ISHASTRA_API_KEY: compose-e2e-key-0123456789abcdef
+        run: python scripts/compose_e2e.py
+      - name: Dump stack state on failure
+        if: failure()
+        working-directory: deploy/single-host
+        run: |
+          docker compose -f compose.yaml -f compose.ci.yaml ps
+          docker compose -f compose.yaml -f compose.ci.yaml logs --no-color --tail=200
+      - name: Tear down
+        if: always()
+        working-directory: deploy/single-host
+        run: |
+          docker compose -f compose.yaml -f compose.ci.yaml down -v
+          rm -f scope-signing-key.pem scope.json scope-jwks.json
+
   cosign-sign:
     name: Cosign keyless sign + SLSA provenance
     runs-on: ubuntu-latest

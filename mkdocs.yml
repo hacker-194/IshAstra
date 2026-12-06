@@ -84,6 +84,7 @@ markdown_extensions:
 
 nav:
   - Home: index.md
+  - Ecosystem: ecosystem.md
   - Quick Start:
       - Overview: quickstart/overview.md
       - Free Tier: quickstart/free-tier.md
@@ -176,7 +177,6 @@ nav:
       - Code Style: contributing/code-style.md
       - Testing: contributing/testing.md
       - Releasing: contributing/releasing.md
-  - Changelog: changelog.md
   - License: license.md
   - License and cost: pricing.md
 

@@ -1476,7 +1476,6 @@ class TestBuildReport:
             assert "No finished assessment" in exc.value.detail
 
 
-
 class TestGetHtmlReport:
     """Test GET /api/assess/{job_id}/report.html endpoint."""
 

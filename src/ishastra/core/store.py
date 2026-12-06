@@ -612,6 +612,14 @@ MIGRATIONS: list[tuple[int, str]] = [
     CREATE INDEX IF NOT EXISTS tokens_by_key ON capability_tokens (key_id);
     """,
     ),
+    (
+        31,
+        """
+    -- Migration 31: Organization workspace binding for assessments
+    ALTER TABLE jobs ADD COLUMN org_id TEXT NOT NULL DEFAULT '';
+    CREATE INDEX IF NOT EXISTS jobs_by_org ON jobs (org_id, created_at DESC);
+    """,
+    ),
 ]
 
 
@@ -1242,6 +1250,14 @@ MIGRATIONS_PG: list[tuple[int, str]] = [
     );
     CREATE INDEX IF NOT EXISTS scim_tokens_by_tenant
         ON scim_tokens (tenant_id, active);
+    """,
+    ),
+    (
+        35,
+        """
+    -- Migration 35: Organization workspace binding for assessments
+    ALTER TABLE jobs ADD COLUMN IF NOT EXISTS org_id TEXT NOT NULL DEFAULT '';
+    CREATE INDEX IF NOT EXISTS jobs_by_org ON jobs (org_id, created_at DESC);
     """,
     ),
 ]
@@ -2162,8 +2178,8 @@ async def save_job(
                     """INSERT INTO jobs (id, tenant, target, profile, actor, policy, state,
                                          verdict, error, started_at, finished_at, coverage,
                                          created_at, attempts, worker, idempotency_key,
-                                         cancel_requested)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                         cancel_requested, org_id)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                      ON CONFLICT (id) DO UPDATE SET
                          state = excluded.state, verdict = excluded.verdict,
                          error = excluded.error, finished_at = excluded.finished_at,
@@ -2187,6 +2203,7 @@ async def save_job(
                     str(getattr(job, "worker_id", "") or ""),
                     getattr(job, "idempotency_key", None) or None,
                     False,
+                    str(getattr(job, "org_id", "") or ""),
                 )
             except Exception as exc:
                 if "unique constraint" in str(exc).lower() or "duplicate key" in str(exc).lower():
@@ -2311,6 +2328,7 @@ def _job_row_to_dict(row: Any, findings: list[dict[str, Any]]) -> dict[str, Any]
     finished, started = row["finished_at"], row["started_at"]
     return {
         "id": row["id"],
+        "org_id": row["org_id"] or "",
         "target": row["target"],
         "profile": row["profile"],
         "actor": row["actor"],
@@ -2382,12 +2400,27 @@ def _finding_row_to_dict(row: Any) -> dict[str, Any]:
     }
 
 
-async def get_job(job_id: str, *, tenant: str | None = None) -> dict[str, Any] | None:
-    """Load a job. ``tenant=None`` is reserved for administrators."""
+async def get_job(
+    job_id: str, *, tenant: str | None = None, org_ids: list[str] | None = None
+) -> dict[str, Any] | None:
+    """Load a job. ``tenant=None`` is reserved for administrators.
+
+    ``org_ids`` widens the scope to organization workspaces the caller belongs
+    to, so a team shares assessments without sharing an API key.
+    """
     db = await get_database()
     async with db.transaction() as conn:
         if tenant is None:
             row = await _fetchone(conn, "SELECT * FROM jobs WHERE id = ?", job_id)
+        elif org_ids:
+            placeholders = ",".join("?" for _ in org_ids)
+            row = await _fetchone(
+                conn,
+                f"SELECT * FROM jobs WHERE id = ? AND (tenant = ? OR org_id IN ({placeholders}))",
+                job_id,
+                tenant,
+                *org_ids,
+            )
         else:
             row = await _fetchone(conn, "SELECT * FROM jobs WHERE id = ? AND tenant = ?", job_id, tenant)
         if row is None:
@@ -2433,23 +2466,39 @@ async def latest_finished_job(target: str, *, tenant: str | None = None) -> dict
     return await get_job(row["id"], tenant=tenant) if row else None
 
 
-async def list_jobs(*, tenant: str | None = None, limit: int = 20, offset: int = 0) -> list[dict[str, Any]]:
-    """Recent job summaries (no findings payload)."""
+async def list_jobs(
+    *,
+    tenant: str | None = None,
+    org_ids: list[str] | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Recent job summaries (no findings payload).
+
+    A caller sees their own jobs plus jobs bound to an organization they
+    belong to; administrators (``tenant=None``) see everything.
+    """
     db = await get_database()
+    where, args = _job_scope(tenant, org_ids)
     async with db.transaction() as conn:
-        if tenant is None:
-            rows = await _fetchall(
-                conn, "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ? OFFSET ?", limit, offset
-            )
-        else:
-            rows = await _fetchall(
-                conn,
-                "SELECT * FROM jobs WHERE tenant = ? ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                tenant,
-                limit,
-                offset,
-            )
+        rows = await _fetchall(
+            conn,
+            f"SELECT * FROM jobs{where} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            *args,
+            limit,
+            offset,
+        )
         return [_job_row_to_dict(row, []) for row in rows]
+
+
+def _job_scope(tenant: str | None, org_ids: list[str] | None) -> tuple[str, list[Any]]:
+    """WHERE clause for job reads: own tenant plus shared organization workspaces."""
+    if tenant is None:
+        return "", []
+    if not org_ids:
+        return " WHERE tenant = ?", [tenant]
+    placeholders = ",".join("?" for _ in org_ids)
+    return f" WHERE (tenant = ? OR org_id IN ({placeholders}))", [tenant, *org_ids]
 
 
 async def fail_interrupted(*, created_before: float | None = None) -> int:
@@ -3542,14 +3591,12 @@ async def set_finding_remediation(
     return _remediation_row_to_dict(row) if row is not None else None
 
 
-async def count_jobs(*, tenant: str | None = None) -> int:
-    """Total job count for a tenant (or all tenants if None)."""
+async def count_jobs(*, tenant: str | None = None, org_ids: list[str] | None = None) -> int:
+    """Total job count for a tenant plus its shared organizations."""
     db = await get_database()
+    where, args = _job_scope(tenant, org_ids)
     async with db.transaction() as conn:
-        if tenant is None:
-            row = await _fetchone(conn, "SELECT COUNT(*) FROM jobs")
-        else:
-            row = await _fetchone(conn, "SELECT COUNT(*) FROM jobs WHERE tenant = ?", tenant)
+        row = await _fetchone(conn, f"SELECT COUNT(*) FROM jobs{where}", *args)
         return row[0] if row else 0
 
 

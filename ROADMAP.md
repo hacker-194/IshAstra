@@ -22,9 +22,9 @@ the project.
 
 | | |
 |---|---|
-| **Status** | Code complete locally: wheel builds (`dist/ishastra-3.5.0-py3-none-any.whl`), installs into a clean venv, and `ishastra --version` reports 3.5.0. PyPI/GHCR publish blocked on missing `gh` CLI credential or paid publishing card (see `.github/workflows/release.yml`, `.github/workflows/publish.yml`). |
-| **Work** | Await `gh` CLI setup or manual publish workflow; fill `.env` with generated keys and deploy to Oracle Cloud Arm; verify `/api/ready` |
-| **Exit criterion** | `pip install ishastra && ishastra demo` works from PyPI on a clean machine; image pulls for amd64 and arm64; docs URL serves the site. Blocked until publish workflow resolved. |
+| **Status** | Code complete locally: the wheel builds, installs into a clean venv, and `ishastra demo` serves. GHCR image publishing already runs from `.github/workflows/publish.yml`. PyPI is not published yet. |
+| **Work** | Create the PyPI project once (free, no card) and enable trusted publishing so `.github/workflows/release.yml` publishes over OIDC with no stored token; tag `v4.0.0` |
+| **Exit criterion** | `pip install ishastra && ishastra demo` works from PyPI on a clean machine; image pulls for amd64 and arm64; docs URL serves the site |
 
 ## Key Rotation and Evidence Lifecycle (0-30 days work completed)
 
@@ -59,7 +59,7 @@ the project.
 | Task | Status | Work | Exit Criterion |
 |---|---|---|---|
 | Multi-worker soak test on SQLite | Not started | Run 20-job soak with cancellation and crash/restart; verify no lost jobs; single-process worker path tested |
-| PostgreSQL multi-node deployment | Not started | Test multi-node/HA deployment; document runbooks; single-host SQLite path remains experimental |
+| PostgreSQL multi-node deployment | Not started | Multi-host HA remains unsupported; the supported PostgreSQL baseline is single-host Compose, while SQLite is for local use and supervised pilots |
 | Deterministic test suite expansion | In progress | Expand test coverage; add workflow tests for tenant isolation; 1619 tests currently passing at 57.87% coverage |
 | Graceful shutdown and crash recovery | Partial | `_stopping` event in worker; SIGTERM handling exists; verify failed/running jobs marked correctly on restart |
 
@@ -153,3 +153,42 @@ of them moves the needle.
 Pick a gate with a failing status and bring evidence, not opinions. Issues that
 cite a reproducible run against an authorized target are worth ten feature
 requests.
+
+---
+
+## Modernization backlog (December 2026)
+
+Derived from comparing this project against the OpenSSF OSPS Baseline
+(v2026.08.28), the OpenSSF Scorecard checks, and the projects in
+[docs/ecosystem.md](docs/ecosystem.md). Only items with an observable exit
+criterion belong here.
+
+### P0 — blocks a stranger from adopting it
+
+| Item | Why | Exit criterion |
+| :--- | :-- | :------------- |
+| Publish to PyPI via trusted publishing | `pip install ishastra` fails today; `.github/workflows/release.yml` already uses OIDC and needs no card or token | A clean machine installs from PyPI and `ishastra demo` serves |
+| End-to-end stack job in CI | The image builds and the compose files validate, but nothing proves the stack starts together | CI builds the image, runs `docker compose up`, asserts `/api/ready`, runs one scan against a local target |
+| OpenSSF Best Practices badge (passing) | Scorecard scores the badge; the criteria (description, contribution process, license, release notes, vulnerability reporting) are already met | Badge registered at bestpractices.dev and linked from README |
+
+### P1 — makes "verified" true rather than claimed
+
+| Item | Why | Exit criterion |
+| :--- | :-- | :------------- |
+| Cover the untested combinations | Postgres and SQLite are tested, Redis queue, SAML and PDF are code-only | Integration tests for `redis-streams`, SAML login and PDF export in CI |
+| Fuzz the parsers | Scope documents, URLs and SARIF imports are attacker-reachable input; Scorecard scores fuzzing | Hypothesis targets for scope parsing and URL handling, run in CI |
+| 24-hour soak with restart | Single-machine baselines exist, but no long run with a crash in the middle | Soak run with a mid-flight kill, no lost queued job, published result |
+| Required review + branch protection | Scorecard `Code-Review` is the remaining high-risk gap | Protected `master`, one review, required status checks |
+
+### P2 — community and distribution
+
+| Item | Why | Exit criterion |
+| :--- | :-- | :------------- |
+| Ten good-first issues | Gate 6 asks for five external contributors | Issues labelled and linked from `GOOD_FIRST_ISSUES.md` |
+| `SECURITY-INSIGHTS.yml` | Machine-readable posture next to human docs | File validates against the OpenSSF schema |
+| SBOM and signatures on the release page | They are produced but must be easy to find | `dist/*.spdx.json` and `SHA256SUMS.sigstore.json` attached to the GitHub release |
+
+**Not planned:** a SAST engine, a third-party CVE feed, a billing system, or a
+hosted multi-tenant service. Those exist, are better funded, and
+[docs/ecosystem.md](docs/ecosystem.md) explains how to import their output
+instead.

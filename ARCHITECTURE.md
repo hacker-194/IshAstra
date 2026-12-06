@@ -1,8 +1,17 @@
 # IshAstra Architecture
 
-IshAstra is an **authorized security assessment platform** that enforces authorization before every outbound connection. It runs real security tools against authorized targets, normalizes findings into a common model, and exports results as SARIF or evidence reports.
+IshAstra is an **authorized security assessment platform** that checks
+assessment targets against configured scope, runs supported adapters, records
+findings and audit events, and exports SARIF or evidence reports.
 
 ## High-Level Architecture (IshAstra 4.0)
+
+> This is a conceptual component map, not the supported production topology.
+> The Compose deployment blocks direct target egress, but production workers
+> do not issue gateway capability tokens, so remote assessments fail closed.
+> Assessments are not isolated in per-assessment containers. The supported
+> PostgreSQL deployment is single-host; see
+> [production deployment](docs/quickstart/production.md).
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -18,9 +27,8 @@ IshAstra is an **authorized security assessment platform** that enforces authori
 │       │                       │                     │                      │
 │       │                       ▼                     ▼                      │
 │       │  ┌────────────────────────────────────────────────────────────┐   │
-│       │  │                   CAPABILITY ISSUER                          │   │
-│       │  │  Ed25519 JWT (TTL ≤900s) — tenant, engagement, targets,     │   │
-│       │  │  pinned_ips, allowed_ports/protocols/tools, budget, RoE     │   │
+│       │  │       SIGNED SCOPE / POLICY CONFIGURATION                    │   │
+│       │  │   Capability-token issuance is not wired to workers          │   │
 │       │  └────────────────────────────────────────────────────────────┘   │
 │       │                       │                     │                      │
 │       ▼                       ▼                     ▼                      │
@@ -36,12 +44,12 @@ IshAstra is an **authorized security assessment platform** that enforces authori
 │       │                       │                      │            │      │
 │       ▼                       ▼                      ▼            ▼      │
 │  ┌──────────────────────────────────────────────────────────────────────┐ │
-│  │                      PHASE 2: SECURITY SPINE                          │ │
+│  │                  OPTIONAL / SEPARATE COMPONENTS                       │ │
 │  │  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐   │ │
-│  │  │  EGRESS GATEWAY  │  │  WORKER MANAGER  │  │ EVIDENCE SIGNING │   │ │
-│  │  │  (CONNECT Proxy) │  │  (Disposable     │  │  (Ed25519 Manifest│   │ │
-│  │  │  Enforces Cap    │  │   Containers)    │  │   + SHA-256 Pins)│   │ │
-│  │  │  Allow/Deny rcpts│  │  --read-only     │  │  Offline Verify  │   │ │
+│  │  │  EGRESS GATEWAY  │  │  WORKER PROCESS  │  │ EVIDENCE SIGNING │   │ │
+│  │  │  (CONNECT Proxy) │  │ (no per-job      │  │ (Ed25519 Manifest│   │ │
+│  │  │ Validates supplied│ │  containers)     │  │  + SHA-256 Pins) │   │ │
+│  │  │ capability tokens│  │                  │  │  Offline Verify  │   │ │
 │  │  └────────┬─────────┘  └────────┬─────────┘  └────────┬─────────┘   │ │
 │  └───────────┼─────────────────────┼─────────────────────┼──────────────┘ │
 │              │                     │                     │               │
@@ -65,7 +73,10 @@ IshAstra is an **authorized security assessment platform** that enforces authori
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Queue Modes** (`ISHASTRA_QUEUE_MODE`): `inprocess` (thread pool inside API), `redis-streams` (durable Redis Stream), `k8s-jobs` (one K8s Job per assessment, experimental). See `docs/architecture/jobs.md`.
+**Queue Modes** (`ISHASTRA_QUEUE_MODE`): `inprocess`, `sqlite`, `postgres`,
+`redis-streams`, and experimental `k8s-jobs`. Queue durability does not imply
+multi-host HA or automatic failover. See
+[`docs/architecture/jobs.md`](docs/architecture/jobs.md).
 
 ## Core Components
 
@@ -168,7 +179,7 @@ IshAstra is an **authorized security assessment platform** that enforces authori
 
 ### 5. Persistence (`src/ishastra/core/store.py`)
 
-**Backend**: SQLite by default (async via aiosqlite) — single-process, owner-only files (0600). PostgreSQL is supported with `ISHASTRA_DB=postgresql://...` and the `postgres` extra; it remains experimental (see Deployment Constraints).
+**Backend**: SQLite by default (async via aiosqlite) for local use and supervised single-process pilots. PostgreSQL is the documented single-host production backend, configured with `ISHASTRA_DATABASE_URL` and the `postgres` extra. Multi-host HA and automatic failover are not supported.
 
 **Tables**:
 - `jobs` — job records with coverage JSON
@@ -258,7 +269,7 @@ GET /api/assess/{id} → coverage, findings, verdict
 
 ### 9. Capability Tokens (`src/ishastra/security/capabilities/`)
 
-**Purpose**: Ed25519-signed JWTs (TTL ≤ 900s) that authorize every outbound action. Tokens carry tenant, engagement, targets, pinned IPs, allowed ports/protocols/tools, budget, and Rules of Engagement hash.
+**Purpose**: Ed25519-signed tokens (TTL ≤ 900s) that can authorize outbound actions. Tokens carry tenant, engagement, targets, pinned IPs, allowed ports/protocols/tools, budget, and Rules of Engagement hash. Production queue workers do not currently issue these tokens.
 
 - **Issuer** (`issuer.py`): Generates tokens, registers them for revocation tracking, supports key rotation
 - **Verifier** (`verifier.py`): Offline verification — signature, expiration, issuer, scope compliance
@@ -266,7 +277,7 @@ GET /api/assess/{id} → coverage, findings, verdict
 
 ### 10. Egress Gateway (`src/ishastra/security/egress/gateway.py`)
 
-**Purpose**: CONNECT proxy that enforces capability tokens on every outbound TCP connection.
+**Purpose**: CONNECT proxy that validates capability tokens on outbound TCP connections. PostgreSQL queue consumers now issue short-lived job-bound tokens; Compose still shares the API process and does not isolate jobs in containers.
 
 - Accepts `CONNECT host:port HTTP/1.1` with `Authorization: Bearer <capability-token>`
 - Validates token via `CapabilityVerifier`; checks `pinned_ips`, `allowed_ports`, `allowed_protocols`
@@ -275,15 +286,7 @@ GET /api/assess/{id} → coverage, findings, verdict
 
 **Firewall** (`firewall.py`): Renders nftables deny-by-default ruleset from `FirewallPlan` for host-level enforcement.
 
-### 11. Worker Manager (`src/ishastra/execution/worker_manager.py`)
-
-**Purpose**: Launches disposable containers with hardened defaults for each assessment task.
-
-- `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges:true`, `--user 10001:10001`
-- Per-task capability token injected via `--env-file` (never in image or env defaults)
-- Automatic cleanup on completion/cancellation/timeout; `docker stop --time=5` then `docker rm -f`
-
-### 12. Evidence Signing Service (`src/ishastra/security/signing/service.py`)
+### 11. Evidence Signing Service (`src/ishastra/security/signing/service.py`)
 
 **Purpose**: Produces tamper-evident evidence bundles for compliance.
 
@@ -301,14 +304,15 @@ GET /api/assess/{id} → coverage, findings, verdict
 | **Tool Output → Findings** | Bounded output (16MB), defusedxml parsing, control char stripping |
 | **Secrets → Output** | Redaction at every boundary (passwords, tokens, JWTs, AWS keys, private keys) |
 | **External Tools** | Minimal env, argument arrays, process group kill, deadline enforcement |
-| **Capability → Egress** | CONNECT proxy enforces token on every TCP connection; allow/deny receipted |
-| **Worker → Host** | Disposable containers: read-only fs, no caps, no new privileges, non-root user |
+| **Capability → Egress** | Gateway validates supplied tokens and records allow/deny receipts; production queue integration is not wired |
+| **Worker → Host** | Worker isolation is deployment-managed; no per-assessment container manager is shipped |
 | **Evidence → Auditor** | Ed25519 manifest + SHA-256 pins; any tampering detected offline |
 
 ## Deployment Constraints
 
-- **Single host by default** — SQLite is the supported pilot backend; one worker lease per database
-- **In-process queue by default** — `redis-streams` adds a durable queue shared by workers; `k8s-jobs` adds one Job per assessment and durable cancellation, but remains experimental
-- **PostgreSQL is experimental** — loop-aware pools and a single-host worker path are tested; no HA or multi-node support
+- **Single host by default** — SQLite (WAL, synchronous=NORMAL, busy_timeout) is the zero-dependency backend; one worker lease per database
+- **Queue modes** (`ISHASTRA_QUEUE_MODE`) — `in-process` in development; in production the queue follows the configured backend (`postgres` for a PostgreSQL DSN, durable `sqlite` otherwise), with `redis-streams` and experimental `k8s-jobs` as explicit opt-ins. `sqlite` and `postgres` both survive a restart and let several processes claim distinct jobs (`FOR UPDATE SKIP LOCKED` on PostgreSQL)
+- **PostgreSQL is single-host** — row-level tenant isolation, loop-aware connection pools and the durable queue are tested; no HA, replication or automated failover
 - **No multi-node guarantee** — multi-node scheduling, exactly-once execution and automated failover are not supported
+- **Resource limits are layered** — adapter deadlines and the bounded queue cap in-process work; the memory guard is a soft RSS check that collects garbage and warns. Hard CPU/memory ceilings come from the container runtime (`deploy`: 2 CPU / 2 GB) or the systemd unit, not from Python
 - **TLS termination** — IshAstra speaks HTTP; put behind reverse proxy, set `ISHASTRA_TRUSTED_PROXIES`

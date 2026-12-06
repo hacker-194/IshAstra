@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import json
+import sqlite3
 import tempfile
+from argparse import Namespace
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -21,6 +23,7 @@ from ishastra.cli import (
     _run_assess_status,
     _run_assess_submit,
     _run_grant,
+    _run_migrate,
     _run_proof,
     _run_scope_template,
     _run_scope_wizard,
@@ -28,7 +31,7 @@ from ishastra.cli import (
     _run_verify,
     main,
 )
-from ishastra.config import Settings
+from ishastra.config import Settings, reset_settings
 
 
 class TestBuildAuthConfig:
@@ -889,3 +892,49 @@ def test_require_disk_space_allows_when_enough(tmp_path):
     with patch("ishastra.cli.shutil.disk_usage") as usage:
         usage.return_value.free = 10
         _require_disk_space(tmp_path / "out.zip", 10)
+
+
+def test_gateway_keys_writes_matching_pair_and_never_rotates(tmp_path):
+    """The gateway must be able to load the key; a rerun must not invalidate live tokens."""
+    from ishastra.cli import _run_gateway_keys
+    from ishastra.security import ed25519
+
+    args = MagicMock()
+    args.out_dir = str(tmp_path)
+    args.force = False
+
+    assert _run_gateway_keys(args) == 0
+    private_path = tmp_path / "capability-private.key"
+    public_path = tmp_path / "capability-public.key"
+    private = private_path.read_text().strip()
+    assert ed25519.public_key(private) == public_path.read_text().strip()
+    assert private_path.stat().st_mode & 0o777 == 0o600
+
+    assert _run_gateway_keys(args) == 0
+    assert private_path.read_text().strip() == private
+
+    args.force = True
+    assert _run_gateway_keys(args) == 0
+    assert private_path.read_text().strip() != private
+
+
+def test_worker_memory_guard_reports_current_rss():
+    from ishastra.core.worker import AssessmentWorker
+
+    assert 0 < AssessmentWorker._current_rss_mb() < 100_000
+
+
+def test_migrate_applies_organization_schema(tmp_path, monkeypatch):
+    database_path = tmp_path / "ishastra.db"
+    monkeypatch.setenv("ISHASTRA_DB", str(database_path))
+    monkeypatch.delenv("ISHASTRA_DATABASE_URL", raising=False)
+    reset_settings()
+    try:
+        assert _run_migrate(Namespace()) == 0
+        with sqlite3.connect(database_path) as connection:
+            tables = {
+                row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
+        assert {"organizations", "teams", "memberships"}.issubset(tables)
+    finally:
+        reset_settings()

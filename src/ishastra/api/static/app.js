@@ -332,6 +332,7 @@ function updatePageHeader(viewId) {
     findings: { title: 'Findings', desc: 'Vulnerability findings across all assessments' },
     policies: { title: 'Policies', desc: 'Assessment policies and compliance rules' },
     scopes: { title: 'Scopes', desc: 'Authorization scopes and evidence bundles' },
+    organizations: { title: 'Organizations', desc: 'Share assessments and findings across your team' },
     tenants: { title: 'Tenants', desc: 'Multi-tenant management and isolation' },
     audit: { title: 'Audit Log', desc: 'Immutable audit trail of all platform actions' },
     compliance: { title: 'Compliance', desc: 'Compliance dashboards and framework mappings' },
@@ -356,6 +357,7 @@ async function loadViewData(viewId) {
       case 'findings': await loadFindings(); break;
       case 'policies': await loadPolicies(); break;
       case 'scopes': await loadScopes(); break;
+      case 'organizations': await loadOrganizations(); break;
       case 'tenants': await loadTenants(); break;
       case 'audit': await loadAudit(); break;
       case 'compliance': await loadCompliance(); break;
@@ -1294,6 +1296,338 @@ async function renderTenantsTable() {
 }
 
 // ============================================================================
+// ORGANIZATIONS & TEAMS
+// ============================================================================
+const ORG_ROLES = ['org_member', 'org_admin', 'team_lead', 'team_member', 'viewer'];
+
+const orgState = { orgs: [], activeOrg: null, role: null, teams: [], members: [] };
+
+async function orgApi(path = '', options = {}) {
+  const res = await fetch(`/api/v2/orgs${path}`, {
+    ...options,
+    headers: {
+      ...getAuthHeaders(),
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+    },
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && data.detail) || `Request failed (${res.status})`);
+  return data;
+}
+
+const canManageOrg = () => orgState.role === 'org_admin';
+
+async function loadOrganizations() {
+  const tbody = document.getElementById('orgs-tbody');
+  if (!tbody) return;
+
+  try {
+    const data = await orgApi('?limit=100');
+    orgState.orgs = data.items || [];
+    renderOrgsTable();
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="4" class="table-empty-row"><div class="table-empty"><p>Failed to load organizations: ${escapeHtml(err.message)}</p></div></td></tr>`;
+  }
+}
+
+function renderOrgsTable() {
+  const tbody = document.getElementById('orgs-tbody');
+  if (!tbody) return;
+
+  const term = (document.getElementById('org-search')?.value || '').trim().toLowerCase();
+  const orgs = term
+    ? orgState.orgs.filter(org => `${org.name} ${org.slug}`.toLowerCase().includes(term))
+    : orgState.orgs;
+
+  if (!orgs.length) {
+    tbody.innerHTML = `<tr class="table-empty-row"><td colspan="4" class="table-empty"><h3>No organizations</h3><p>Create an organization to share assessments and findings with your team.</p></td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = orgs.map(org => `
+    <tr>
+      <td>${escapeHtml(org.name)}</td>
+      <td><code>${escapeHtml(org.slug)}</code></td>
+      <td>${org.created_at ? formatDate(org.created_at) : '--'}</td>
+      <td>
+        <button class="btn btn-ghost btn-sm" data-open-org="${escapeHtml(org.org_id)}">Manage</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function openOrg(orgId) {
+  const org = orgState.orgs.find(item => item.org_id === orgId);
+  if (!org) return;
+
+  orgState.activeOrg = org;
+  document.getElementById('org-detail-name').textContent = org.name;
+  document.getElementById('org-detail-meta').textContent = `${org.slug}${org.tier ? ` · ${org.tier}` : ''}${org.created_at ? ` · created ${formatDate(org.created_at)}` : ''}`;
+  document.getElementById('org-detail').hidden = false;
+  await refreshOrgDetail();
+}
+
+async function refreshOrgDetail() {
+  const org = orgState.activeOrg;
+  if (!org) return;
+
+  const orgId = encodeURIComponent(org.org_id);
+  try {
+    const [role, teams, members] = await Promise.all([
+      orgApi(`/my/orgs/${orgId}/role`),
+      orgApi(`/${orgId}/teams?limit=100`),
+      orgApi(`/${orgId}/members?limit=100`),
+    ]);
+    orgState.role = role.role;
+    orgState.teams = teams.items || [];
+    orgState.members = members.items || [];
+  } catch (err) {
+    showToast(err.message, 'error');
+    return;
+  }
+
+  document.getElementById('btn-create-team').hidden = !canManageOrg();
+  document.getElementById('btn-add-member').hidden = !canManageOrg();
+  renderTeams();
+  renderMembers();
+}
+
+function renderTeams() {
+  const tbody = document.getElementById('teams-tbody');
+  if (!tbody) return;
+
+  if (!orgState.teams.length) {
+    tbody.innerHTML = '<tr class="table-empty-row"><td colspan="4" class="table-empty"><p>No teams yet.</p></td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = orgState.teams.map(team => `
+    <tr>
+      <td>${escapeHtml(team.name)}</td>
+      <td><code>${escapeHtml(team.slug)}</code></td>
+      <td>${team.created_at ? formatDate(team.created_at) : '--'}</td>
+      <td>
+        ${canManageOrg() ? `<button class="icon-btn destructive" aria-label="Delete team ${escapeHtml(team.name)}" data-delete-team="${escapeHtml(team.team_id)}">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        </button>` : ''}
+      </td>
+    </tr>
+  `).join('');
+}
+
+function renderMembers() {
+  const tbody = document.getElementById('members-tbody');
+  if (!tbody) return;
+
+  if (!orgState.members.length) {
+    tbody.innerHTML = '<tr class="table-empty-row"><td colspan="5" class="table-empty"><p>No members yet.</p></td></tr>';
+    return;
+  }
+
+  const teamName = teamId => orgState.teams.find(team => team.team_id === teamId)?.name || teamId;
+  const manage = canManageOrg();
+
+  tbody.innerHTML = orgState.members.map(member => `
+    <tr>
+      <td><code>${escapeHtml(member.user_id)}</code></td>
+      <td>
+        ${manage ? `<select class="select select-inline" aria-label="Role for ${escapeHtml(member.user_id)}" data-member-role="${escapeHtml(member.membership_id)}">
+          ${ORG_ROLES.map(role => `<option value="${role}"${role === member.role ? ' selected' : ''}>${role}</option>`).join('')}
+        </select>` : `<span class="tag tag-neutral">${escapeHtml(member.role)}</span>`}
+      </td>
+      <td><span class="tag tag-neutral">${escapeHtml(member.status)}</span></td>
+      <td>${escapeHtml(member.team_id ? teamName(member.team_id) : '—')}</td>
+      <td>
+        ${manage ? `<button class="icon-btn destructive" aria-label="Remove ${escapeHtml(member.user_id)}" data-remove-member="${escapeHtml(member.membership_id)}">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        </button>` : ''}
+      </td>
+    </tr>
+  `).join('');
+}
+
+function openOrgModal(org = null) {
+  const form = document.getElementById('org-form');
+  if (!form) return;
+
+  form.reset();
+  form.dataset.orgId = org ? org.org_id : '';
+  document.getElementById('modal-org-title').textContent = org ? 'Edit Organization' : 'New Organization';
+  document.getElementById('org-name').value = org ? org.name : '';
+  document.getElementById('org-slug').value = org ? org.slug : '';
+  openModal('modal-org');
+}
+
+async function saveOrg(e) {
+  e.preventDefault();
+  const orgId = e.target.dataset.orgId;
+  const payload = {
+    name: document.getElementById('org-name').value.trim(),
+    slug: document.getElementById('org-slug').value.trim() || null,
+  };
+
+  try {
+    if (orgId) {
+      await orgApi(`/${encodeURIComponent(orgId)}`, { method: 'PATCH', body: JSON.stringify(payload) });
+    } else {
+      await orgApi('', { method: 'POST', body: JSON.stringify(payload) });
+    }
+    closeActiveModal();
+    showToast(orgId ? 'Organization updated' : 'Organization created', 'success');
+    await loadOrganizations();
+    if (orgId) await openOrg(orgId);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function deleteActiveOrg() {
+  const org = orgState.activeOrg;
+  if (!org || !confirm(`Delete organization "${org.name}"? Its teams and memberships are removed.`)) return;
+
+  try {
+    await orgApi(`/${encodeURIComponent(org.org_id)}`, { method: 'DELETE' });
+    showToast('Organization deleted', 'success');
+    orgState.activeOrg = null;
+    document.getElementById('org-detail').hidden = true;
+    await loadOrganizations();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function openTeamModal() {
+  const form = document.getElementById('team-form');
+  if (!form || !orgState.activeOrg) return;
+
+  form.reset();
+  openModal('modal-team');
+}
+
+async function saveTeam(e) {
+  e.preventDefault();
+  const org = orgState.activeOrg;
+  if (!org) return;
+
+  const payload = {
+    name: document.getElementById('team-name').value.trim(),
+    slug: document.getElementById('team-slug').value.trim() || null,
+  };
+
+  try {
+    await orgApi(`/${encodeURIComponent(org.org_id)}/teams`, { method: 'POST', body: JSON.stringify(payload) });
+    closeActiveModal();
+    showToast('Team created', 'success');
+    await refreshOrgDetail();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function deleteTeam(teamId) {
+  const org = orgState.activeOrg;
+  if (!org || !confirm('Delete this team? Its team memberships are removed.')) return;
+
+  try {
+    await orgApi(`/${encodeURIComponent(org.org_id)}/teams/${encodeURIComponent(teamId)}`, { method: 'DELETE' });
+    showToast('Team deleted', 'success');
+    await refreshOrgDetail();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function openMemberModal() {
+  const form = document.getElementById('member-form');
+  if (!form || !orgState.activeOrg) return;
+
+  form.reset();
+  document.getElementById('member-team').innerHTML = '<option value="">No team</option>' +
+    orgState.teams.map(team => `<option value="${escapeHtml(team.team_id)}">${escapeHtml(team.name)}</option>`).join('');
+  openModal('modal-member');
+}
+
+async function saveMember(e) {
+  e.preventDefault();
+  const org = orgState.activeOrg;
+  if (!org) return;
+
+  const payload = {
+    user_id: document.getElementById('member-user').value.trim(),
+    role: document.getElementById('member-role').value,
+    team_id: document.getElementById('member-team').value || null,
+  };
+
+  try {
+    await orgApi(`/${encodeURIComponent(org.org_id)}/members`, { method: 'POST', body: JSON.stringify(payload) });
+    closeActiveModal();
+    showToast('Member added', 'success');
+    await refreshOrgDetail();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function updateMemberRole(membershipId, role) {
+  const org = orgState.activeOrg;
+  if (!org) return;
+
+  try {
+    await orgApi(`/${encodeURIComponent(org.org_id)}/members/${encodeURIComponent(membershipId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+    showToast('Role updated', 'success');
+    await refreshOrgDetail();
+  } catch (err) {
+    showToast(err.message, 'error');
+    await refreshOrgDetail();
+  }
+}
+
+async function removeMember(membershipId) {
+  const org = orgState.activeOrg;
+  if (!org || !confirm('Remove this member from the organization?')) return;
+
+  try {
+    await orgApi(`/${encodeURIComponent(org.org_id)}/members/${encodeURIComponent(membershipId)}`, { method: 'DELETE' });
+    showToast('Member removed', 'success');
+    await refreshOrgDetail();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function initOrganizations() {
+  document.getElementById('btn-create-org')?.addEventListener('click', () => openOrgModal());
+  document.getElementById('btn-edit-org')?.addEventListener('click', () => openOrgModal(orgState.activeOrg));
+  document.getElementById('btn-delete-org')?.addEventListener('click', deleteActiveOrg);
+  document.getElementById('btn-create-team')?.addEventListener('click', openTeamModal);
+  document.getElementById('btn-add-member')?.addEventListener('click', openMemberModal);
+  document.getElementById('org-form')?.addEventListener('submit', saveOrg);
+  document.getElementById('team-form')?.addEventListener('submit', saveTeam);
+  document.getElementById('member-form')?.addEventListener('submit', saveMember);
+  document.getElementById('org-search')?.addEventListener('input', renderOrgsTable);
+
+  document.getElementById('orgs-tbody')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-open-org]');
+    if (btn) openOrg(btn.dataset.openOrg);
+  });
+  document.getElementById('teams-tbody')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-delete-team]');
+    if (btn) deleteTeam(btn.dataset.deleteTeam);
+  });
+  document.getElementById('members-tbody')?.addEventListener('change', (e) => {
+    const select = e.target.closest('[data-member-role]');
+    if (select) updateMemberRole(select.dataset.memberRole, select.value);
+  });
+  document.getElementById('members-tbody')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-remove-member]');
+    if (btn) removeMember(btn.dataset.removeMember);
+  });
+}
+
+// ============================================================================
 // AUDIT LOG
 // ============================================================================
 async function loadAudit() {
@@ -1934,6 +2268,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   initUserMenu();
   initApiKeyInput();
   initKeyboardShortcuts();
+  initOrganizations();
 
   await checkAuthStatus();
 

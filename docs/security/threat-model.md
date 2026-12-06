@@ -21,17 +21,17 @@ describes the shipped code, not an aspiration.
 2. **Control plane → scope gate.** Every outbound request is checked against
    the signed scope. A denied request is a recorded outcome, not an error to
    retry.
-3. **Worker → target.** The worker has no direct network path. It reaches the
-   target only through the egress gateway, presenting a capability token bound
-   to the job, host, port and protocol.
+3. **Worker → target.** External adapters require a configured gateway URL.
+   PostgreSQL queue consumers issue short-lived, job-bound capability tokens;
+   valid job state and pinned destinations are rechecked by the gateway.
 
 ## Threats and mitigations
 
 | Threat | Mitigation in the code |
 |---|---|
 | Testing a host outside the engagement | Signed scope documents (`core/scope_signing.py`), DNS-rebinding-aware destination checks, and a gateway that refuses anything not in scope. |
-| Replaying a token against another target | Ed25519 tokens bound to job, audience, version, host and pinned IPs; short TTL; revocation by job, engagement or tenant. |
-| Exfiltrating data over the scan channel | Egress is CONNECT-only through the gateway; firewall rules are generated and applied; broad networks require an explicit scope flag. |
+| Replaying a token against another target | The gateway validates Ed25519 tokens bound to job, audience, version, host and pinned IPs; short TTL; revocation by job, engagement or tenant. Production queue integration is not wired. |
+| Exfiltrating data over the scan channel | Scope checks and firewall rules are available; production scans are not currently integrated with capability-enforced gateway egress. |
 | Attacker-controlled content in reports (XSS) | All finding text is HTML-escaped in reports; evidence is redacted of secrets at storage time. |
 | Tampering with the run record | Hash-chained audit log with an HMAC key; evidence bundles are signed and verifiable offline with `ishastra evidence-verify`. |
 | Forged release artifacts | Pinned actions, checksums, keyless cosign signatures, SLSA provenance, signed container images, SPDX SBOM. |

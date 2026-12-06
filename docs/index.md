@@ -47,7 +47,7 @@ flowchart LR
     G -.-> P["IshAstra Proof<br/>audit chain"]
 ```
 
-- **Database:** SQLite is the supported single-host default. PostgreSQL is available and tested single-host, but remains experimental (no HA or multi-node failover).
+- **Database:** SQLite is available for local use and supervised single-process pilots. The supported production baseline is the [single-host PostgreSQL deployment runbook](https://github.com/hacker-194/IshAstra/blob/main/deploy/single-host/README.md); it does not provide HA or automatic failover.
 - **Queue:** in-process is the default (a restart loses queued jobs). Redis Streams is the durable option for multiple workers.
 - **Formal verification:** 6 TLA+ invariants across 21,458,641 states.
 
@@ -56,9 +56,9 @@ flowchart LR
 | Target | Start here |
 | :----- | :--------- |
 | Local evaluation | `ishastra demo` |
-| Full local stack | `docker compose up -d` (set `POSTGRES_PASSWORD` and `GRAFANA_PASSWORD`) |
+| Full local stack | Root `docker-compose.yml`; set all required values from `.env.example` |
 | Single-host production | [Production deployment](quickstart/production.md) |
-| Kubernetes / Helm | [Helm guide](deployment/helm.md) |
+| Kubernetes / Helm (not production-supported) | [Helm guide](deployment/helm.md) |
 | Free tier | [Free-tier deployment](deployment/free-tier.md) |
 
 ## Documentation map
@@ -77,7 +77,7 @@ flowchart LR
 
 ## Project status
 
-IshAstra 4.0.0 is the first stable release: the authorization core is model-checked, the test suite and security scans run in CI, and the documented limits are explicit. It is suitable for a supervised pilot. Work through [Production deployment](quickstart/production.md) and review [the limitations](operations/limitations.md) before relying on it for critical work; the threat model is in [SECURITY.md](https://github.com/hacker-194/IshAstra/blob/main/SECURITY.md).
+IshAstra is suitable for supervised use with explicit operational limits. The authorization core is model-checked and tests/security scans run in CI, but those checks are not a production security certification. Review [Production deployment](quickstart/production.md), [known limitations](operations/limitations.md), and the [threat model](https://github.com/hacker-194/IshAstra/blob/main/SECURITY.md) before relying on it for critical work.
 
 ## Community and license
 

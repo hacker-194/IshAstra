@@ -146,10 +146,10 @@ class ScopeManager:
 
         try:
             mtime = await asyncio.to_thread(lambda p: p.stat().st_mtime, scope_path)
-        except OSError:
+        except OSError as exc:
             if self._default_scope:
                 return self._default_scope
-            raise ValueError(f"Scope file not accessible: {scope_path}")
+            raise ValueError(f"Scope file not accessible: {scope_path}") from exc
 
         cached = self._cache.get(tenant_id)
         if cached and cached[1] == mtime:
@@ -448,7 +448,7 @@ def create_app() -> FastAPI:
             await scope_manager.get_scope("readiness-check")
             return HealthResponse(status="ready", timestamp=datetime.now(UTC), version=APP_VERSION)
         except Exception as e:
-            raise HTTPException(status_code=503, detail=f"Not ready: {e}")
+            raise HTTPException(status_code=503, detail=f"Not ready: {e}") from e
 
     @app.get("/metrics", response_class=PlainTextResponse)
     async def metrics():
@@ -515,9 +515,7 @@ def create_app() -> FastAPI:
             if key_info and key_info.get("role") == "admin":
                 scope_decision = result.model_dump()
 
-        response = AssessResponse(job_id=job_id, status="queued", scope_decision=scope_decision)
-
-        return response
+        return AssessResponse(job_id=job_id, status="queued", scope_decision=scope_decision)
 
     @app.get(
         "/api/v1/scope/{tenant_id}",

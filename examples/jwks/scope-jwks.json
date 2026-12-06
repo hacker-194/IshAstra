@@ -3,18 +3,10 @@
     {
       "kty": "OKP",
       "crv": "Ed25519",
-      "kid": "2026-01",
-      "x": "REPLACE_WITH_BASE64URL_ENCODED_PUBLIC_KEY",
-      "alg": "EdDSA",
-      "use": "sig"
-    },
-    {
-      "kty": "OKP",
-      "crv": "Ed25519",
-      "kid": "2026-02",
-      "x": "REPLACE_WITH_BASE64URL_ENCODED_PUBLIC_KEY_2",
-      "alg": "EdDSA",
-      "use": "sig"
+      "x": "FzYA18IAje6xetH5KSMv2BzIqCTMohKBwkWo1f_AsUY",
+      "kid": "ishastra-c6f829bd25fc199f",
+      "use": "sig",
+      "alg": "EdDSA"
     }
   ]
 }

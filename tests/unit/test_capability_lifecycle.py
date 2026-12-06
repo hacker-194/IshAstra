@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 
 from ishastra.core import store
-from ishastra.security.authorization.scope import configure
+from ishastra.core.jobs import Job, _issue_gateway_capability
+from ishastra.security.authorization.scope import Scope, configure
 from ishastra.security.capabilities.issuer import CapabilityIssuer
 from ishastra.security.capabilities.token import (
     MAX_TTL_SECONDS,
@@ -17,6 +18,40 @@ from ishastra.security.capabilities.verifier import CapabilityVerifier
 
 POLICY = "a" * 64
 ROE = "b" * 64
+
+
+def test_job_worker_issues_job_bound_gateway_capability(tmp_path, monkeypatch) -> None:
+    private_key, _ = new_keypair()
+    key_path = tmp_path / "capability-private.key"
+    key_path.write_text(private_key, encoding="utf-8")
+    monkeypatch.setenv("ISHASTRA_CAPABILITY_PRIVATE_KEY_PATH", str(key_path))
+    monkeypatch.setenv("ISHASTRA_GATEWAY_URL", "http://gateway:8080")
+
+    scope = Scope(
+        program="production test",
+        authorized_by="security team",
+        authorization_ref="ENG-123",
+        tenant_id="tenant-a",
+        include=("target.example",),
+        allowed_ports=(80, 443),
+    )
+    job = Job(
+        target="https://target.example/",
+        profile="web",
+        actor="tenant-a",
+        policy={"timeout": 300},
+        scope_snapshot=scope,
+    )
+
+    context = _issue_gateway_capability(job, "192.0.2.10", ["nuclei", "nikto"])
+
+    assert context["gateway_url"] == "http://gateway:8080"
+    assert context["proxy_authorization"].startswith("Bearer ")
+    token = context["capability_token"]
+    assert token["job_id"] == job.id
+    assert token["tenant_id"] == "tenant-a"
+    assert tuple(token["targets"]) == ("target.example",)
+    assert tuple(token["pinned_ips"]) == ("192.0.2.10",)
 
 
 @pytest.fixture

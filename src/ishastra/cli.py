@@ -213,9 +213,10 @@ def _run_migrate(args: argparse.Namespace) -> int:
 
     async def run() -> int:
         db = await store.get_database()
-        version = await db.migrate()
-        await close_database()
-        return version
+        try:
+            return await db.migrate()
+        finally:
+            await close_database()
 
     try:
         version = asyncio.run(run())
@@ -1272,6 +1273,34 @@ def _run_scope_keygen(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_gateway_keys(args: argparse.Namespace) -> int:
+    """Write the Ed25519 keypair the egress gateway loads.
+
+    The gateway reads a bare base64 private key, not the PEM that
+    ``scope-keygen`` writes, so the two are not interchangeable. Existing keys
+    are left untouched unless ``--force`` is passed, which keeps this safe to
+    run from an init container on every start.
+    """
+    from ishastra.security import ed25519
+
+    out = Path(args.out_dir).expanduser().resolve()
+    private_path = out / "capability-private.key"
+    public_path = out / "capability-public.key"
+    if private_path.exists() and not args.force:
+        print(f"capability keys already present at {private_path}; leaving them unchanged")
+        return 0
+    out.mkdir(parents=True, exist_ok=True)
+    private, public = ed25519.new_keypair()
+    private_path.write_text(private + "\n")
+    private_path.chmod(0o600)
+    public_path.write_text(public + "\n")
+    public_path.chmod(0o644)
+    print(f"private key: {private_path} (0600; gateway host only)")
+    print(f"public key:  {public_path} (fingerprint {ed25519.fingerprint(public)})")
+    print(f"  set ISHASTRA_CAPABILITY_PRIVATE_KEY_PATH={private_path}")
+    return 0
+
+
 def _run_scope_key_rotate(args: argparse.Namespace) -> int:
     """Create a new signing key while keeping the published overlap set."""
     from ishastra.core import scope_signing
@@ -1979,7 +2008,6 @@ def _run_export(args: argparse.Namespace) -> int:
     if target:
         print(f"{args.format.upper()} written to {target}", file=sys.stderr)
     return 0
-
 
 
 def _import_from_openapi(content: str, suffix: str) -> dict | None:
@@ -3348,7 +3376,6 @@ def _main(argv: list[str] | None = None) -> None:
     )
     export_parser.add_argument("--output", "-o", help="Output file (default: stdout)")
 
-
     scope_keygen_parser = subparsers.add_parser(
         "scope-keygen", help="Create an Ed25519 scope signing key and publish its public JWK"
     )
@@ -3362,6 +3389,16 @@ def _main(argv: list[str] | None = None) -> None:
     )
     scope_keygen_parser.add_argument(
         "--new-set", action="store_true", help="Replace the key set instead of adding this key to it"
+    )
+
+    gateway_keys_parser = subparsers.add_parser(
+        "gateway-keys", help="Create the Ed25519 keypair the egress gateway enforces with"
+    )
+    gateway_keys_parser.add_argument(
+        "--out-dir", default="examples/keys", help="Directory for the keypair (default: examples/keys)"
+    )
+    gateway_keys_parser.add_argument(
+        "--force", action="store_true", help="Rotate and replace existing capability keys"
     )
 
     scope_key_rotate_parser = subparsers.add_parser(
@@ -3812,6 +3849,8 @@ def _main(argv: list[str] | None = None) -> None:
         sys.exit(_run_export(args))
     elif args.command == "scope-keygen":
         sys.exit(_run_scope_keygen(args))
+    elif args.command == "gateway-keys":
+        sys.exit(_run_gateway_keys(args))
     elif args.command == "scope-key-rotate":
         sys.exit(_run_scope_key_rotate(args))
     elif args.command == "scope-sign":

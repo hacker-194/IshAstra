@@ -20,6 +20,7 @@ import contextlib
 import subprocess
 import time
 from dataclasses import dataclass
+from uuid import uuid4
 
 import pytest
 
@@ -65,7 +66,7 @@ pytestmark = [
 class K8sTestResources:
     """Test resource identifiers for cleanup."""
 
-    namespace: str = "ishastra-assessments-test"
+    namespace: str = ""
     job_name: str = ""
     netpol_name: str = ""
     created: bool = False
@@ -79,7 +80,7 @@ class K8sCluster:
         self.core_v1 = client.CoreV1Api()
         self.networking_v1 = client.NetworkingV1Api()
         self.rbac_v1 = client.RbacAuthorizationV1Api()
-        self.namespace = "ishastra-assessments-test"
+        self.namespace = f"ishastra-assessments-test-{uuid4().hex[:8]}"
 
     def ensure_namespace(self) -> None:
         """Create test namespace if it doesn't exist."""
@@ -177,7 +178,16 @@ class K8sCluster:
             self.namespace,
             label_selector=f"job-name={job_name}",
         )
-        return pods.items[0] if pods.items else None
+        return (
+            max(
+                pods.items,
+                key=lambda pod: (
+                    pod.metadata.creation_timestamp.timestamp() if pod.metadata.creation_timestamp else 0
+                ),
+            )
+            if pods.items
+            else None
+        )
 
     def evict_pod(self, pod_name: str) -> None:
         """Evict a pod (simulates node pressure)."""

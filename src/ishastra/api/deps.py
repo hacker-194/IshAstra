@@ -295,6 +295,20 @@ def tenant_filter(tenant: Tenant) -> str | None:
     return None if (tenant.get("global_admin") or tenant.get("admin")) else tenant["tenant_id"]
 
 
+async def visible_org_ids(tenant: Tenant) -> list[str]:
+    """Organization workspaces this caller belongs to.
+
+    Empty for administrators: they already read with ``tenant=None``, so an
+    organization list would only narrow what they can see.
+    """
+    if tenant.get("global_admin") or tenant.get("admin"):
+        return []
+    from ishastra.core import organizations
+
+    memberships = await organizations.get_user_memberships(tenant["tenant_id"])
+    return sorted({m.org_id for m in memberships if m.status == "active"})
+
+
 def check_target_or_raise(target: str, snapshot: Scope | None) -> None:
     """Refuse a target the authorization does not cover: 400 malformed, 403 out of scope.
 

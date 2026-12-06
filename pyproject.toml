@@ -172,6 +172,7 @@ omit = [
 
 [tool.ruff]
 line-length = 110
+exclude = [".claude"]
 target-version = "py312"
 src = ["src", "tests", "scripts"]
 

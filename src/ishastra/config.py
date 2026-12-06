@@ -89,7 +89,6 @@ class Settings:
     db_path: str = "ishastra.db"
 
     database_url: str = ""
-    app_password: str = ""
     api_key: str = ""
 
     scope_mode: str = "auto"
@@ -110,7 +109,6 @@ class Settings:
     audit_hmac_key: str = ""
     webhook_secret: str = ""
     notify_webhook_url: str = ""
-    evidence_disk_reserve_mb: int = 64
 
     smtp_host: str = ""
     smtp_port: int = 587
@@ -174,15 +172,8 @@ class Settings:
     vault_enabled: bool = False
     vault_address: str = "http://localhost:8200"
     vault_role: str = "ishastra"
-    vault_path: str = "secret/data/ishastra"
     vault_token: str = ""
     vault_k8s_auth_path: str = "kubernetes"
-
-    slsa_provenance_enabled: bool = False
-    slsa_builder_id: str = (
-        "https://github.com/hacker-194/IshAstra/.github/workflows/release.yml@refs/heads/master"
-    )
-    slsa_provenance_output: str = "./provenance"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -193,7 +184,6 @@ class Settings:
         if scope_mode not in {"auto", "global", "managed"}:
             raise ValueError("ISHASTRA_SCOPE_MODE must be one of: auto, global, managed")
         database_url = os.environ.get("ISHASTRA_DATABASE_URL", "").strip()
-        app_password = os.environ.get("ISHASTRA_APP_PASSWORD", "").strip()
         api_key = _secret("ISHASTRA_API_KEY", os.environ.get("ISHASTRA_API_KEY", "").strip())
         encryption_key = _secret(
             "ISHASTRA_ENCRYPTION_KEY",
@@ -257,7 +247,6 @@ class Settings:
             scope_jwks=os.environ.get("ISHASTRA_SCOPE_JWKS", "").strip(),
             scope_max_age=_int("ISHASTRA_SCOPE_MAX_AGE_SECONDS", 86_400),
             scope_resolve_cache_ttl_seconds=_float("ISHASTRA_SCOPE_RESOLVE_CACHE_TTL_SECONDS", 5.0),
-            evidence_disk_reserve_mb=_int("ISHASTRA_DISK_RESERVE_MB", 64, minimum=0),
             workers=_int("ISHASTRA_WORKERS", 1),
             queue_max=_int("ISHASTRA_QUEUE_MAX", 32),
             cors_origins=_csv("ISHASTRA_CORS_ORIGINS"),
@@ -291,7 +280,6 @@ class Settings:
             redis_url=os.environ.get("ISHASTRA_REDIS_URL", "redis://localhost:6379/0"),
             worker_memory_mb=_int("ISHASTRA_WORKER_MEMORY_MB", 1024, minimum=0),
             database_url=database_url,
-            app_password=app_password,
             encryption_key=encryption_key,
             oidc_issuer=os.environ.get("ISHASTRA_OIDC_ISSUER", "").strip(),
             oidc_client_id=os.environ.get("ISHASTRA_OIDC_CLIENT_ID", "").strip(),
@@ -338,16 +326,8 @@ class Settings:
             in {"1", "true", "yes"},
             vault_address=os.environ.get("ISHASTRA_VAULT_ADDRESS", "http://localhost:8200").strip(),
             vault_role=os.environ.get("ISHASTRA_VAULT_ROLE", "ishastra").strip(),
-            vault_path=os.environ.get("ISHASTRA_VAULT_PATH", "secret/data/ishastra").strip(),
             vault_token=os.environ.get("ISHASTRA_VAULT_TOKEN", "").strip(),
             vault_k8s_auth_path=os.environ.get("ISHASTRA_VAULT_K8S_AUTH_PATH", "kubernetes").strip(),
-            slsa_provenance_enabled=os.environ.get("ISHASTRA_SLSA_PROVENANCE_ENABLED", "").strip().lower()
-            in {"1", "true", "yes"},
-            slsa_builder_id=os.environ.get(
-                "ISHASTRA_SLSA_BUILDER_ID",
-                "https://github.com/hacker-194/IshAstra/.github/workflows/release.yml@refs/heads/master",
-            ).strip(),
-            slsa_provenance_output=os.environ.get("ISHASTRA_SLSA_PROVENANCE_OUTPUT", "./provenance").strip(),
         )
 
 

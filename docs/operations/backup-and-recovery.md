@@ -1,56 +1,55 @@
 # Backup and recovery
 
-The goal is a verified backup you can restore, not a copy you hope works.
+The supported PostgreSQL production baseline is a single host. Operators are
+responsible for backup scheduling, off-host storage, retention, restore tests,
+and recovery objectives; the repository does not provide an automated
+PostgreSQL standby or failover service.
 
-## Take a backup
+## Create and verify a backup
 
-```bash
-ishastra backup --out ./backups            # sqlite (ISHASTRA_DB)
-ishastra backup --db "$ISHASTRA_DATABASE_URL" --out ./backups   # PostgreSQL
-```
-
-Each backup is written and then verified in place: the schema version, table
-list and audit-chain entry count are read back from the file. A backup that
-fails verification exits non-zero and must not be shipped anywhere.
-
-## Verify later
+The CLI can write a verified SQLite snapshot or PostgreSQL `pg_dump` archive:
 
 ```bash
-ishastra backup --verify ./backups/ishastra-2026-11-24.db
+ishastra backup --db "$ISHASTRA_DATABASE_URL" --out ./backups
+ishastra backup --verify ./backups/ishastra-<timestamp>.dump
 ```
 
-Run this on the copy that actually arrived at the backup host, not only on the
-one you produced.
+In the Compose deployment, a database-owner dump can also be created from
+`deploy/single-host`:
+
+```bash
+docker compose exec -T postgres pg_dump -U ishastra -Fc ishastra > ishastra.dump
+pg_restore --list ishastra.dump
+```
+
+Protect and store the verified copy off-host. Back up the signed scope and
+public JWKS; store `.env` values in a secret manager and keep the private scope
+signing key separate.
 
 ## Restore
 
-- SQLite: stop the API and workers, replace the database file with the verified
-  backup, start again. Startup re-checks the audit chain.
-- PostgreSQL: use the restore runbook in `docs/runbooks/restore.md` (`pg_restore`
-  into a fresh database, then start the API and workers).
+For PostgreSQL, stop application writers and restore the archive into the
+intended database with `pg_restore`; see the detailed
+[restore runbook](../runbooks/restore.md). For SQLite local or supervised
+single-process pilots, verify the backup before restoring and keep the
+application stopped during the operation.
 
-Point-in-time recovery for PostgreSQL is covered by `ishastra dr pitr` (base
-backup plus WAL replay) and described in the same runbook.
+The `ishastra dr pitr` command is an experimental PostgreSQL base-backup and
+recovery helper. It does not configure or validate your server's WAL archiving,
+replication, storage, or promotion policy. Do not treat it as a tested
+production point-in-time recovery service without validating the full
+configuration and recovery path with your PostgreSQL operator.
 
-## Warm standby
+The `ishastra standby-promote` helper is SQLite-only. It does not provide
+PostgreSQL recovery or cross-host fencing.
 
-```bash
-ishastra standby-promote \
-  --backup-dir ./backups \
-  --db-path "$ISHASTRA_DATABASE_URL" \
-  --scope-file scope.json
+## Recovery objectives
 
-ishastra standby-promote --backup-dir ./backups --db-path ./ishastra.db --dry-run
-```
+RTO/RPO depend on operator-managed backup frequency, storage, service
+reprovisioning, and restore performance. This repository does not claim
+measured PostgreSQL RTO/RPO or automatic failover. Define objectives and
+rehearse a restore before relying on them.
 
-Promotion verifies the newest backup, restores it, takes the worker lease and
-runs readiness checks (scope, API keys, audit chain) before reporting an RTO.
-`--dry-run` performs only the backup verification.
-
-## Targets
-
-- RPO: the interval between backups; a verified backup is the only accepted
-  unit of recovery.
-- RTO: measured by `standby-promote`, which prints per-step timings in ms.
-- Keep the audit-chain HMAC key with the backup, or the restored chain cannot
-  be verified — but store it separately from the backup itself.
+See [backup](../runbooks/backup.md),
+[disaster recovery](../runbooks/disaster-recovery.md), and
+[production deployment](../quickstart/production.md).

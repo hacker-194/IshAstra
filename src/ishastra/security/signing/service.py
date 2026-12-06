@@ -9,10 +9,8 @@ implement RFC 8785 number/string formatting. Signing and verification use the
 same bytes, so tampering is still detected, but do not claim JCS compliance.
 Provides `ishastra evidence verify` offline command.
 
-Used by:
-- src/ishastra/execution/worker_manager.py (creates evidence after a job)
-- src/ishastra/control_plane/dispatcher.py (triggers evidence creation)
-- src/ishastra/cli.py (`ishastra evidence verify`)
+Used by the CLI evidence verifier. Evidence signing is not currently wired
+into the production queue worker.
 
 Data schemas:
 - Reads: Ed25519 private key, workspace artifacts

@@ -1,91 +1,36 @@
-# Runbook: Assessment Queue Backlog
+# Runbook: Assessment queue backlog
 
-# Runbook: Assessment Queue Backlog
+This runbook covers persistent queue modes. The in-process queue is lost on
+restart. The supported production deployment uses a single host; queue support
+does not imply a supported multi-host or autoscaling topology.
 
-**Alert**: `IshAstraQueueDepthHigh`
-**Severity**: Warning
-**Team**: Platform
+## Diagnose
 
-## Symptoms
+1. Identify `ISHASTRA_QUEUE_MODE` and the configured queue backend. Check API
+   and worker logs for connection failures, unacknowledged work, or repeated
+   job errors.
+2. Record affected job IDs and inspect their state with
+   `GET /api/assess/{job_id}`. Check whether jobs are queued, running, completed,
+   or failed before considering a retry.
+3. Check worker health, resource pressure, database connectivity, and (for
+   `redis-streams`) Redis connectivity using the operator's deployment tools.
+4. Use the application's `/metrics` endpoint if enabled. Compare queue depth,
+   worker activity, and job completion rates over time rather than relying on
+   one threshold in isolation.
 
-- `ishastra_queue_depth > 1000` for > 10 minutes
-- Assessments stuck in "pending" status
-- Increased time-to-completion for assessments
+## Recover
 
-## Investigation Steps
+- Restore connectivity to the configured backend and confirm workers resume
+  processing.
+- Review failed job details and logs before retrying. Avoid bulk resubmission:
+  retries can duplicate assessment work.
+- Do not delete queue records or change Redis consumer groups without
+  preserving affected job IDs and following the backend operator's recovery
+  procedure.
+- Do not add replicas or enable autoscaling as an immediate mitigation. The
+  documented production topology is single-host; changing worker concurrency
+  or topology requires capacity and concurrency testing.
 
-### 1. Check Queue Status
-
-```bash
-# Queue depth
-kubectl exec -n ishastra-system deploy/ishastra-api -- curl -s localhost:8000/metrics | grep ishastra_queue_depth
-
-# Pending assessments
-ishastra assessment list --status pending --limit 20
-
-# Worker count
-kubectl get pods -n ishastra-system -l app=ishastra-worker
-```
-
-### 2. Check Worker Health
-
-```bash
-# Worker logs
-kubectl logs -n ishastra-system -l app=ishastra-worker --tail=200
-
-# Worker resource usage
-kubectl top pods -n ishastra-system -l app=ishastra-worker
-
-# Active tasks per worker
-kubectl exec -n ishastra-system deploy/ishastra-api -- curl -s localhost:8000/metrics | grep ishastra_worker_active_tasks
-```
-
-### 3. Check Scheduler
-
-```bash
-# Scheduler status
-kubectl get pods -n ishastra-system -l app=ishastra-scheduler
-kubectl logs -n ishastra-system -l app=ishastra-scheduler --tail=100
-```
-
-## Common Causes & Fixes
-
-| Cause | Diagnosis | Fix |
-|-------|-----------|-----|
-| Insufficient workers | Queue depth high, few workers | Scale worker deployment: `kubectl scale deployment ishastra-worker --replicas=N` |
-| Workers OOM killed | `container_oom_kills_total` increasing | Increase memory limit in Helm values |
-| Long-running assessments | High `ishastra_assessment_duration_seconds` | Check adapter timeouts, reduce scope |
-| Scheduler not triggering | No new assessments from cron | Check scheduler logs and worker lease ownership |
-| Redis queue issues | Queue depth metric not updating | Check Redis connectivity, memory |
-
-## Scaling Workers
-
-```bash
-# Manual scale
-kubectl scale deployment ishastra-worker -n ishastra-system --replicas=10
-
-# Or via Helm
-helm upgrade ishastra ./kubernetes/helm/ishastra -n ishastra-system --set worker.replicas=10
-
-# Enable HPA (if not enabled)
-# Do not autoscale: one process owns the database lease. Add CPU/RAM or raise
-# ISHASTRA_WORKERS instead (see docs/quickstart/production.md).
-```
-
-## Escalation
-
-1. **30 min**: Platform on-call
-2. **2 hours**: Platform lead
-
-## Post-Incident
-
-- [ ] Review worker autoscaling configuration
-- [ ] Update capacity planning
-- [ ] Document root cause
-
-## Related
-
-- [Kubernetes Deployment](../deployment/kubernetes.md)
-- [Helm Deployment](../deployment/helm.md)
-- [Monitoring](../deployment/monitoring.md)
-- [Worker OOM Runbook](worker-oom.md)
+See [Job orchestration architecture](../architecture/jobs.md),
+[Docker Compose deployment](../deployment/docker-compose.md), and
+[Redis troubleshooting](./redis-issues.md).

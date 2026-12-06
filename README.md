@@ -50,7 +50,7 @@ Most scanners ask *"what can I find?"* IshAstra asks **"am I allowed to touch th
   <tr>
     <td width="33%" valign="top">
       <h3>🛡️ Default-deny</h3>
-      A three-layer Scope Gate validates URL/host, DNS/IP and the pinned destination before a built-in adapter connects. External tools (nmap, nikto, sqlmap) refuse to run unless the egress gateway is configured, so they cannot fall back to a direct connection. If it isn't explicitly authorized, it doesn't happen.
+      The Scope Gate validates URL/host, DNS/IP and pinned destinations. External tools have different enforcement paths, and a configured gateway URL alone is not an end-to-end guarantee. The single-host Compose deployment blocks direct target egress; remote assessments remain unavailable until workers issue the gateway's per-job capabilities.
     </td>
     <td width="33%" valign="top">
       <h3>🔐 Tenant isolation</h3>
@@ -154,17 +154,14 @@ flowchart TB
 
 | Component | What it does | Key property |
 | :-------- | :----------- | :----------- |
-| **Capability tokens** | Ed25519-signed tokens (TTL ≤ 900 s) carrying tenant, engagement, targets, pinned IPs, allowed ports/protocols/tools, budget | Signed; forgery requires the private key. Verifiable offline; revocable by token/engagement/tenant |
-| **Egress gateway** | CONNECT proxy that enforces capability tokens on every outbound TCP connection | Default-deny; allow/deny receipts in audit chain; Nmap/Nuclei routed through proxy |
-| **Worker manager** | Disposable containers with `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges:true`, non-root user | No host access; per-task capability injection; automatic cleanup |
+| **Capability tokens** | Ed25519-signed tokens (TTL ≤ 900 s) carrying tenant, engagement, targets, pinned IPs, allowed ports/protocols/tools, budget | Signed and verifiable offline; token issuance is not wired into the production queue worker |
+| **Egress gateway** | CONNECT proxy that validates supplied capability tokens | Default-deny with allow/deny receipts; production scans are not currently wired to provide tokens |
 | **Evidence signing** | Canonical JSON + Ed25519 manifest; SHA-256 pinned members | Tamper-evident; offline verification; supports control-mapping evidence |
 
 ```mermaid
 flowchart LR
-    CAP["🔐 Capability<br/>Token (Ed25519)"] --> EG["🌐 Egress<br/>Gateway"]
-    CAP --> WM["⚙️ Worker<br/>Manager"]
-    EG -->|CONNECT proxy| TOOLS["Nuclei · nmap · HTTP"]
-    WM -->|disposable container| TOOLS
+    CAP["🔐 Capability<br/>Token (Ed25519)"] --> EG["🌐 Egress<br/>Gateway (component)"]
+    EG -. "not wired to queue worker" .-> TOOLS["Nuclei · nmap · HTTP"]
     TOOLS --> ES["✍️ Evidence<br/>Signing"]
     ES --> BUNDLE["📦 Signed<br/>evidence.zip"]
 ```
@@ -260,9 +257,10 @@ ishastra bundle --verify evidence.zip --jwks jwks.json
 | Environment                | Command                                                        |   Cost   |
 | :------------------------- | :------------------------------------------------------------- | :------: |
 | **Free tier (Oracle)**     | `./scripts/bootstrap-free.sh`                                  | $0/month |
-| **Single-host production** | systemd or Compose, one writer                                 |   Low    |
+| **One command (Compose)**  | `./bootstrap.sh`                                               |   Free   |
+| **Single-host production** | `deploy/single-host` (Compose + Caddy TLS), one writer          |   Low    |
 | **Local dev**              | `docker compose up -d` (after setting the required passwords)  |   Free   |
-| **Kubernetes (Helm)**      | `helm install ishastra ./deploy/helm/ishastra -n ishastra --create-namespace` | Varies |
+| **Kubernetes (Helm; experimental)** | [Chart validation only](docs/deployment/helm.md) | Varies |
 
 <details>
 <summary><b>Free tier: $0/month on Oracle Cloud Always Free</b></summary>
@@ -296,7 +294,7 @@ chmod +x scripts/bootstrap-free.sh
 
 ```bash
 cp .env.example .env
-# Set POSTGRES_PASSWORD and GRAFANA_PASSWORD in .env
+# Set the required database, API, audit, encryption, and Grafana credentials in .env
 docker compose up -d
 # API     → http://localhost:8000
 # Grafana → http://localhost:3000  (log in with GRAFANA_PASSWORD)
@@ -308,8 +306,11 @@ docker compose up -d
 
 | Component | Default | Alternative | Notes |
 | :-------- | :------ | :---------- | :---- |
-| **Database** | **SQLite**, the supported single-host pilot backend | **PostgreSQL** via `ISHASTRA_DB=postgresql://...` and the `postgres` extra | *Experimental.* Schema, RLS and a single-host worker path are tested, but there is no HA or multi-node failover |
-| **Queue** | **`in-process`**, held in memory (a restart loses queued jobs) | **`redis-streams`** via `ISHASTRA_QUEUE_MODE=redis-streams` and `ISHASTRA_REDIS_URL`, for durable work shared by workers | `k8s-jobs` is experimental. See [ARCHITECTURE.md](ARCHITECTURE.md#deployment-constraints) |
+| **Database** | **SQLite** with WAL for local use and supervised single-process pilots | **PostgreSQL** via `ISHASTRA_DATABASE_URL` and the `postgres` extra | The documented production baseline is the single-host Compose deployment. No multi-host HA or automatic failover is supported |
+| **Queue** | **`in-process`** in development; production queue selection follows the configured backend | **`sqlite`**, **`postgres`**, **`redis-streams`**, **`k8s-jobs`** via `ISHASTRA_QUEUE_MODE` | Durable queues do not establish support for multi-host deployment. `k8s-jobs` is experimental. See [ARCHITECTURE.md](ARCHITECTURE.md#deployment-constraints) |
+
+Switching to a durable queue takes one variable: `ISHASTRA_QUEUE_MODE=sqlite` keeps
+queued work across restarts without adding Redis or PostgreSQL to the host.
 
 ## Extend and integrate
 
@@ -344,6 +345,45 @@ Set `ISHASTRA_NOTIFY_WEBHOOK_URL` to POST a JSON summary (job, target, state, ve
 
 </details>
 
+<details>
+<summary><b>Organizations and teams (free, no seat limit)</b></summary>
+
+<br>
+
+An organization is a shared workspace: its members see the same assessments and
+findings without sharing an API key. Every feature is free and unlimited — the
+`pricing` module defines one tier and no gating.
+
+```bash
+# Create an organization (the creator becomes org_admin)
+curl -X POST http://localhost:8000/api/v2/orgs \
+  -H "Authorization: Bearer $ISHASTRA_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"name":"Acme Security"}'
+
+# Add members and teams; roles: viewer < team_member < org_member < team_lead < org_admin
+curl -X POST http://localhost:8000/api/v2/orgs/<org_id>/members \
+  -H "Authorization: Bearer $ISHASTRA_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"user_id":"<member-key-tenant>","role":"org_member"}'
+
+# Bind an assessment to the workspace so the whole team can see it
+curl -X POST http://localhost:8000/api/assess \
+  -H "Authorization: Bearer $ISHASTRA_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"target":"https://staging.example.com","profile":"web","org_id":"<org_id>"}'
+```
+
+| Role | Read the workspace | Submit, cancel, retry, triage | Manage teams and members |
+| :--- | :----------------: | :--------------------------: | :----------------------: |
+| `viewer` | ✅ | ❌ | ❌ |
+| `team_member` | ✅ | ❌ | ❌ |
+| `org_member` | ✅ | ✅ | ❌ |
+| `team_lead` | ✅ | ✅ | ✅ teams |
+| `org_admin` | ✅ | ✅ | ✅ |
+
+The submitter always keeps access to their own job, whatever their role. Team
+and org tables are created automatically at startup; no migration step.
+
+</details>
+
 ## Documentation
 
 | | Guide | |
@@ -352,6 +392,7 @@ Set `ISHASTRA_NOTIFY_WEBHOOK_URL` to POST a JSON summary (job, target, state, ve
 | 🏗️ | [Architecture](ARCHITECTURE.md) | System design and deployment constraints |
 | 🛡️ | [Scope Gate Deep Dive](docs/scope-gate/concepts.md) | How authorization decisions are made |
 | 🔌 | [Adapter Development](docs/adapters/custom.md) | Build your own adapter |
+| 🌍 | [Ecosystem](docs/ecosystem.md) | How nuclei, ZAP, Trivy, Semgrep and OpenVAS fit, and how to import their results |
 | 📦 | [Deployment Guide](DEPLOYMENT.md) | Deploy beyond the demo |
 | 🏭 | [Production Deployment & Readiness](docs/quickstart/production.md) | What to know before promising uptime |
 | 💸 | [Free-Tier Deployment](docs/deployment/free-tier.md) | The $0/month path |
@@ -384,22 +425,28 @@ Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for:
 These are stated so nobody builds against guarantees that do not exist. The
 full list lives in [CLAIMS.md](CLAIMS.md).
 
-- **Single-writer database.** One worker lease holder per database; no clustering
-  or automated failover. PostgreSQL multi-node HA is not supported.
-- **SQLite is the pilot backend.** PostgreSQL is supported single-host only;
-  multi-node or HA PostgreSQL is not supported by core code.
+- **Single-host production baseline.** The PostgreSQL Compose deployment has
+  no HA, automatic failover, or multi-host operational guarantee. See
+  [multi-node HA](docs/operations/multi-node-ha.md), which explicitly states
+  that topology is unsupported.
+- **SQLite is for local use and supervised pilots.** PostgreSQL is the
+  documented single-host production baseline; multi-host deployment and
+  failover are not supported.
 - **No third-party security audit or certification.** TLA+ model checking (6
   invariants, 21.4M states) and adversarial tests are evidence, not a
   penetration test. No SOC 2, ISO 27001, or PCI DSS certificate.
 - **Compliance docs are control mappings, not certifications.**
   `docs/compliance/*` maps controls to features; no auditor-issued certificate
   exists.
-- **External tools require the egress gateway.** nmap, nikto, and sqlmap refuse
-  to run without it; they still execute on the worker host after the check (no
-  sandbox). Plugin adapters may declare `enforcement="none"`.
-- **No soak or multi-node performance data.** Single-machine baselines exist in
-  [docs/reliability.md](docs/reliability.md). Soak CI job and regression
-  detection script exist but have no baseline artifact yet.
+- **Compose is network-contained, not per-assessment isolated.** Docker
+  networks block direct target egress from the API, and PostgreSQL queue
+  consumers issue job-bound gateway capability tokens. Assessments share the
+  API process; Kubernetes Jobs provide separate pods with runtime isolation
+  and NetworkPolicy controls.
+- **No multi-node performance data.** Single-machine baselines exist in
+  [docs/reliability.md](docs/reliability.md), including a 1-hour CI paced soak
+  (67,118 jobs, 18.65 jobs/s, 0 failed, 0 timed out). The Locust 100-VU soak
+  has not run.
 - **`k8s-jobs` queue is experimental.** Integration tests exist but are skipped
   without a cluster. Not the default queue mode.
 - **`redis-streams` queue mode needs a live Redis to test.** Its integration

@@ -172,10 +172,15 @@ jobs:
 
       - name: Validate docker-compose files
         env:
-          # Validation-only values; docker-compose.yml intentionally has no defaults.
+          # Validation-only values; production Compose files have no defaults.
           POSTGRES_PASSWORD: ci-compose-postgres-password
+          ISHASTRA_APP_PASSWORD: ci-compose-runtime-password
           GRAFANA_PASSWORD: ci-compose-grafana-password
           KEYCLOAK_ADMIN_PASSWORD: ci-compose-keycloak-password
+          ISHASTRA_API_KEY: ci-compose-api-key-0123456789abcdef
+          ISHASTRA_AUDIT_HMAC_KEY: ci-compose-audit-key-0123456789abcdef
+          ISHASTRA_ENCRYPTION_KEY: Y2ktY29tcG9zZS1lbmNyeXB0aW9uLWtleS0wMTIzNDU2Nzg5YWJjZA==
+          SITE_ADDRESS: localhost
         run: |
           docker compose config --quiet
           docker compose -f deploy/single-host/compose.yaml config --quiet

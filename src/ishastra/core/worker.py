@@ -37,6 +37,7 @@ PROCESS_STARTED_AT = time.time()
 
 _MEMORY_CHECK_INTERVAL = 25
 _jobs_since_mem_check = 0
+_over_memory_limit = False
 
 
 def _worker_settings() -> Settings:
@@ -334,31 +335,54 @@ class AssessmentWorker:
                 loop.close()
             asyncio.set_event_loop(None)
 
+    @staticmethod
+    def _current_rss_mb() -> float:
+        """Resident memory now, not the process high-water mark.
+
+        ``ru_maxrss`` only ever grows, so comparing it against a limit would
+        report "exceeded" forever after a single spike. /proc is exact on
+        Linux; other platforms fall back to the peak.
+        """
+        try:
+            with open("/proc/self/statm", encoding="ascii") as handle:
+                resident_pages = int(handle.read().split()[1])
+            return resident_pages * os.sysconf("SC_PAGE_SIZE") / (1024 * 1024)
+        except (OSError, ValueError, IndexError):
+            import resource
+            import sys
+
+            peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            return peak / (1024 * 1024) if sys.platform == "darwin" else peak / 1024
+
     def _maybe_check_memory(self) -> None:
-        """Periodically check RSS and trigger GC if over limit."""
-        global _jobs_since_mem_check
+        """Sample RSS every N jobs and collect garbage past the soft limit.
+
+        Soft by design: it reclaims memory and warns once, it never kills a
+        running assessment. The hard limit belongs to the container or unit
+        that runs this process (compose/Helm ``memory`` limits).
+        """
+        global _jobs_since_mem_check, _over_memory_limit
         _jobs_since_mem_check += 1
         if _jobs_since_mem_check < _MEMORY_CHECK_INTERVAL:
             return
         _jobs_since_mem_check = 0
         try:
-            import resource
-            import sys
-
-            rusage = resource.getrusage(resource.RUSAGE_SELF)
-
-            if sys.platform == "darwin":
-                rss_mb = rusage.ru_maxrss / (1024 * 1024)
-            else:
-                rss_mb = rusage.ru_maxrss / 1024
             limit_mb = _worker_settings().worker_memory_mb
+            if limit_mb <= 0:
+                return
+            rss_mb = self._current_rss_mb()
             if rss_mb > limit_mb:
-                log.warning(
-                    "Worker RSS %.1f MB exceeds limit %d MB; forcing GC",
-                    rss_mb,
-                    limit_mb,
-                )
+                if not _over_memory_limit:
+                    log.warning(
+                        "Worker RSS %.1f MB is over the %d MB soft limit; collecting garbage",
+                        rss_mb,
+                        limit_mb,
+                    )
+                    _over_memory_limit = True
                 gc.collect()
+            elif _over_memory_limit:
+                log.info("Worker RSS back under the soft limit (%.1f MB of %d MB)", rss_mb, limit_mb)
+                _over_memory_limit = False
         except Exception:
             pass
 

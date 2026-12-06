@@ -1,8 +1,8 @@
 # Claims and Verification Status
 
-**Version:** 4.0.0 · **Last updated:** 2026-12-01
+**Version:** 4.0.0 · **Last updated:** 2026-12-06
 
-This document records every claim made by the project and its verification status. It is the single source of truth for what is **verified**, what is **partial**, and what is **unverified**. Consumers (operators, auditors, insurers) should treat **UNVERIFIED** claims as aspirational only — they represent design intent, not demonstrated reality.
+This document records material product claims and their verification status. It is the reference for what is **verified**, **partial**, or **unsupported**; it is not an exhaustive audit or certification. Consumers should treat **UNVERIFIED** claims as aspirational only and review the stated limits before relying on them.
 
 ---
 
@@ -28,10 +28,11 @@ This document records every claim made by the project and its verification statu
 | Scope document signing (Ed25519) | ✅ VERIFIED | `src/ishastra/core/scope_signing.py`, `tests/unit/test_scope_signing.py` |
 | Break-glass dual approval | ✅ VERIFIED | `src/ishastra/core/scope_breakglass.py`, `tests/unit/test_scope_breakglass.py` |
 | Capability tokens (Ed25519 JWT, TTL ≤ 900s) | ✅ VERIFIED | `src/ishastra/core/capability.py`, `tests/unit/test_capability.py` |
+| Capability key provisioning for the gateway | ✅ VERIFIED | `ishastra gateway-keys` writes `capability-private.key`/`capability-public.key` in the bare-base64 format `gateway.main()` loads; idempotent so an init container can run it on every start |
 | Token revocation by job/engagement/tenant | ✅ VERIFIED | `src/ishastra/core/capability.py:revoke_*` |
 | Egress gateway enforces capability tokens | ✅ VERIFIED | `src/ishastra/core/egress_gateway.py`, `tests/unit/test_egress_gateway.py` |
 | External tools (Nuclei) routed through proxy | ✅ VERIFIED | `src/ishastra/adapters/builtin.py:NucleiAdapter` |
-| nmap/nikto/sqlmap require gateway (refuse direct) | ✅ VERIFIED | All three declare `enforcement="proxy"` and call `_require_gateway()` before any process starts; `tests/unit/test_adapters.py::TestExternalToolGatewayRequired::test_{nmap,nikto,sqlmap}_refuses_without_gateway` assert no tool is spawned. They still run on the worker host after the check (no sandbox), so isolation depends on the deployed gateway. |
+| nmap/nikto/sqlmap require gateway (refuse direct) | ✅ VERIFIED | All three declare `enforcement="proxy"` and call `_require_gateway()` before any process starts; `tests/unit/test_adapters.py::TestExternalToolGatewayRequired::test_{nmap,nikto,sqlmap}_refuses_without_gateway` assert no tool is spawned. This checks gateway URL presence only; production queue workers do not currently issue or attach capability tokens, and tools are not sandboxed. |
 
 ### 2. Audit Chain and Evidence
 
@@ -47,14 +48,19 @@ This document records every claim made by the project and its verification statu
 
 | Claim | Status | Evidence |
 |-------|--------|----------|
-| SQLite is the pilot backend | ✅ VERIFIED | Default in CI, `tests/` all pass with SQLite |
-| PostgreSQL single-host support | ✅ VERIFIED | `tests/` pass with `ISHASTRA_DB=postgresql://...`, `src/ishastra/core/store.py` |
-| PostgreSQL multi-node / HA / automated failover | ❌ UNVERIFIED | No multi-node tests, no failover automation in core code. `src/ishastra/core/pg_queue.py` uses `FOR UPDATE SKIP LOCKED` but no HA controller. |
+| SQLite local and supervised pilot backend | ✅ VERIFIED | Default backend; SQLite unit and integration coverage |
+| PostgreSQL single-host deployment | ✅ VERIFIED | PostgreSQL integration coverage and `deploy/single-host/compose.yaml`; runtime role is separate from the migration owner |
+| PostgreSQL multi-node / HA / automated failover | ❌ UNSUPPORTED | `FOR UPDATE SKIP LOCKED` supports concurrent queue claims but does not provide application HA, multi-node scheduling, or automatic failover. See `docs/operations/multi-node-ha.md`. |
+| Kubernetes production topology / multiple API replicas | ❌ UNSUPPORTED | Helm/Kustomize artifacts exist, but render/lint checks do not establish supported runtime behavior or HA; see `docs/deployment/kubernetes.md`. |
 | Worker lease fencing (monotonic tokens) | ✅ VERIFIED | `src/ishastra/core/store.py:fencing_token`, `tests/unit/test_lease_fencing.py` |
-| Automated failover via lease expiry | ✅ VERIFIED | TLA+ `RevocationFreshness` invariant, lease tests |
+| Cross-host failover via lease expiry | ❌ UNSUPPORTED | A worker lease or durable queue does not provide a multi-host failover controller or prevent split-brain across independent databases. |
 | `k8s-jobs` queue mode | ⚠️ PARTIAL | Integration tests exist (`tests/integration/test_k8s_jobs.py`) but marked `k8s` and skipped without cluster. Helm chart supports it. Not default. |
-| `redis-streams` queue mode | ⚠️ PARTIAL | Code exists (`src/ishastra/core/redis_queue.py`) but no integration tests in CI. |
+| `redis-streams` queue mode | ⚠️ PARTIAL | Queue implementation and functional tests exist (`src/ishastra/core/redis_queue.py`, `tests/unit/test_redis_queue.py`); this does not establish production HA, throughput, or recovery guarantees. |
 | `in-process` queue mode | ✅ VERIFIED | Default, all unit tests use it. |
+| Organizations, teams, memberships (free, unlimited) | ✅ VERIFIED | `src/ishastra/core/organizations.py`, `tests/unit/test_organizations.py` (84 tests) |
+| Organization schema creation | ✅ VERIFIED | Core database migrations create `organizations`, `teams`, and `memberships` before the restricted runtime role starts; covered by the `migrate` CLI test |
+| Assessments scoped to an organization workspace | ✅ VERIFIED | `jobs.org_id` (migration 31 SQLite / 35 PostgreSQL), `store.list_jobs(org_ids=…)`, `tests/unit/test_org_workspace.py` |
+| Membership roles gate organization writes | ✅ VERIFIED | `require_org_job_access()` — `viewer`/`team_member` read-only, `org_member`+ may write, submitter always allowed; same test file |
 | Multi-tenant API isolation (RLS) | ✅ VERIFIED | `src/ishastra/api/middleware.py:RLSTenantMiddleware`, `src/ishastra/core/pg_rls.py`. `tests/test_rls.py` integration tests run in CI `test-multi-tenant` job with PostgreSQL service. |
 | Free-tier Oracle Cloud deployment | ⚠️ PARTIAL | `scripts/bootstrap-free.sh` exists but not tested in CI. ARM architecture not validated in CI. |
 
@@ -73,7 +79,7 @@ This document records every claim made by the project and its verification statu
 |-------|--------|----------|
 | **Third-party security audit / penetration test** | ❌ UNVERIFIED | No third-party audit performed. TLA+ and adversarial tests are evidence, not a pentest. |
 | **SOC 2 / ISO 27001 / PCI DSS certification** | ❌ UNVERIFIED | `docs/compliance/*` maps controls to clauses. No certificate issued by any auditor. |
-| **NIST 800-53 control mapping** | ✅ VERIFIED | `docs/compliance/nist-800-53.md` maps controls to IshAstra features. Mapping only — no certification. |
+| **NIST 800-53 control crosswalk** | ⚠️ PARTIAL | `docs/compliance/nist.md` is an informational crosswalk only; it is not a control assessment or certification. |
 | **NIS2 / NRB / NTA / NCSP compliance evidence** | ⚠️ PARTIAL | `ishastra evidence` CLI generates evidence packs for NRB/NTA/NCSP frameworks. Evidence generation is implemented; acceptance by regulators is UNVERIFIED. |
 
 ### 6. Performance and Scale
@@ -81,7 +87,8 @@ This document records every claim made by the project and its verification statu
 | Claim | Status | Evidence |
 |-------|--------|----------|
 | Single-machine baseline performance | ✅ VERIFIED | `scripts/detection_benchmark.py`, `docs/reliability.md` |
-| Soak test (100 VU, 1h) | ⚠️ PARTIAL | `scripts/locustfile.py` created, CI job `benchmark-soak` added but not yet run in CI history. |
+| Paced assessment soak (20 jobs/s, 1h) | ✅ VERIFIED | CI `soak-paced-assessment` run [47469285362](https://github.com/hacker-194/IshAstra/actions/runs/47469285362): 67,118 jobs, 18.65 jobs/s, p95 1,496.7 ms, 0 failed, 0 timed out; artifact `soak-paced-results` copied to `docs/benchmarks/soak-1h-2026-12-05.txt`. |
+| Soak test (100 VU, 1h) | ⚠️ PARTIAL | `scripts/locustfile.py` and CI job `benchmark-soak` exist but have not run. |
 | Benchmark regression detection (15% threshold) | ⚠️ PARTIAL | `scripts/benchmark_regression.py` created, CI job `benchmark-regression` added but no baseline artifact exists yet. |
 | Multi-node / horizontal scaling | ❌ UNVERIFIED | No multi-node tests. `k8s-jobs` is experimental. Worker lease is single-writer. |
 
@@ -109,7 +116,8 @@ This document records every claim made by the project and its verification statu
 | Claim | Status | Evidence |
 |-------|--------|----------|
 | Bounded queues with backpressure | ✅ VERIFIED | `Worker` uses `queue.Queue(maxsize=N)` and raises `AssessmentQueueFull` on overflow |
-| Per-worker memory limits | ✅ VERIFIED | `Worker._maybe_check_memory()` reads RSS via `resource.getrusage` and forces GC above `worker_memory_mb` |
+| Durable queue survives restart | ✅ VERIFIED | `sqlite_queue.py` (WAL) and `pg_queue.py` (`FOR UPDATE SKIP LOCKED`, visibility timeout, retries); `tests/unit/test_pg_queue.py` |
+| Per-worker memory soft limit | ⚠️ PARTIAL | `Worker._maybe_check_memory()` samples **current** RSS (from `/proc/self/statm` on Linux) every 25 jobs, warns once and collects garbage above `ISHASTRA_WORKER_MEMORY_MB`. It does not hard-cap or kill work: the hard ceiling is the container or systemd memory limit |
 | HTTP response size limits | ✅ VERIFIED | `ISHASTRA_MAX_BODY_BYTES` config, enforced in API middleware |
 | Scanner output limits | ✅ VERIFIED | Truncation with warnings when output exceeds thresholds |
 | Evidence bundle verification | ✅ VERIFIED | `core/bundle.py` `verify_bundle()`, used by `ishastra bundle --verify` |

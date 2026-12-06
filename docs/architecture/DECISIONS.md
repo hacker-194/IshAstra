@@ -33,9 +33,10 @@ chain's serialization assumptions.
 lease; on restart, mark rows left `queued`/`running` as failed rather than
 replaying them. WAL plus a 10 s busy timeout keeps readers non-blocking.
 
-**Consequence.** No HA, no rolling deploy without a maintenance window. Scaling
-out means `ISHASTRA_QUEUE=redis-streams` with a shared database that supports
-concurrent writers (PostgreSQL), both marked experimental.
+**Consequence.** SQLite has no HA or multi-process coordination. PostgreSQL
+provides a durable queue and is used by the documented single-host deployment,
+but that does not make multi-host scheduling, HA, or automatic failover
+supported.
 
 ## ADR-002: Redirects are evidence, not navigation
 
@@ -135,20 +136,18 @@ preflight runs first; any exception removes the temporary file.
 **Consequence.** The target is either the old file or the complete new one.
 fsync covers process and host crashes; it does not make the check-then-write
 window on disk capacity atomic, so a disk that fills between preflight and
-write still raises -- with the old file intact and no partial target. The
-preflight adds `ISHASTRA_DISK_RESERVE_MB` (default 64) to the required space,
-so a successful write leaves working headroom.
+write still raises -- with the old file intact and no partial target.
 
 ## Risk register
 
 | Risk | Severity | Current mitigation | Residual / next step |
 |------|----------|--------------------|----------------------|
-| Database/Redis failover is external; no combined node-loss test | High | App tier is active-active (`values-ha.yaml`); Redis consumer groups / PostgreSQL `SKIP LOCKED` claims; scheduler leader election with fencing; warm-standby drill (`scripts/dr_drill.py`, CI `dr-drill`, 8.8–14.1 ms process RTO on SQLite) | Managed or Patroni/Sentinel-backed data services; multi-node chaos exercise |
+| No supported multi-node deployment or automatic failover | High | Single-host PostgreSQL Compose path and SQLite pilot path; queue mechanics do not imply HA | Add multi-node support only after a defined topology, failure-injection tests, and operator runbooks |
 | Disk exhaustion during evidence/DB growth | Medium | 256 MiB bundle ceiling; DB row retention; SQLite page reclaim via `vacuum` | Wire `check_disk_space_safe()` before bundle/artifact writes (ADR-005) |
 | Memory guard portability | Low | Linux reads current RSS (`/proc/self/statm`); macOS/Windows fall back to peak | Add a platform API if live RSS is needed there |
 | Per-host resolution budget caps scan throughput | Resolved (measured) | Job cache + 5 s positive TTL: 30/s completed 503/503; 120 s sustained run completed 2232/2232 with 0 failures | Re-measure above ~64 distinct hosts/s or if the TTL is disabled; the budget still protects cache misses |
 | In-process queue loses waiting jobs on crash | Medium | Jobs re-marked failed on restart; `redis-streams` opt-in | Promote `redis-streams` after its CI job has a green history |
-| `k8s-jobs` and PostgreSQL paths are experimental | Medium | Clearly labelled; single-host path tested | Soak and failure-injection before production claims |
+| `k8s-jobs` remains experimental; PostgreSQL multi-host use is unsupported | Medium | PostgreSQL single-host path is tested; unsupported topologies are documented | Soak and failure-injection before any broader production claim |
 | No third-party security audit | High (procurement) | Internal threat model, tests, TLA+ for scope gate | External audit/pentest (out of repo scope) |
 | Package not yet on PyPI | Low | Wheel builds and smoke-tests in CI; release workflow ready | Cut a `v*` tag |
 | Redirect/open-redirect analysis is manual | Low | Redirects never followed (ADR-002) | Optional manual checklist entry |

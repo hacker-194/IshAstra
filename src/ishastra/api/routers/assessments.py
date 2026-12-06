@@ -21,9 +21,11 @@ from ishastra.api.deps import (
     audit_async,
     check_scope_or_raise_async,
     check_target_or_raise,
+    deny_async,
     require_auth,
     tenant_filter,
     tenant_scope_async,
+    visible_org_ids,
 )
 from ishastra.api.deps import settings as deps_settings
 from ishastra.api.schemas import (
@@ -247,6 +249,17 @@ async def create_assessment(
 
     actor = tenant["tenant_id"]
 
+    org_id = (req.org_id or "").strip()
+    if org_id:
+        from ishastra.core import organizations
+
+        if not await organizations.user_has_org_access(actor, org_id, "org_member"):
+            await deny_async(
+                tenant,
+                "org_write_denied",
+                f"Requires the org_member role to submit work to organization {org_id}",
+            )
+
     job_policy = {}
     if req.auth is not None:
         if not deps_settings.encryption_key:
@@ -281,6 +294,7 @@ async def create_assessment(
             idempotency_key=key,
             policy=job_policy or None,
         )
+        job.org_id = org_id
         try:
             result = await record_job(job, tenant)
             result["deduplicated"] = False
@@ -309,6 +323,7 @@ async def create_assessment(
         idempotency_key=key,
         policy=job_policy or None,
     )
+    job.org_id = org_id
     try:
         await store.save_job(job, tenant=actor)
     except store.JobConflict:
@@ -375,8 +390,14 @@ async def list_assessments(
     page_size: int = Query(default=20, ge=1, le=100),
     tenant: Tenant = Depends(require_auth),
 ) -> Page[JobSummaryResponse]:
-    rows = await store.list_jobs(tenant=tenant_filter(tenant), limit=page_size, offset=(page - 1) * page_size)
-    total = await store.count_jobs(tenant=tenant_filter(tenant))
+    org_ids = await visible_org_ids(tenant)
+    rows = await store.list_jobs(
+        tenant=tenant_filter(tenant),
+        org_ids=org_ids,
+        limit=page_size,
+        offset=(page - 1) * page_size,
+    )
+    total = await store.count_jobs(tenant=tenant_filter(tenant), org_ids=org_ids)
     items = [
         JobSummaryResponse(
             id=row["id"],
@@ -405,11 +426,44 @@ async def list_assessments(
     )
 
 
-async def _get_job_or_404(job_id: str, tenant: Tenant) -> dict[str, Any]:
+async def require_org_job_access(job: dict[str, Any], tenant: Tenant, *, write: bool) -> None:
+    """Refuse a member whose organization role is below the action's bar.
 
-    job = await store.get_job(job_id, tenant=tenant_filter(tenant))
+    A job bound to an organization is shared: any member may read it, only
+    ``org_member`` and above may change it, and a ``viewer`` is read-only.
+    Administrators and the job's own submitter are never restricted.
+    """
+    org_id = job.get("org_id") or ""
+    if not org_id or tenant.get("global_admin") or tenant.get("admin"):
+        return
+    if job.get("tenant") == tenant["tenant_id"]:
+        return
+    from ishastra.core import organizations
+
+    required = "org_member" if write else "viewer"
+    if not await organizations.user_has_org_access(tenant["tenant_id"], org_id, required):
+        await deny_async(
+            tenant,
+            "org_access_denied",
+            f"Requires the {required} role in organization {org_id}",
+        )
+
+
+def _owner_tenant(job: dict[str, Any], tenant: Tenant) -> str:
+    """Tenant that owns the job's rows (findings, remediation events).
+
+    A job read from an organization workspace belongs to whoever submitted it,
+    not to the member reading it.
+    """
+    return job.get("tenant") or (tenant_filter(tenant) or tenant["tenant_id"])
+
+
+async def _get_job_or_404(job_id: str, tenant: Tenant, *, write: bool = False) -> dict[str, Any]:
+    """Load a job the caller can see, else 404/403 without revealing which."""
+    job = await store.get_job(job_id, tenant=tenant_filter(tenant), org_ids=await visible_org_ids(tenant))
     if job is None:
         raise HTTPException(status_code=404, detail="Unknown job")
+    await require_org_job_access(job, tenant, write=write)
     return job
 
 
@@ -420,8 +474,8 @@ async def get_assessment(job_id: str, tenant: Tenant = Depends(require_auth)) ->
 
 @router.get("/assess/{job_id}/sarif")
 async def get_sarif(job_id: str, tenant: Tenant = Depends(require_auth)) -> JSONResponse:
-    await _get_job_or_404(job_id, tenant)
-    findings = await store.get_findings(job_id, tenant=tenant_filter(tenant))
+    job = await _get_job_or_404(job_id, tenant)
+    findings = await store.get_findings(job_id, tenant=_owner_tenant(job, tenant))
     return JSONResponse(content=to_sarif(findings), media_type="application/sarif+json")
 
 
@@ -438,7 +492,7 @@ async def update_finding_status(
     The finding lifecycle is enforced server-side, so a client cannot skip from
     ``new`` straight to ``closed`` or reopen a closed finding.
     """
-    job = await _get_job_or_404(job_id, tenant)
+    job = await _get_job_or_404(job_id, tenant, write=True)
     if job["state"] in _ACTIVE_STATES:
         raise HTTPException(status_code=409, detail="Wait for the assessment to finish before triaging")
     if not re.fullmatch(r"[0-9a-f]{32}", fingerprint):
@@ -451,7 +505,7 @@ async def update_finding_status(
         updated = await store.update_finding_status(
             job_id,
             fingerprint,
-            tenant=tenant_filter(tenant),
+            tenant=_owner_tenant(job, tenant),
             to_status=update.status,
             actor=tenant["tenant_id"],
             note=redact_text(update.note) if update.note else "",
@@ -514,7 +568,7 @@ async def update_finding_remediation(
     _csrf: bool = Depends(validate_csrf_token),
 ) -> dict[str, Any]:
     """Assign an owner/deadline or record a time-boxed risk exception."""
-    job = await _get_job_or_404(job_id, tenant)
+    job = await _get_job_or_404(job_id, tenant, write=True)
     if not re.fullmatch(r"[0-9a-f]{32}", fingerprint):
         raise HTTPException(status_code=404, detail="Unknown finding")
     if not any(item["fingerprint"] == fingerprint for item in job.get("findings", [])):
@@ -531,7 +585,7 @@ async def update_finding_remediation(
                 detail="exception_reason and exception_approved_by are required for a risk exception",
             )
     updated = await store.set_finding_remediation(
-        tenant=job["tenant"],
+        tenant=_owner_tenant(job, tenant),
         job_id=job_id,
         fingerprint=fingerprint,
         owner=update.owner.strip(),
@@ -564,11 +618,11 @@ async def cancel_assessment(
     _csrf: bool = Depends(validate_csrf_token),
 ) -> dict[str, Any]:
     """Cancel a queued or running job the caller owns (administrators excepted)."""
-    job = await _get_job_or_404(job_id, tenant)
+    job = await _get_job_or_404(job_id, tenant, write=True)
     if job["state"] not in _ACTIVE_STATES:
         raise HTTPException(status_code=409, detail=f"Job is already {job['state']}")
 
-    persisted = await store.request_cancel(job_id, tenant=tenant_filter(tenant))
+    persisted = await store.request_cancel(job_id, tenant=_owner_tenant(job, tenant))
     signalled = _get_assessment_worker().cancel(job_id)
     if not persisted and not signalled:
         raise HTTPException(status_code=409, detail="Job is not running on this worker")
@@ -597,7 +651,7 @@ async def retry_assessment(
     stripped of credentials — and the new job records ``retry_of``
     so the lineage is auditable.
     """
-    original = await _get_job_or_404(job_id, tenant)
+    original = await _get_job_or_404(job_id, tenant, write=True)
     if original["state"] not in _RETRYABLE_STATES:
         raise HTTPException(
             status_code=409,
@@ -629,8 +683,12 @@ async def retry_assessment(
     )
     job.policy["retry_of"] = job_id
     job.policy["retry_attempt"] = int(original.get("attempts") or 0) + 1
+    # A retry stays in the workspace it came from: another member's retry must
+    # not silently move the assessment into their private tenant.
+    retry_tenant = _owner_tenant(original, tenant)
+    job.org_id = original.get("org_id") or ""
     try:
-        await store.save_job(job, tenant=actor)
+        await store.save_job(job, tenant=retry_tenant)
     except store.JobConflict:
         prior = await _existing_submission(job.idempotency_key, tenant) if job.idempotency_key else None
         if prior is None:
@@ -645,7 +703,7 @@ async def retry_assessment(
     }
 
     def finish(finished: jobs.Job) -> None:
-        record_job_sync(finished, tenant)
+        record_job_sync(finished, {**tenant, "tenant_id": retry_tenant})
 
     try:
         await _get_assessment_worker().submit(job, on_finish=finish)
@@ -653,13 +711,13 @@ async def retry_assessment(
         job.state = jobs.JobState.FAILED
         job.error = str(exc)
         job.finished_at = time.time()
-        await store.save_job(job, tenant=actor)
+        await store.save_job(job, tenant=retry_tenant)
         raise HTTPException(status_code=503, detail="Assessment queue is full — try again shortly") from None
     except WorkerLeaseError as exc:
         job.state = jobs.JobState.FAILED
         job.error = "worker unavailable"
         job.finished_at = time.time()
-        await store.save_job(job, tenant=actor)
+        await store.save_job(job, tenant=retry_tenant)
         raise HTTPException(status_code=503, detail=f"worker unavailable: {exc}") from None
     await audit_async(
         tenant,
@@ -767,7 +825,6 @@ async def build_report(
     }
 
 
-
 @router.get(
     "/assess/{job_id}/report.html",
     response_class=HTMLResponse,
@@ -776,7 +833,7 @@ async def build_report(
 async def get_html_report(job_id: str, tenant: Tenant = Depends(require_auth)) -> HTMLResponse:
     """Self-contained HTML assessment report (evidence pre-redacted)."""
     job = await _get_job_or_404(job_id, tenant)
-    findings = await store.get_findings(job_id, tenant=tenant_filter(tenant))
+    findings = await store.get_findings(job_id, tenant=_owner_tenant(job, tenant))
     authorized = _bound_authorization(job)
     report = {
         "target": job["target"],
@@ -822,7 +879,7 @@ async def get_html_report(job_id: str, tenant: Tenant = Depends(require_auth)) -
 async def get_pdf_report(job_id: str, tenant: Tenant = Depends(require_auth)) -> Response:
     """Professional PDF assessment report generated via WeasyPrint."""
     job = await _get_job_or_404(job_id, tenant)
-    findings = await store.get_findings(job_id, tenant=tenant_filter(tenant))
+    findings = await store.get_findings(job_id, tenant=_owner_tenant(job, tenant))
     authorized = _bound_authorization(job)
 
     try:

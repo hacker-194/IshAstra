@@ -3,8 +3,8 @@
 Generates Ed25519-signed capability tokens for worker authorization.
 Manages signing key rotation and revocation list persistence.
 
-Used by:
-- src/ishastra/control_plane/dispatcher.py (issues tokens for jobs)
+Trusted callers use this API to issue tokens. The production queue worker does
+not currently issue capability tokens.
 
 Data schemas:
 - Reads: Ed25519 private key, Scope from the engagement policy, policy/RoE hashes
@@ -161,7 +161,7 @@ class CapabilityIssuer:
             request_budget: Max HTTP requests worker may make
             bandwidth_limit_mb: Max MB worker may transfer
             pinned_ips: Layer 3 pinned destination IPs, resolved by the
-                dispatcher. Empty means the gateway denies every connection.
+                trusted caller. Empty means the gateway denies every connection.
             ttl_seconds: Token TTL (defaults to config default, max 900s)
 
         Returns:

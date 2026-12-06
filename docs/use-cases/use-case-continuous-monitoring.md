@@ -1,91 +1,45 @@
-# Use case: continuous monitoring (in-process queue mode)
+# Use case: recurring authorized assessments
 
 ## Goal
 
-Run IshAstra on a recurring schedule as a background daemon, re-assessing
-targets at defined intervals and appending new findings to an audit chain.
+Schedule repeat assessments of an authorized target and compare the resulting
+jobs and findings over time.
 
 ## Preconditions
 
-- IshAstra deployment with `ISHASTRA_ENV=production`.
-- Redis is available (or the in-process queue for single-node use).
-- Operator has a long-lived capability token or rotates tokens via the key‑gen
-  workflow.
-- Egress gateway is running if any external tool adapters are configured.
+- The target owner has authorized recurring tests and defined the allowed
+  targets, methods, and schedule.
+- A valid scope and API key are configured.
+- The operator has reviewed the deployment's
+  [egress and isolation limitations](../quickstart/production.md).
 
-## Steps
+## Schedule assessments
 
-1. **Start IshAstra in listener mode**:
+Use the CLI from a trusted runner, or submit jobs to the API from an
+organization-managed scheduler. For example, a scheduled runner can invoke:
 
-   ```bash
-   ISHASTRA_ENV=production \
-   ISHASTRA_QUEUE_MODE=inprocess \
-   ishastra serve --port 8080
-   ```
-   This starts the FastAPI server with a durable in-process job queue.
-2. **Schedule periodic assessments** — Use cron, systemd timer, or a CI
-   pipeline to POST new assessment jobs to the API:
-   `POST /api/v1/scope-assess` with a capability token and target list.
-3. **Each assessment** produces a signed evidence bundle that is appended to
-   the audit chain. The chain receipt is stored in a persistent backend
-   (SQLite by default; PostgreSQL with `--db-url`).
-4. **Retrieve findings** — `GET /api/v1/findings` or `ishastra scope-list`
-   lists all findings, grouped by engagement/tenant.
-
-## CI job snippet (scheduled GitHub Actions)
-
-```yaml
-name: Continuous monitoring
-on:
-  schedule:
-    - cron: '0 2 * * *'  # daily at 02:00 UTC
-jobs:
-  monitor:
-    runs-on: ubuntu-latest
-    env:
-      ISHASTRA_ENV: production
-      ISHASTRA_QUEUE_MODE: inprocess
-      ISHASTRA_GATEWAY_URL: http://127.0.0.1:8080
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v1
-      - name: Install IshAstra
-        run: pip install -e .[dev]
-      - name: Start IshAstra daemon
-        run: |
-          ishastra serve --port 8080 &
-          sleep 5  # wait for startup
-      - name: Schedule a daily assessment
-        run: |
-          python - <<'PY'
-import json, subprocess, os, time
-os.environ.update({
-    "ISHASTRA_ENV": "production",
-    "ISHASTRA_QUEUE_MODE": "inprocess",
-    "ISHASTRA_GATEWAY_URL": "http://127.0.0.1:8080"
-})
-# start server in background
-proc = subprocess.Popen(
-    ["ishastra", "serve", "--port", "8080"],
-    env=os.environ)
-time.sleep(5)  # wait for server to be ready
-# submit assessment
-jwt = "eyJhbGciOiJFZERTQSJ9..."  # valid token for the engagement
-r = subprocess.run(
-    ["curl", "-sS", "-X", "POST",
-     "-H", "Authorization: Bearer jwt",
-     "-H", "Content-Type: application/json",
-     "-d", json.dumps({"targets": ["https://example.com"]})],
-    env={**os.environ, "ISHASTRA_ENV": "production",
-         "ISHASTRA_GATEWAY_URL": "http://127.0.0.1:8080"})
-assert r.returncode == 0, f"assessment POST failed: {r.stdout} {r.stderr}"
-# wait for job completion
-time.sleep(3)
-# verify evidence was appended
-subprocess.run(["ishastra", "scope-list"], check=True)
-PY
-      - name: Stop daemon
-        if: always()
-        run: |
-          pkill -f "ishastra serve" || true
+```bash
+ishastra assess run \
+  --target https://authorized.example.com \
+  --scope scope.json \
+  --profile web \
+  --output findings.sarif
 ```
+
+For API submission, send a Bearer API key to `POST /api/assess` with the
+authorized `target` and desired `profile`; see the
+[Assessments API](../api/assessments.md). Configure the scheduler, credential
+rotation, retry policy, and result retention in your own environment.
+
+Do not assume the command or API automatically creates a signed evidence ZIP;
+create one separately when required with the
+[bundle workflow](use-case-evidence-signing.md).
+
+## Operational limits
+
+Repeated assessments do not by themselves provide continuous monitoring,
+alerting, or an availability guarantee. The Compose deployment blocks direct
+target egress, and PostgreSQL workers issue job-bound gateway capability
+tokens. Workloads still lack per-assessment containers. Other deployment types
+need independently verified egress
+controls. Review each assessment's coverage and partial results.

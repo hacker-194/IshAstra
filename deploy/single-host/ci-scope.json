@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "program": "CI compose end-to-end",
+  "authorized_by": "GitHub Actions",
+  "authorization_ref": "ci-compose-e2e",
+  "include": ["target.invalid"],
+  "authorized_networks": ["172.16.0.0/12"],
+  "allowed_ports": [80],
+  "allow_broad_networks": false,
+  "expires_at": "2099-12-31T23:59:59Z",
+  "metadata": {
+    "environment": "ci",
+    "description": "Reserved in-scope hostname for configuration-only CI checks; no scan is run"
+  }
+}

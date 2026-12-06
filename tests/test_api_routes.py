@@ -17,11 +17,13 @@ from ishastra.core.scheduler import create_scheduler
 
 
 @pytest_asyncio.fixture
-async def app_with_db(temp_db, scope_file):
+async def app_with_db(temp_db, scope_file, monkeypatch):
     """Create test app with configured database and scope."""
 
     reset_settings()
     api_keys.reset()
+
+    from unittest.mock import AsyncMock, Mock
 
     os.environ["ISHASTRA_DB"] = temp_db
     store.configure(temp_db)
@@ -32,7 +34,14 @@ async def app_with_db(temp_db, scope_file):
     from ishastra.api import deps
     from ishastra.api.app import _bootstrap_admin_key_async
     from ishastra.api.deps import init_http_client
+    from ishastra.api.routers import assessments
     from ishastra.core import policies
+
+    queue = Mock()
+    queue.submit = AsyncMock()
+    queue.cancel.return_value = True
+    queue.cancel_for_policy.return_value = 0
+    monkeypatch.setattr(assessments, "_get_assessment_worker", lambda: queue)
 
     async def bootstrap():
         await init_http_client()

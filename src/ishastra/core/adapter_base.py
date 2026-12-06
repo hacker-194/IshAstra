@@ -147,8 +147,7 @@ VALID_SCAN_MODES = ("connect", "http")
 def validate_contract(adapter: Adapter) -> None:
     """Reject an adapter whose declared contract is empty or out of vocabulary.
 
-    Called by the registry tests today; the dispatcher will call it before an
-    adapter is selected once the enforcement layer lands.
+    Called by registry tests and by callers before selecting an adapter.
     """
     contract = adapter.contract()
     if not isinstance(contract["id"], str) or not contract["id"].strip():

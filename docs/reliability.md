@@ -36,6 +36,34 @@ python scripts/assessment_load_check.py --jobs 20 --submit-concurrency 4 --worke
   writes), not by the gate: the gate accounts for well under 1 ms of the
   ~464 ms job.
 
+## Paced soak
+
+The harness can pace submissions with `--rate` jobs/s and keep at most
+`--in-flight` jobs outstanding; a queue-full `503` is retried with backoff.
+A 60-second local run at 20 jobs/s (4 workers, 32 in flight):
+
+```bash
+python scripts/assessment_load_check.py \
+  --rate 20 --duration 60 --jobs 0 --in-flight 32 --workers 4
+```
+
+| Jobs | Throughput | p50 | p95 | p99 | Limit |
+|---|---|---|---|---|---|
+| **1,117** (60 s, local) | **18.89 jobs/s** | 811.6 ms | 1,495.6 ms | 1,505.3 ms | all `completed`; no `failed`/`timed_out` |
+| **67,118** (1 h, CI) | **18.65 jobs/s** | 846.8 ms | 1,496.7 ms | 1,507.2 ms | 65,348 `completed`, 1,770 `partial`, **0 failed**, **0 timed out** |
+
+The 1-hour `soak-paced-assessment` job in `.github/workflows/soak.yml` ran on
+2026-12-05 and uploaded `soak-paced-results`
+([run](https://github.com/hacker-194/IshAstra/actions/runs/47469285362),
+[artifact copy](benchmarks/soak-1h-2026-12-05.txt)). Its p95 is within 0.1% of
+the 60-second local p95. The 1,770 `partial` jobs are terminal assessment
+results with incomplete coverage, not failed requests; the harness reports no
+`failed` or `timed_out` state.
+
+Keep the rate below the worker throughput. The queue is bounded
+(`ISHASTRA_QUEUE_MAX`, default 128); a faster submission rate correctly gets
+`503` and the harness backs off.
+
 ## Queue behaviour
 
 | Mode | Durability | Concurrency | On worker death |
@@ -68,17 +96,18 @@ holders. A stale lock file from a dead PID is removed on startup.
 - Queue selection and unknown-mode rejection: `tests/unit/test_queue.py`.
 - Redis stream consumption and reclaim: `tests/unit/test_redis_queue.py`.
 - Single-writer/read-only store behaviour: `tests/unit/test_store_read_only.py`.
-- Worker lifecycle and lease: `tests/unit/test_worker_manager.py`.
 - Scheduling: `tests/unit/test_scheduler.py`.
 - Store generation guard (stale pool after reconfigure): `tests/unit/test_store.py`.
+- Paced submission slots: `tests/unit/test_assessment_pacer.py`.
 
-The five suites above (40 tests) pass locally.
+The suites above pass locally; the pacer test has 3 cases.
 
 ## Not measured / not claimed
 
 - No Postgres or Redis throughput run on this machine; those modes were
   exercised functionally by tests and CI, not benchmarked.
-- No sustained soak, no multi-node run, no chaos test during an active scan.
+- The 1-hour paced soak ran in CI; the Locust 100-VU soak and a multi-node
+  run did not. No chaos test during an active scan was run.
 - The assessment benchmark uses the loopback lab; real targets add network time.
 - Numbers vary with CPU, database, adapter mix, and finding volume. Treat the
   table as an order-of-magnitude baseline.

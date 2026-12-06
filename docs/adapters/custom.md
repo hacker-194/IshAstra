@@ -99,15 +99,18 @@ adapter_registry.register(SSHAuditAdapter)
 ### 3. Use via API
 
 ```bash
-curl -X POST https://api.example.com/api/v1/assessments \
+curl -X POST https://api.example.com/api/assess \
   -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "scope_id": "scope-123",
-    "targets": ["ssh://server.example.com"],
-    "adapters": ["ssh_audit"]
+    "target": "https://server.example.com",
+    "profile": "web"
   }'
 ```
+
+The assessment API accepts a target and a built-in profile; it does not accept
+an arbitrary adapter list. A custom adapter must be registered and integrated
+into the running application by the deployment before a request can use it.
 
 ---
 

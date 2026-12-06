@@ -1,72 +1,36 @@
-# Use case: evidence signing and verification
+# Use case: evidence bundle signing and verification
 
 ## Goal
 
-Collect findings, sign them as a canonical JSON bundle, and verify the signature
-offline without depending on any external service.
+Create a signed, hash-pinned bundle for an assessment and verify that bundle
+offline.
 
 ## Preconditions
 
-- IshAstra deployment has an Ed25519 key pair configured (`ISHASTRA_ENCRYPTION_KEY`
-  for the signing key).
-- Evidence has been collected from one or more assessments.
+- The assessment job and findings are stored in the IshAstra database.
+- You have an Ed25519 evidence-signing private key in PEM format and its public
+  key/JWKS. Keep private signing material in a secret manager or other
+  restricted location; do not use `ISHASTRA_ENCRYPTION_KEY` as a signing key.
 
-## Steps
+## Create and verify a bundle
 
-1. **Collect evidence** — Run an assessment and produce a `findings.json` file.
-2. **Sign the evidence**:
+```bash
+ishastra bundle \
+  --job JOB_ID \
+  --tenant TENANT_ID \
+  --scope scope.json \
+  --key evidence-signing-key.pem \
+  --kid evidence-key-1 \
+  --out evidence.zip
 
-   ```bash
-   ishastra evidence-sign \
-     --input findings.json \
-     --output evidence.zip
-   ```
-   This writes canonical JSON + Ed25519 manifest, SHA-256-pinned members.
-3. **Verify the signature offline** — No internet, no IshAstra process needed:
-
-   ```bash
-   ishastra verify evidence.zip
-   ```
-
-   The command checks the manifest hash chain and reports `OK` or fails if
-   any member hash has been altered.
-
-## CI job snippet (GitHub Actions)
-
-```yaml
-name: Evidence signing
-on:
-  workflow_dispatch:
-    inputs:
-      findings:
-        description: 'Base64-encoded findings JSON'
-        required: true
-jobs:
-  sign:
-    runs-on: ubuntu-latest
-    env:
-      ISHASTRA_ENV: production
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v1
-      - name: Install IshAstra
-        run: pip install -e .[dev]
-      - name: Sign evidence
-        env:
-          FINDINGS_B64: '${{ github.event.inputs.findings }}'
-        run: |
-          python - <<'PY'
-import base64, json, subprocess, os
-findings = json.loads(base64.b64decode(os.environ["FINDINGS_B64"]))
-with open("findings.json", "w") as f:
-    json.dump(findings, f, sort_keys=True)
-r = subprocess.run(["ishastra", "evidence-sign",
-                    "--input", "findings.json",
-                    "--output", "evidence.zip"],
-                       env={**os.environ, "ISHASTRA_ENV": "production"})
-assert r.returncode == 0, "signing failed"
-PY
-      - name: Verify evidence
-        run: |
-          ishastra verify evidence.zip
+ishastra bundle --verify evidence.zip --jwks evidence-signing-jwks.json
 ```
+
+The bundle contains assessment evidence and a signed manifest with hashes for
+its members. Verification checks the bundle and its signature; pin or otherwise
+validate the expected issuer key as part of your evidence-handling process.
+
+`ishastra verify` is for IshAstra Proof JSON packs, not evidence ZIP bundles.
+Run `ishastra bundle --help` for bundle options and see the
+[proof-chain documentation](../architecture/proof-chain.md) for the distinct
+formats.

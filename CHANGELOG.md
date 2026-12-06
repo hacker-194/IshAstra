@@ -1,5 +1,79 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Organizations are a real shared workspace.** A job can be submitted with
+  `org_id`; every active member of that organization then sees it in
+  `GET /api/assess`, `.. /sarif`, `../report.html` and `../report.pdf` without
+  sharing an API key. Roles gate writes: `viewer` and `team_member` are
+  read-only, `org_member` and above may submit, cancel, retry and triage, and
+  the submitter never loses access to their own job. `jobs.org_id` is added by
+  migration 31 (SQLite) / 35 (PostgreSQL).
+- `docs/ecosystem.md` documents how nuclei, OWASP ZAP, OpenVAS, Trivy, Semgrep
+  and DefectDojo work, where each one's free tier stops, and how to import
+  their output instead of duplicating them.
+- `ishastra gateway-keys` writes the Ed25519 keypair the egress gateway loads.
+  Until now the gateway refused to start without a key file and nothing in the
+  CLI produced one. It is idempotent, so a Compose init container can run it on
+  every start without rotating keys that live tokens were issued with.
+
+### Fixed
+
+- **Organizations could not work on a real deployment.** The hierarchy
+  migrations were versioned on the core schema's `PRAGMA user_version`, so on
+  any database the core migrations had already brought to version 30 they
+  applied nothing and every `/api/v2/orgs` call answered "no such table". The
+  runner now keeps its own marker in `settings`, applies at application
+  startup, and is idempotent; a re-run keeps existing organizations.
+- **`ISHASTRA_ENV=production` with SQLite failed to start.** The queue defaulted
+  to `postgres` from the environment alone, so the zero-dependency single-host
+  configuration the README recommends died in the application lifespan with
+  "PostgresAssessmentQueue requires a PostgreSQL database". Production now
+  chooses the queue from the configured backend: `postgres` for a PostgreSQL
+  DSN, the durable `sqlite` queue otherwise.
+- `docker compose up -d` no longer starts a `worker-manager` service that could
+  never run: it invoked `ishastra worker manager`, which is not a subcommand,
+  and no code constructed `WorkerManager`. The service also used to mount the
+  Docker socket, which is no longer needed.
+- The Compose stack provisions the gateway keypair and the Prometheus bearer
+  token itself, so a first `up` no longer fails on missing files. Prometheus
+  also gets the `alerting.yml` rule file it referenced but was never mounted.
+- `deploy/single-host/compose.yaml` started the API image for its `gateway` and
+  `worker` services (no `command:`), so no proxy and no worker ever ran. It now
+  runs `worker gateway` and `worker`, uses the durable Postgres queue, and
+  gains a healthcheck so Caddy's `service_healthy` dependency can be satisfied.
+- The worker memory guard compared the process high-water mark (`ru_maxrss`),
+  which never decreases, against its limit: one spike made it report "exceeded"
+  on every check forever. It now samples current RSS and warns once per
+  crossing. The claim is documented as a soft limit; the hard ceiling remains
+  the container's memory limit.
+
+### Removed
+
+- Six `Settings` fields nothing read: `app_password`, `vault_path`, the three
+  `slsa_provenance_*` fields, and `evidence_disk_reserve_mb`. The last one also
+  removes `ISHASTRA_DISK_RESERVE_MB`, which `docs/architecture/DECISIONS.md`
+  described as part of the write preflight while no code consumed it.
+- `create_security_headers_middleware()`, a second way to add a middleware that
+  `app.add_middleware(SecurityHeadersMiddleware)` already installs.
+
+### Changed
+
+- README and ARCHITECTURE now describe the queue modes the code actually has
+  (`in-process`, `sqlite`, `redis-streams`, `postgres`, `k8s-jobs`); the README
+  still described an in-process-only pilot. `postgres` is the default when
+  `ISHASTRA_ENV=production`.
+- ROADMAP no longer says PyPI publishing needs a paid card. Publishing uses
+  trusted publishing over OIDC and costs nothing; the remaining step is
+  creating the PyPI project and its publisher once.
+
+### Security
+
+- `.gitignore` covers `*.db.bak` (a real database copy, not a fixture),
+  `examples/keys/` and `deploy/monitoring/prometheus-secrets/`.
+
 ## 4.0.0 - 2026-12-01
 
 ### Added
@@ -188,9 +262,9 @@
 - Live scanner integration tests are opt-in; nmap
   and Nuclei now scan a deterministic loopback lab, and CI installs nmap plus a
   pinned Nuclei v3.11.1 binary and official templates to run both for real.
-- PostgreSQL and the `k8s-jobs` queue remain **opt-in experimental** deployment paths. They
-  now have single-host worker/cancellation validation, but no HA, multi-node
-  scheduling, exactly-once execution or production support commitment.
+- PostgreSQL is supported for the single-host Compose deployment; multi-host
+  operation, HA, and automatic failover remain unsupported. The `k8s-jobs`
+  queue remains experimental.
 - `ISHASTRA_DISABLE_DOCS=1` disables `/docs`, `/redoc` and `/openapi.json` for
   deployments that do not want to expose the schema.
 - Pytest configuration lives in `pyproject.toml` only.

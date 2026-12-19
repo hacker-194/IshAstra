@@ -1,0 +1,31 @@
+# Patroni-enabled PostgreSQL image for IshAstra HA
+# Based on the main Dockerfile with Patroni and etcd client added
+FROM postgres:16-alpine
+
+# Install Patroni and dependencies
+RUN apk add --no-cache \
+    python3 \
+    py3-pip \
+    etcdctl \
+    curl \
+    && pip3 install --no-cache-dir --break-system-packages \
+    patroni[etcd]==3.2.0 \
+    psycopg2-binary==2.9.9
+
+# Copy Patroni configuration template
+COPY deploy/ha/postgres-patroni/patroni.yml.tmpl /etc/patroni.yml.tmpl
+
+# Entry point script to render config and start Patroni
+COPY deploy/ha/postgres-patroni/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+# Create directories
+RUN mkdir -p /var/lib/postgresql/data && \
+    chown -R postgres:postgres /var/lib/postgresql/data
+
+USER postgres
+
+EXPOSE 5432 8008
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["patroni", "/etc/patroni.yml"]

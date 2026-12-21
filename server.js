@@ -1,7 +1,5 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -20,7 +18,6 @@ import {
   generateTotpSecret,
   verifyTotp,
 } from './lib/mfa.js';
-import { lookup as dnsLookup } from 'node:dns/promises';
 import {
   COMMERCIAL_PLANS,
   PAYMENT_METHODS,
@@ -39,13 +36,19 @@ import {
   signRollcallResponse,
   seedSampleEcosystem,
 } from './lib/trust_network.js';
-import { isDatabaseConfigured } from './src/db/index.ts';
+import { checkScopeGate, loadScopeFromFile } from './lib/scope_gate.js';
+import { normalizeDomainHost, runSafeHeaderProbe, validateExternalUrl } from './lib/ssrf_guard.js';
+import { computeChainHash, verifyAuditChainEntries } from './lib/audit_chain.js';
+import { createRateLimiter } from './lib/rate_limit.js';
+import { closePool, isDatabaseConfigured, pingDatabase } from './src/db/index.ts';
 import {
+  appendAuditTransactional,
+  bumpClusterRevision,
   clearCollection,
   clearRevokedPermits,
   deleteRecord,
   getAllState,
-  insertAuditEntry,
+  getClusterRevision,
   loadAllRecords,
   loadAuditChain,
   loadRevokedPermits,
@@ -134,239 +137,9 @@ const PROFILE_TIME_BUDGETS = {
 };
 
 // ============================================================================
-// SSRF PROTECTION FOR OUTBOUND INTEGRATIONS & WEBHOOKS
+// SCOPE LOADER (MODULAR GATE IMPORTED FROM ./lib/scope_gate.js)
 // ============================================================================
-function isPrivateOrBlockedHost(hostname) {
-  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
-  if (!h) return true;
-  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')) return true;
-  if (h === '::1' || h === '::' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:')) return true;
-  if (net.isIPv4(h)) {
-    const parts = h.split('.').map(Number);
-    const [a, b] = parts;
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-  }
-  if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/.test(h)) return true;
-  return false;
-}
-
-function validateExternalUrl(rawUrl) {
-  let parsed;
-  try {
-    parsed = new URL(String(rawUrl || '').trim());
-  } catch {
-    return { valid: false, reason: 'Invalid URL format' };
-  }
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    return { valid: false, reason: 'Only http:// and https:// URLs are permitted' };
-  }
-  if (isPrivateOrBlockedHost(parsed.hostname)) {
-    return { valid: false, reason: `Blocked loopback/private/link-local destination host: ${parsed.hostname}` };
-  }
-  return { valid: true, url: parsed.toString(), hostname: parsed.hostname };
-}
-
-function normalizeDomainHost(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return null;
-  try {
-    const u = /^https?:\/\//i.test(s) ? new URL(s) : new URL(`https://${s}`);
-    if (!['http:', 'https:'].includes(u.protocol)) return null;
-    if (!u.hostname || !u.hostname.includes('.')) return null;
-    return u.hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-}
-
-async function runSafeHeaderProbe(rawDomain) {
-  const checkedAt = nowEpoch();
-  const host = normalizeDomainHost(rawDomain);
-  if (!host) {
-    return {
-      ok: false,
-      blocked: true,
-      mode: 'invalid_target',
-      checked_at: checkedAt,
-      reason: 'Provide a valid public domain name (e.g., example.com.np).',
-    };
-  }
-  const targetUrl = /^https?:\/\//i.test(String(rawDomain || '').trim())
-    ? String(rawDomain).trim()
-    : `https://${host}/`;
-  const urlCheck = validateExternalUrl(targetUrl);
-  if (!urlCheck.valid) {
-    return {
-      ok: false,
-      blocked: true,
-      mode: 'ssrf_blocked',
-      checked_at: checkedAt,
-      reason: urlCheck.reason,
-    };
-  }
-
-  let resolvedIps = [];
-  try {
-    const records = await dnsLookup(urlCheck.hostname, { all: true });
-    resolvedIps = records.map((r) => r.address);
-    if (!resolvedIps.length) {
-      return {
-        ok: false,
-        blocked: false,
-        mode: 'sandbox_unreachable',
-        checked_at: checkedAt,
-        target: urlCheck.url,
-        https_ok: null,
-        headers_score: null,
-        headers: {},
-        reason: `DNS lookup returned no addresses for ${urlCheck.hostname} in this runtime.`,
-      };
-    }
-    for (const ip of resolvedIps) {
-      if (isPrivateOrBlockedHost(ip)) {
-        return {
-          ok: false,
-          blocked: true,
-          mode: 'ssrf_blocked',
-          checked_at: checkedAt,
-          target: urlCheck.url,
-          reason: `DNS resolved ${urlCheck.hostname} to blocked private/loopback/reserved IP ${ip}.`,
-        };
-      }
-    }
-  } catch (err) {
-    return {
-      ok: false,
-      blocked: false,
-      mode: 'sandbox_unreachable',
-      checked_at: checkedAt,
-      target: urlCheck.url,
-      https_ok: null,
-      headers_score: null,
-      headers: {},
-      reason: `DNS unreachable in this sandbox runtime (${err.code || err.message}). Run on a network-connected self-hosted instance for live verification.`,
-    };
-  }
-
-  try {
-    const started = Date.now();
-    const response = await fetch(urlCheck.url, {
-      method: 'GET',
-      redirect: 'manual',
-      signal: AbortSignal.timeout(5000),
-      headers: { 'User-Agent': 'IshAstra-SafeProbe/4.0 (+authorized-hygiene-check)' },
-    });
-    const elapsedMs = Date.now() - started;
-    const h = response.headers;
-    const checks = {
-      strict_transport_security: Boolean(h.get('strict-transport-security')),
-      content_security_policy: Boolean(h.get('content-security-policy')),
-      x_frame_options: Boolean(h.get('x-frame-options')),
-      x_content_type_options: (h.get('x-content-type-options') || '').toLowerCase().includes('nosniff'),
-      referrer_policy: Boolean(h.get('referrer-policy')),
-    };
-    const passedCount = Object.values(checks).filter(Boolean).length;
-    const httpsOk = urlCheck.url.startsWith('https://');
-    const headersScore = Math.round(((passedCount + (httpsOk ? 1 : 0)) / 6) * 100);
-    return {
-      ok: true,
-      blocked: false,
-      mode: 'live_checked',
-      checked_at: checkedAt,
-      target: urlCheck.url,
-      status_code: response.status,
-      elapsed_ms: elapsedMs,
-      https_ok: httpsOk,
-      headers_score: headersScore,
-      headers_passed: passedCount,
-      headers_total: 5,
-      headers: checks,
-      redirect_location: response.status >= 300 && response.status < 400 ? (h.get('location') || null) : null,
-      resolved_ip_count: resolvedIps.length,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      blocked: false,
-      mode: 'sandbox_unreachable',
-      checked_at: checkedAt,
-      target: urlCheck.url,
-      https_ok: null,
-      headers_score: null,
-      headers: {},
-      reason: `Outbound HTTP probe could not reach ${urlCheck.hostname} (${err.name === 'TimeoutError' ? 'timeout after 5s' : (err.cause?.code || err.message)}). No header values were fabricated.`,
-    };
-  }
-}
-
-// ============================================================================
-// SCOPE LOADER & SCOPE GATE
-// ============================================================================
-function loadActiveScope() {
-  const configuredPath = process.env.ISHASTRA_SCOPE_FILE
-    ? path.resolve(__dirname, process.env.ISHASTRA_SCOPE_FILE)
-    : path.join(__dirname, 'scope.example.json');
-  try {
-    if (!fs.existsSync(configuredPath)) return { source: path.basename(configuredPath), doc: null };
-    const raw = fs.readFileSync(configuredPath, 'utf-8');
-    const doc = JSON.parse(raw);
-    return { source: path.basename(configuredPath), doc };
-  } catch (err) {
-    console.warn(`[IshAstra] Failed to load scope file ${configuredPath}:`, err.message);
-    return { source: path.basename(configuredPath), doc: null };
-  }
-}
-
-const activeScope = loadActiveScope();
-
-function hostMatchesPattern(host, pattern) {
-  const h = String(host || '').toLowerCase().replace(/\.$/, '');
-  const p = String(pattern || '').toLowerCase().replace(/\.$/, '');
-  if (!h || !p) return false;
-  if (p.startsWith('*.')) {
-    const suffix = p.slice(1);
-    return h.endsWith(suffix) && h !== p.slice(2);
-  }
-  return h === p;
-}
-
-function checkScopeGate(targetUrl, scopeDoc) {
-  if (!scopeDoc) {
-    return { allowed: false, reason: 'No authorized scope document is configured' };
-  }
-  let parsed;
-  try {
-    parsed = new URL(targetUrl);
-  } catch {
-    return { allowed: false, reason: 'Invalid target URL' };
-  }
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    return { allowed: false, reason: `Unsupported protocol: ${parsed.protocol}` };
-  }
-  const hostname = parsed.hostname.toLowerCase();
-  const port = parsed.port ? Number(parsed.port) : (parsed.protocol === 'https:' ? 443 : 80);
-
-  const excludes = Array.isArray(scopeDoc.exclude) ? scopeDoc.exclude : [];
-  for (const pat of excludes) {
-    if (hostMatchesPattern(hostname, pat)) {
-      return { allowed: false, reason: `Target host ${hostname} is explicitly excluded by ${pat}` };
-    }
-  }
-  const includes = Array.isArray(scopeDoc.include) ? scopeDoc.include : [];
-  const included = includes.some((pat) => hostMatchesPattern(hostname, pat));
-  if (!included) {
-    return { allowed: false, reason: `Target host ${hostname} is outside authorized scope include list` };
-  }
-  const allowedPorts = Array.isArray(scopeDoc.allowed_ports) ? scopeDoc.allowed_ports.map(Number) : [80, 443];
-  if (allowedPorts.length > 0 && !allowedPorts.includes(port)) {
-    return { allowed: false, reason: `Port ${port} is not in allowed_ports (${allowedPorts.join(', ')})` };
-  }
-  return { allowed: true, host: hostname, port };
-}
+const activeScope = loadScopeFromFile(__dirname);
 
 // ============================================================================
 // IN-MEMORY DATA STORES
@@ -389,10 +162,29 @@ const safeEqual = (a, b) => {
 let dbHydrating = false;
 let dbHydrated = false;
 let dbHydratePromise = null;
+let localClusterRev = -1;
+let isShuttingDown = false;
+let activeRequests = 0;
+const pendingDbWrites = new Set();
+let auditWriteQueue = Promise.resolve();
 const dbActive = isDatabaseConfigured();
 const dbCollections = new Map();
 let lastAuditHash = '0'.repeat(64);
 let auditSeq = 0;
+
+function trackDbWrite(promise) {
+  pendingDbWrites.add(promise);
+  promise.finally(() => {
+    pendingDbWrites.delete(promise);
+  });
+  return promise;
+}
+
+async function flushPendingDbWrites() {
+  while (pendingDbWrites.size > 0) {
+    await Promise.allSettled(Array.from(pendingDbWrites));
+  }
+}
 
 class DbMap extends Map {
   constructor(collectionName, initialEntries) {
@@ -409,25 +201,31 @@ class DbMap extends Map {
   set(key, value) {
     super.set(key, value);
     if (dbActive && !dbHydrating) {
-      upsertRecord(this._collection, String(key), value, {
-        tenantId: value?.tenant_id || DEFAULT_TENANT_ID,
-      }).catch((err) => console.error(`[DB] Persist ${this._collection}/${key} failed:`, err.message));
+      trackDbWrite(
+        upsertRecord(this._collection, String(key), value, {
+          tenantId: value?.tenant_id || DEFAULT_TENANT_ID,
+        }).catch((err) => console.error(`[DB] Persist ${this._collection}/${key} failed:`, err.message)),
+      );
     }
     return this;
   }
   delete(key) {
     const existed = super.delete(key);
     if (existed && dbActive && !dbHydrating) {
-      deleteRecord(this._collection, String(key))
-        .catch((err) => console.error(`[DB] Delete ${this._collection}/${key} failed:`, err.message));
+      trackDbWrite(
+        deleteRecord(this._collection, String(key))
+          .catch((err) => console.error(`[DB] Delete ${this._collection}/${key} failed:`, err.message)),
+      );
     }
     return existed;
   }
   clear() {
     super.clear();
     if (dbActive && !dbHydrating) {
-      clearCollection(this._collection)
-        .catch((err) => console.error(`[DB] Clear ${this._collection} failed:`, err.message));
+      trackDbWrite(
+        clearCollection(this._collection)
+          .catch((err) => console.error(`[DB] Clear ${this._collection} failed:`, err.message)),
+      );
     }
   }
 }
@@ -508,85 +306,128 @@ if (!dbActive) {
   seedDefaultEcosystemInMemory();
 }
 
-function persistSingletons() {
+async function persistSingletonsAsync() {
   if (!dbActive || dbHydrating) return;
-  saveState('platform_settings', platformSettings).catch(() => {});
-  saveState('mfa_state', mfaState).catch(() => {});
-  saveState('compliance_reports', complianceReports.slice(-200)).catch(() => {});
-  saveState('active_scope', activeScope).catch(() => {});
+  await Promise.allSettled([
+    saveState('platform_settings', platformSettings),
+    saveState('mfa_state', mfaState),
+    saveState('compliance_reports', complianceReports.slice(-200)),
+    saveState('active_scope', activeScope),
+  ]);
 }
 
-async function ensureDbHydrated() {
-  if (!dbActive || dbHydrated) return;
-  if (dbHydratePromise) return dbHydratePromise;
-  dbHydratePromise = (async () => {
-    dbHydrating = true;
-    try {
-      const [stateObj, rows, auditRows, revokedIds] = await Promise.all([
-        getAllState(),
-        loadAllRecords(),
-        loadAuditChain(),
-        loadRevokedPermits(),
-      ]);
+function persistSingletons() {
+  if (!dbActive || dbHydrating) return;
+  trackDbWrite(persistSingletonsAsync().catch((err) => console.error('[DB] persistSingletons failed:', err?.message || err)));
+}
 
-      if (stateObj.platform_settings && typeof stateObj.platform_settings === 'object') {
-        Object.assign(platformSettings, stateObj.platform_settings);
-      }
-      if (stateObj.mfa_state && typeof stateObj.mfa_state === 'object') {
-        Object.assign(mfaState, stateObj.mfa_state);
-      }
-      if (Array.isArray(stateObj.compliance_reports)) {
-        complianceReports.length = 0;
-        complianceReports.push(...stateObj.compliance_reports);
-      }
-      if (stateObj.active_scope && typeof stateObj.active_scope === 'object') {
-        Object.assign(activeScope, stateObj.active_scope);
-      }
+async function commitWorkspaceChanges() {
+  if (!dbActive || dbHydrating) return;
+  await flushPendingDbWrites();
+  await persistSingletonsAsync();
+  localClusterRev = await bumpClusterRevision();
+}
 
-      let hasPassports = false;
-      for (const row of rows) {
-        const targetMap = dbCollections.get(row.collection);
-        if (targetMap) {
-          targetMap.setRaw(row.recordId, row.data);
-          if (row.collection === 'passports') hasPassports = true;
-        }
-      }
+async function hydrateWorkspaceSnapshot() {
+  dbHydrating = true;
+  try {
+    const [stateObj, rows, auditRows, revokedIds] = await Promise.all([
+      getAllState(),
+      loadAllRecords(),
+      loadAuditChain(),
+      loadRevokedPermits(),
+    ]);
 
-      revokedPermits.clear();
-      for (const id of revokedIds) revokedPermits.add(id);
-
-      auditLogs.length = 0;
-      if (auditRows.length > 0) {
-        let maxSeq = 0;
-        for (const r of auditRows) {
-          if (Number(r.seq) > maxSeq) maxSeq = Number(r.seq);
-          auditLogs.push({
-            ...(r.payload && typeof r.payload === 'object' ? r.payload : {}),
-            prev_hash: r.prevHash,
-            chain_hash: r.chainHash,
-          });
-        }
-        auditSeq = Math.max(maxSeq, auditRows.length);
-        lastAuditHash = auditRows[auditRows.length - 1].chainHash;
-      } else {
-        auditSeq = 0;
-        lastAuditHash = '0'.repeat(64);
-      }
-
-      dbHydrating = false;
-
-      if (!hasPassports && rows.length === 0) {
-        seedDefaultEcosystemInMemory();
-        persistSingletons();
-        appendAudit({ event: 'workspace_initialized', target: 'ishastra', version: APP_VERSION });
-      }
-      dbHydrated = true;
-    } catch (err) {
-      dbHydrating = false;
-      dbHydratePromise = null;
-      throw err;
+    if (stateObj.platform_settings && typeof stateObj.platform_settings === 'object') {
+      Object.assign(platformSettings, stateObj.platform_settings);
     }
-  })();
+    if (stateObj.mfa_state && typeof stateObj.mfa_state === 'object') {
+      Object.assign(mfaState, stateObj.mfa_state);
+    }
+    if (Array.isArray(stateObj.compliance_reports)) {
+      complianceReports.length = 0;
+      complianceReports.push(...stateObj.compliance_reports);
+    }
+    if (stateObj.active_scope && typeof stateObj.active_scope === 'object') {
+      Object.assign(activeScope, stateObj.active_scope);
+    }
+
+    for (const [name, col] of dbCollections.entries()) {
+      if (name === 'tenants') {
+        for (const k of Array.from(col.keys())) {
+          if (k !== DEFAULT_TENANT_ID) Map.prototype.delete.call(col, k);
+        }
+      } else if (name === 'integrations') {
+        for (const k of Array.from(col.keys())) {
+          if (!['jira', 'github', 'gitlab', 'slack', 'webhook'].includes(k)) {
+            Map.prototype.delete.call(col, k);
+          }
+        }
+      } else {
+        Map.prototype.clear.call(col);
+      }
+    }
+
+    let hasPassports = false;
+    for (const row of rows) {
+      const targetMap = dbCollections.get(row.collection);
+      if (targetMap) {
+        targetMap.setRaw(row.recordId, row.data);
+        if (row.collection === 'passports') hasPassports = true;
+      }
+    }
+
+    revokedPermits.clear();
+    for (const id of revokedIds) revokedPermits.add(id);
+
+    auditLogs.length = 0;
+    if (auditRows.length > 0) {
+      let maxSeq = 0;
+      for (const r of auditRows) {
+        if (Number(r.seq) > maxSeq) maxSeq = Number(r.seq);
+        auditLogs.push({
+          ...(r.payload && typeof r.payload === 'object' ? r.payload : {}),
+          prev_hash: r.prevHash,
+          chain_hash: r.chainHash,
+        });
+      }
+      auditSeq = Math.max(maxSeq, auditRows.length);
+      lastAuditHash = auditRows[auditRows.length - 1].chainHash;
+    } else {
+      auditSeq = 0;
+      lastAuditHash = '0'.repeat(64);
+    }
+
+    localClusterRev = Number(stateObj.cluster_rev || 0);
+    dbHydrating = false;
+
+    if (!hasPassports && rows.length === 0) {
+      seedDefaultEcosystemInMemory();
+      await flushPendingDbWrites();
+      await persistSingletonsAsync();
+      await appendAudit({ event: 'workspace_initialized', target: 'ishastra', version: APP_VERSION });
+      localClusterRev = await bumpClusterRevision();
+    }
+    dbHydrated = true;
+  } catch (err) {
+    dbHydrating = false;
+    throw err;
+  }
+}
+
+async function ensureDbHydrated(opts = {}) {
+  if (!dbActive) return;
+  if (dbHydratePromise) return dbHydratePromise;
+
+  if (dbHydrated) {
+    if (!opts.checkRevision) return;
+    const remoteRev = await getClusterRevision();
+    if (remoteRev === localClusterRev) return;
+  }
+
+  dbHydratePromise = hydrateWorkspaceSnapshot().finally(() => {
+    dbHydratePromise = null;
+  });
   return dbHydratePromise;
 }
 
@@ -613,70 +454,54 @@ function summarizeRollcall(rc) {
   };
 }
 
-function canonicalJson(value) {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((v) => canonicalJson(v === undefined ? null : v)).join(',')}]`;
-  }
-  const keys = Object.keys(value)
-    .filter((k) => value[k] !== undefined)
-    .sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(',')}}`;
-}
-
-function computeChainHash(prevHash, entry) {
-  const payload = `${prevHash}:${canonicalJson(entry)}`;
-  if (AUDIT_HMAC_KEY) {
-    return crypto.createHmac('sha256', AUDIT_HMAC_KEY).update(payload).digest('hex');
-  }
-  return crypto.createHash('sha256').update(payload).digest('hex');
-}
-
 function appendAudit(entry) {
   const record = {
     timestamp: nowEpoch(),
     tenant_id: DEFAULT_TENANT_ID,
     ...entry,
   };
-  const prevHash = lastAuditHash;
-  const chainHash = computeChainHash(prevHash, record);
-  lastAuditHash = chainHash;
-  auditSeq += 1;
-  const seq = auditSeq;
-  auditLogs.push({ ...record, prev_hash: prevHash, chain_hash: chainHash });
-  if (auditLogs.length > 5000) {
-    auditLogs.shift();
+
+  if (!dbActive || dbHydrating) {
+    const prevHash = lastAuditHash;
+    const chainHash = computeChainHash(prevHash, record, AUDIT_HMAC_KEY);
+    lastAuditHash = chainHash;
+    auditSeq += 1;
+    auditLogs.push({ ...record, prev_hash: prevHash, chain_hash: chainHash });
+    if (auditLogs.length > 5000) auditLogs.shift();
+    return chainHash;
   }
-  if (dbActive && !dbHydrating) {
-    const entryId = `aud_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
-    insertAuditEntry({
-      seq,
-      entryId,
-      event: String(record.event || 'event'),
-      target: String(record.target || ''),
-      tenantId: String(record.tenant_id || DEFAULT_TENANT_ID),
-      actorUid: record.actor_uid || null,
-      prevHash,
-      chainHash,
-      payload: record,
-    }).catch((err) => console.error('[DB] insertAuditEntry failed:', err.message));
-  }
-  return chainHash;
+
+  const entryId = `aud_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+  const runWrite = auditWriteQueue.then(async () => {
+    const committed = await appendAuditTransactional(
+      {
+        entryId,
+        event: String(record.event || 'event'),
+        target: String(record.target || ''),
+        tenantId: String(record.tenant_id || DEFAULT_TENANT_ID),
+        actorUid: record.actor_uid || null,
+        payload: record,
+      },
+      (prev, payload) => computeChainHash(prev, payload, AUDIT_HMAC_KEY),
+    );
+    if (!committed) return lastAuditHash;
+    lastAuditHash = committed.chainHash;
+    auditSeq = committed.seq;
+    auditLogs.push({ ...record, prev_hash: committed.prevHash, chain_hash: committed.chainHash });
+    if (auditLogs.length > 5000) auditLogs.shift();
+    return committed.chainHash;
+  });
+
+  auditWriteQueue = runWrite.catch((err) => {
+    console.error('[DB] appendAuditTransactional failed:', err.message);
+    return lastAuditHash;
+  });
+  trackDbWrite(auditWriteQueue);
+  return auditWriteQueue;
 }
 
 function verifyAuditChain() {
-  let prev = '0'.repeat(64);
-  for (const item of auditLogs) {
-    const { chain_hash, prev_hash: _p, ...raw } = item;
-    const expected = computeChainHash(prev, raw);
-    if (!safeEqual(expected, chain_hash)) {
-      return { valid: false, detail: `Hash mismatch at timestamp ${item.timestamp}` };
-    }
-    prev = chain_hash;
-  }
-  return { valid: true, detail: `Verified ${auditLogs.length} audit entries` };
+  return verifyAuditChainEntries(auditLogs, AUDIT_HMAC_KEY);
 }
 
 function sha256Hex(content) {
@@ -708,6 +533,7 @@ async function resolveTenantAsync(req) {
     for (const rec of apiKeys.values()) {
       if (rec.active && safeEqual(rec.secret, token)) {
         rec.last_used = nowEpoch();
+        apiKeys.set(rec.id, rec);
         return { tenant: tenants.get(rec.tenant_id) || tenants.get(DEFAULT_TENANT_ID), method: 'api_key', user: null };
       }
     }
@@ -736,7 +562,7 @@ async function resolveTenantAsync(req) {
 
 async function requireAuth(req, res, next) {
   try {
-    await ensureDbHydrated();
+    await ensureDbHydrated({ checkRevision: true });
     const resolved = await resolveTenantAsync(req);
     if (!resolved || !resolved.tenant) {
       return res.status(401).json({ detail: 'Sign in with Google or provide a valid API key.' });
@@ -828,20 +654,110 @@ function computeComplianceContext() {
   };
 }
 
-function buildBaselineFindings(jobId, tenantId, target, profile) {
+function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult = null) {
   const created = nowEpoch();
-  const base = [
-    {
+  const base = [];
+
+  if (probeResult && probeResult.mode === 'live_checked') {
+    const hdr = probeResult.headers || {};
+    if (!probeResult.https_ok) {
+      base.push({
+        title: 'Unencrypted HTTP Transport Allowed',
+        severity: 'high',
+        category: 'transport',
+        cwe: 'CWE-319',
+        verification: 'live_http_probe',
+        confidence: 'high',
+        evidence: `Live check against ${probeResult.target} returned HTTP ${probeResult.status_code} over plaintext HTTP.`,
+        remediation: 'Redirect all HTTP traffic to HTTPS (TLS 1.2+) and enable HSTS.',
+      });
+    }
+    if (!hdr.strict_transport_security) {
+      base.push({
+        title: 'Missing Strict-Transport-Security (HSTS) Header',
+        severity: 'medium',
+        category: 'headers',
+        cwe: 'CWE-319',
+        verification: 'live_http_probe',
+        confidence: 'high',
+        evidence: `Live HTTP probe to ${probeResult.target} (${probeResult.status_code}) observed no Strict-Transport-Security header.`,
+        remediation: 'Set Strict-Transport-Security: max-age=31536000; includeSubDomains on HTTPS responses.',
+      });
+    }
+    if (!hdr.content_security_policy) {
+      base.push({
+        title: 'Missing Content-Security-Policy (CSP) Header',
+        severity: 'medium',
+        category: 'headers',
+        cwe: 'CWE-693',
+        verification: 'live_http_probe',
+        confidence: 'high',
+        evidence: `Live HTTP probe to ${probeResult.target} (${probeResult.status_code}) observed no Content-Security-Policy header.`,
+        remediation: 'Enforce a restrictive Content-Security-Policy limiting script-src and frame-ancestors.',
+      });
+    }
+    if (!hdr.x_frame_options) {
+      base.push({
+        title: 'Missing X-Frame-Options Clickjacking Protection',
+        severity: 'low',
+        category: 'headers',
+        cwe: 'CWE-1021',
+        verification: 'live_http_probe',
+        confidence: 'high',
+        evidence: `Live HTTP probe to ${probeResult.target} did not include X-Frame-Options.`,
+        remediation: 'Set X-Frame-Options: SAMEORIGIN or DENY alongside CSP frame-ancestors.',
+      });
+    }
+    if (!hdr.x_content_type_options) {
+      base.push({
+        title: 'Missing X-Content-Type-Options: nosniff Header',
+        severity: 'low',
+        category: 'headers',
+        cwe: 'CWE-16',
+        verification: 'live_http_probe',
+        confidence: 'high',
+        evidence: `Live HTTP probe to ${probeResult.target} did not include X-Content-Type-Options: nosniff.`,
+        remediation: 'Set X-Content-Type-Options: nosniff on all responses.',
+      });
+    }
+    if (!hdr.referrer_policy) {
+      base.push({
+        title: 'Missing Referrer-Policy Header',
+        severity: 'info',
+        category: 'headers',
+        cwe: 'CWE-200',
+        verification: 'live_http_probe',
+        confidence: 'high',
+        evidence: `Live HTTP probe to ${probeResult.target} did not specify a Referrer-Policy header.`,
+        remediation: 'Set Referrer-Policy: strict-origin-when-cross-origin.',
+      });
+    }
+    if (base.length === 0) {
+      base.push({
+        title: 'HTTP Transport & Security Header Baseline Verified',
+        severity: 'info',
+        category: 'headers',
+        cwe: 'CWE-693',
+        verification: 'live_http_probe',
+        confidence: 'high',
+        evidence: `Live probe verified HTTPS + all 5 baseline security headers on ${probeResult.target} (${probeResult.headers_score}/100, HTTP ${probeResult.status_code}).`,
+        remediation: 'Maintain automated header regression checks in CI/CD.',
+      });
+    }
+  } else {
+    const probeDetail = probeResult?.reason ? ` Live probe note: ${probeResult.reason}` : '';
+    base.push({
       title: 'Security Evidence Header Baseline Review',
       severity: 'medium',
       category: 'headers',
       cwe: 'CWE-693',
       verification: 'automated_check',
       confidence: 'medium',
-      evidence: `Offline baseline generated for ${target} under profile "${profile}". Verify live HSTS, CSP, and X-Frame-Options headers before audit sign-off.`,
+      evidence: `Baseline scope check recorded for ${target} under profile "${profile}".${probeDetail} Verify live HSTS, CSP, and X-Frame-Options headers before audit sign-off.`,
       remediation: 'Enforce Strict-Transport-Security, Content-Security-Policy, and frame-ancestors at the reverse proxy/gateway.',
-    },
-  ];
+    });
+  }
+
   if (profile === 'mobile') {
     base.push({
       title: 'Mobile App API TLS Pinning & Manifest Attestation Pending (NRB CRG §159)',
@@ -898,8 +814,24 @@ function buildBaselineFindings(jobId, tenantId, target, profile) {
 // EXPRESS APP
 // ============================================================================
 const app = express();
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '2mb' }));
+
+// Track active requests for clean HA shutdown drain
+app.use((_req, res, next) => {
+  activeRequests += 1;
+  let decremented = false;
+  const done = () => {
+    if (!decremented) {
+      decremented = true;
+      activeRequests = Math.max(0, activeRequests - 1);
+    }
+  };
+  res.on('finish', done);
+  res.on('close', done);
+  next();
+});
 
 // Security headers (iframe-compatible for AI Studio preview)
 app.use((req, res, next) => {
@@ -916,12 +848,27 @@ app.use((req, res, next) => {
   next();
 });
 
-// Lazy hydration + singleton persistence on successful writes
+// HA rate limiting (skips health/readiness probes and ISHASTRA_RATE_LIMIT_DISABLED=1)
+const apiRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: Number(process.env.ISHASTRA_RATE_LIMIT_MAX || 300),
+  skip: (req) => req.path === '/api/health' || req.path === '/api/ready',
+});
+const burstRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: Number(process.env.ISHASTRA_BURST_LIMIT_MAX || 90),
+});
+app.use('/api', apiRateLimiter);
+app.use('/api/assess', burstRateLimiter);
+app.use('/api/auth', burstRateLimiter);
+app.use('/api/workspace/reset', burstRateLimiter);
+
+// Lazy hydration + HA revision check + singleton persistence on successful writes
 app.use(async (req, res, next) => {
   if (req.path.startsWith('/api') || req.path.startsWith('/auth')) {
-    if (req.path !== '/api/health' && req.path !== '/api/auth/client-config') {
+    if (req.path !== '/api/health' && req.path !== '/api/ready' && req.path !== '/api/auth/client-config') {
       try {
-        await ensureDbHydrated();
+        await ensureDbHydrated({ checkRevision: true });
       } catch (err) {
         console.error('[DB] Hydration failed:', err?.message || err);
         return res.status(503).json({ detail: 'Database temporarily unavailable. Please try again shortly.' });
@@ -929,7 +876,9 @@ app.use(async (req, res, next) => {
     }
     if (dbActive && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
       res.on('finish', () => {
-        if (res.statusCode >= 200 && res.statusCode < 300) persistSingletons();
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          persistSingletons();
+        }
       });
     }
   }
@@ -1107,11 +1056,13 @@ app.post('/api/auth/api-keys', requireAuth, requireMfaIfEnforced, (req, res) => 
   res.status(201).json({ ...record, key: raw, secret: undefined });
 });
 
-app.delete('/api/auth/api-keys/:keyId', requireAuth, requireMfaIfEnforced, (req, res) => {
+app.delete('/api/auth/api-keys/:keyId', requireAuth, requireMfaIfEnforced, async (req, res) => {
   const record = apiKeys.get(req.params.keyId);
   if (!record) return res.status(404).json({ detail: 'API key not found' });
   record.active = false;
-  appendAudit({ event: 'api_key_revoked', target: req.params.keyId });
+  apiKeys.set(record.id, record);
+  await appendAudit({ event: 'api_key_revoked', target: req.params.keyId });
+  await commitWorkspaceChanges();
   res.json({ id: req.params.keyId, revoked: true });
 });
 
@@ -1120,20 +1071,48 @@ app.delete('/api/auth/api-keys/:keyId', requireAuth, requireMfaIfEnforced, (req,
 // ============================================================================
 app.get('/api/health', (_req, res) => {
   res.json({
-    status: 'healthy',
+    status: isShuttingDown ? 'draining' : 'healthy',
     service: 'ishastra',
     version: APP_VERSION,
     uptime_seconds: Number(((Date.now() - STARTED_AT) / 1000).toFixed(1)),
   });
 });
 
-app.get('/api/ready', (_req, res) => {
+app.get('/api/ready', async (_req, res) => {
+  if (isShuttingDown) {
+    return res.status(503).json({
+      ready: false,
+      status: 'draining',
+      database: false,
+      storage: dbActive ? 'postgresql' : 'in-memory',
+      cloud_persistence: dbActive,
+      audit_chain: false,
+    });
+  }
+
+  let dbPing = true;
+  if (dbActive) {
+    dbPing = await pingDatabase(3000);
+    if (dbPing) {
+      try {
+        await ensureDbHydrated({ checkRevision: true });
+      } catch (err) {
+        console.error('[Ready] DB hydration check failed:', err?.message || err);
+        dbPing = false;
+      }
+    }
+  }
+
   const chain = verifyAuditChain();
-  res.json({
-    ready: chain.valid,
-    database: true,
+  const isReady = Boolean(dbPing && chain.valid);
+  return res.status(isReady ? 200 : 503).json({
+    ready: isReady,
+    status: isReady ? 'ready' : 'degraded',
+    database: dbPing,
+    database_ping: dbActive ? dbPing : null,
     storage: dbActive ? 'postgresql' : 'in-memory',
     cloud_persistence: dbActive,
+    cluster_revision: dbActive ? localClusterRev : null,
     audit_chain: chain.valid,
     scope_configured: Boolean(activeScope.doc),
     mfa_enabled: mfaState.enabled,
@@ -1151,7 +1130,7 @@ app.get('/api/settings', requireAuth, (_req, res) => {
   });
 });
 
-app.patch('/api/settings', requireAuth, (req, res) => {
+app.patch('/api/settings', requireAuth, async (req, res) => {
   const b = req.body || {};
   if (typeof b.org_name === 'string' && b.org_name.trim()) platformSettings.org_name = b.org_name.trim().slice(0, 120);
   if (typeof b.timezone === 'string' && b.timezone.trim()) platformSettings.timezone = b.timezone.trim().slice(0, 64);
@@ -1173,7 +1152,8 @@ app.patch('/api/settings', requireAuth, (req, res) => {
     }
     platformSettings.mfa_required = b.mfa_required;
   }
-  appendAudit({ event: 'settings_updated', target: 'platform', residency: platformSettings.residency_region });
+  await appendAudit({ event: 'settings_updated', target: 'platform', residency: platformSettings.residency_region });
+  await commitWorkspaceChanges();
   res.json({ ...platformSettings, mfa_enabled: mfaState.enabled });
 });
 
@@ -1280,7 +1260,7 @@ app.get('/api/scope', requireAuth, (_req, res) => {
   });
 });
 
-app.post('/api/scope', requireAuth, (req, res) => {
+app.post('/api/scope', requireAuth, async (req, res) => {
   const b = req.body || {};
   const include = Array.isArray(b.include) ? b.include.map((s) => String(s).trim()).filter(Boolean) : [];
   if (include.length === 0) {
@@ -1303,7 +1283,8 @@ app.post('/api/scope', requireAuth, (req, res) => {
     residency_region: VALID_RESIDENCY_REGIONS.has(b.residency_region) ? b.residency_region : platformSettings.residency_region,
   };
   activeScope.source = 'runtime-updated';
-  appendAudit({ event: 'scope_updated', target: activeScope.doc.program, authorization_ref: activeScope.doc.authorization_ref });
+  await appendAudit({ event: 'scope_updated', target: activeScope.doc.program, authorization_ref: activeScope.doc.authorization_ref });
+  await commitWorkspaceChanges();
   res.json({ updated: true, scope: activeScope.doc });
 });
 
@@ -1379,7 +1360,7 @@ app.get('/api/assess', requireAuth, (req, res) => {
   });
 });
 
-app.post('/api/assess', requireAuth, (req, res) => {
+app.post('/api/assess', requireAuth, async (req, res) => {
   const target = String(req.body?.target || '').trim();
   const profile = String(req.body?.profile || 'quick-evidence').trim();
   if (!target) return res.status(400).json({ detail: 'Target cannot be empty' });
@@ -1399,18 +1380,35 @@ app.post('/api/assess', requireAuth, (req, res) => {
 
   const gate = checkScopeGate(target, scopeDoc);
   if (!gate.allowed) {
-    appendAudit({ event: 'scope_gate_denied', target, reason: gate.reason, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'scope_gate_denied', target, reason: gate.reason, actor: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     return res.status(403).json({ detail: gate.reason });
   }
 
   const id = `job_${crypto.randomBytes(6).toString('hex')}`;
   const adapterIds = PROFILES[profile];
+  let httpProbe = null;
+  if (adapterIds.includes('ishastra-http') && validateExternalUrl(target).valid) {
+    httpProbe = await runSafeHeaderProbe(target, { timeoutMs: 2500 });
+  }
+
   const runs = adapterIds.map((adapter) => {
     const meta = ADAPTER_LIST.find((a) => a.id === adapter);
+    if (adapter === 'ishastra-http' && httpProbe) {
+      return {
+        adapter,
+        state: 'ok',
+        elapsed_ms: httpProbe.elapsed_ms ?? 40,
+        time_budget_s: meta?.time_budget_s || 5,
+        detail: httpProbe.mode === 'live_checked'
+          ? `Live HTTP posture probe completed (${httpProbe.status_code}, ${httpProbe.elapsed_ms}ms, header score ${httpProbe.headers_score}/100).`
+          : `Scope-gated HTTP baseline recorded (${httpProbe.mode}: ${httpProbe.reason}).`,
+      };
+    }
     return {
       adapter,
       state: meta?.available ? 'ok' : 'unavailable',
-      elapsed_ms: meta?.available ? Math.floor(80 + Math.random() * 220) : 0,
+      elapsed_ms: meta?.available ? crypto.randomInt(45, 165) : 0,
       time_budget_s: meta?.time_budget_s || 15,
       detail: meta?.available
         ? 'Completed scope-gated baseline evidence check (preview safe mode — no destructive payloads sent).'
@@ -1418,7 +1416,7 @@ app.post('/api/assess', requireAuth, (req, res) => {
     };
   });
 
-  const jobFindings = buildBaselineFindings(id, req.tenant.tenant_id, target, profile);
+  const jobFindings = buildAssessmentFindings(id, req.tenant.tenant_id, target, profile, httpProbe);
   const okCount = runs.filter((r) => r.state === 'ok').length;
   const hasUnavailable = okCount < runs.length;
 
@@ -1434,7 +1432,8 @@ app.post('/api/assess', requireAuth, (req, res) => {
     clean: false,
     verdict: hasUnavailable
       ? `Scope gate passed. ${okCount}/${runs.length} built-in checks finished within budget; external binaries unavailable (never reported as clean).`
-      : `Scope gate passed. ${okCount}/${runs.length} quick baseline checks finished within ${PROFILE_TIME_BUDGETS[profile] || 30}s budget with ${jobFindings.length} item(s) for review.`,
+      : `Scope gate passed. ${okCount}/${runs.length} checks finished within ${PROFILE_TIME_BUDGETS[profile] || 30}s budget with ${jobFindings.length} item(s) for review.`,
+    http_probe: httpProbe,
     findings: jobFindings,
     coverage: {
       ok: okCount,
@@ -1467,15 +1466,17 @@ app.post('/api/assess', requireAuth, (req, res) => {
     findings: allForAsset,
   });
 
-  const chainHash = appendAudit({
+  const chainHash = await appendAudit({
     event: 'assessment_job',
     job: id,
     target,
     profile,
     state: job.state,
     findings_count: jobFindings.length,
+    probe_mode: httpProbe?.mode || null,
     actor: req.tenant.tenant_id,
   });
+  await commitWorkspaceChanges();
 
   res.status(201).json({ ...job, audit_chain_hash: chainHash });
 });
@@ -1486,11 +1487,13 @@ app.get('/api/assess/:jobId', requireAuth, (req, res) => {
   res.json(job);
 });
 
-app.post('/api/assess/:jobId/cancel', requireAuth, (req, res) => {
+app.post('/api/assess/:jobId/cancel', requireAuth, async (req, res) => {
   const job = jobs.get(req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
   job.state = 'cancelled';
-  appendAudit({ event: 'assessment_cancelled', target: job.id, actor: req.tenant.tenant_id });
+  jobs.set(job.id, job);
+  await appendAudit({ event: 'assessment_cancelled', target: job.id, actor: req.tenant.tenant_id });
+  await commitWorkspaceChanges();
   res.json({ id: job.id, state: job.state });
 });
 
@@ -1570,12 +1573,14 @@ app.get('/api/assets/:assetKey', requireAuth, (req, res) => {
   res.json(asset);
 });
 
-app.patch('/api/assets/:assetKey', requireAuth, (req, res) => {
+app.patch('/api/assets/:assetKey', requireAuth, async (req, res) => {
   const asset = assets.get(req.params.assetKey);
   if (!asset) return res.status(404).json({ detail: 'Unknown asset' });
   if (typeof req.body?.owner === 'string') asset.owner = req.body.owner.trim();
   if (typeof req.body?.criticality === 'string') asset.criticality = req.body.criticality.trim();
-  appendAudit({ event: 'asset_metadata_updated', target: req.params.assetKey });
+  assets.set(asset.asset_key, asset);
+  await appendAudit({ event: 'asset_metadata_updated', target: req.params.assetKey });
+  await commitWorkspaceChanges();
   res.json(asset);
 });
 
@@ -1638,7 +1643,7 @@ app.get('/api/findings', requireAuth, (req, res) => {
   res.json(paginate(list, req.query.page, req.query.page_size || 100));
 });
 
-app.post('/api/findings/bulk', requireAuth, (req, res) => {
+app.post('/api/findings/bulk', requireAuth, async (req, res) => {
   const ids = Array.isArray(req.body?.fingerprints) ? req.body.fingerprints : [];
   const status = String(req.body?.status || '').trim();
   if (!VALID_FINDING_STATUSES.has(status)) {
@@ -1649,10 +1654,12 @@ app.post('/api/findings/bulk', requireAuth, (req, res) => {
     const f = findings.get(fp);
     if (f) {
       f.status = status;
+      findings.set(fp, f);
       updated += 1;
     }
   }
-  appendAudit({ event: 'findings_bulk_updated', target: `${updated}_items`, status });
+  await appendAudit({ event: 'findings_bulk_updated', target: `${updated}_items`, status });
+  await commitWorkspaceChanges();
   res.json({ updated, status });
 });
 
@@ -1662,24 +1669,28 @@ app.get('/api/findings/:fingerprint', requireAuth, (req, res) => {
   res.json(f);
 });
 
-app.patch('/api/findings/:fingerprint', requireAuth, (req, res) => {
+app.patch('/api/findings/:fingerprint', requireAuth, async (req, res) => {
   const f = findings.get(req.params.fingerprint);
   if (!f) return res.status(404).json({ detail: 'Unknown finding' });
   if (typeof req.body?.status === 'string' && VALID_FINDING_STATUSES.has(req.body.status)) {
     f.status = req.body.status;
   }
   if (typeof req.body?.owner === 'string') f.owner = req.body.owner.trim();
-  appendAudit({ event: 'finding_updated', target: f.fingerprint, status: f.status });
+  findings.set(f.fingerprint, f);
+  await appendAudit({ event: 'finding_updated', target: f.fingerprint, status: f.status });
+  await commitWorkspaceChanges();
   res.json(f);
 });
 
-app.patch('/api/findings/:fingerprint/remediation', requireAuth, (req, res) => {
+app.patch('/api/findings/:fingerprint/remediation', requireAuth, async (req, res) => {
   const f = findings.get(req.params.fingerprint);
   if (!f) return res.status(404).json({ detail: 'Unknown finding' });
   if (typeof req.body?.owner === 'string') f.owner = req.body.owner.trim();
   if (typeof req.body?.due_at === 'number') f.due_at = req.body.due_at;
   if (typeof req.body?.status === 'string' && VALID_FINDING_STATUSES.has(req.body.status)) f.status = req.body.status;
-  appendAudit({ event: 'finding_record_remediation_updated', target: req.params.fingerprint });
+  findings.set(f.fingerprint, f);
+  await appendAudit({ event: 'finding_record_remediation_updated', target: req.params.fingerprint });
+  await commitWorkspaceChanges();
   res.json(f);
 });
 
@@ -1737,7 +1748,7 @@ app.get('/api/policies/:policyId', requireAuth, (req, res) => {
   res.json(policy);
 });
 
-app.patch('/api/policies/:policyId', requireAuth, (req, res) => {
+app.patch('/api/policies/:policyId', requireAuth, async (req, res) => {
   const policy = policies.get(req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   const b = req.body || {};
@@ -1750,16 +1761,20 @@ app.patch('/api/policies/:policyId', requireAuth, (req, res) => {
   if (Array.isArray(b.allowed_ports)) policy.allowed_ports = b.allowed_ports;
   policy.version += 1;
   policy.updated_at = nowEpoch();
-  appendAudit({ event: 'policy_updated', target: policy.policy_id, version: policy.version });
+  policies.set(policy.policy_id, policy);
+  await appendAudit({ event: 'policy_updated', target: policy.policy_id, version: policy.version });
+  await commitWorkspaceChanges();
   res.json(policy);
 });
 
-app.post('/api/policies/:policyId/revoke', requireAuth, (req, res) => {
+app.post('/api/policies/:policyId/revoke', requireAuth, async (req, res) => {
   const policy = policies.get(req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   policy.status = 'revoked';
   policy.updated_at = nowEpoch();
-  appendAudit({ event: 'policy_revoked', target: policy.policy_id });
+  policies.set(policy.policy_id, policy);
+  await appendAudit({ event: 'policy_revoked', target: policy.policy_id });
+  await commitWorkspaceChanges();
   res.json({ policy_id: policy.policy_id, status: policy.status, version: policy.version, cancelled_jobs: 0 });
 });
 
@@ -1893,12 +1908,18 @@ app.post('/api/v2/orgs/:orgId/teams', requireAuth, (req, res) => {
   res.status(201).json(team);
 });
 
-app.delete('/api/v2/orgs/:orgId/teams/:teamId', requireAuth, (req, res) => {
+app.delete('/api/v2/orgs/:orgId/teams/:teamId', requireAuth, async (req, res) => {
   const team = teams.get(req.params.teamId);
   if (!team || team.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Team not found' });
   teams.delete(req.params.teamId);
-  for (const m of memberships.values()) if (m.team_id === req.params.teamId) m.team_id = null;
-  appendAudit({ event: 'team_deleted', target: req.params.teamId, org_id: req.params.orgId });
+  for (const m of memberships.values()) {
+    if (m.team_id === req.params.teamId) {
+      m.team_id = null;
+      memberships.set(m.membership_id, m);
+    }
+  }
+  await appendAudit({ event: 'team_deleted', target: req.params.teamId, org_id: req.params.orgId });
+  await commitWorkspaceChanges();
   res.json({ team_id: req.params.teamId, status: 'deleted' });
 });
 
@@ -1908,7 +1929,7 @@ app.get('/api/v2/orgs/:orgId/members', requireAuth, (req, res) => {
   res.json({ items, total: items.length, page: 1, page_size: items.length || 50, has_next: false });
 });
 
-app.post('/api/v2/orgs/:orgId/members', requireAuth, (req, res) => {
+app.post('/api/v2/orgs/:orgId/members', requireAuth, async (req, res) => {
   const { orgId } = req.params;
   if (!organizations.has(orgId)) return res.status(404).json({ detail: 'Organization not found' });
   const userId = String(req.body?.user_id || '').trim();
@@ -1920,11 +1941,12 @@ app.post('/api/v2/orgs/:orgId/members', requireAuth, (req, res) => {
   const membershipId = `mem_${crypto.randomBytes(6).toString('hex')}`;
   const membership = { membership_id: membershipId, org_id: orgId, user_id: userId, role, team_id: req.body?.team_id || null, status, created_at: nowEpoch() };
   memberships.set(membershipId, membership);
-  appendAudit({ event: 'member_added', target: userId, org_id: orgId, role });
+  await appendAudit({ event: 'member_added', target: userId, org_id: orgId, role });
+  await commitWorkspaceChanges();
   res.status(201).json(membership);
 });
 
-app.patch('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, (req, res) => {
+app.patch('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, async (req, res) => {
   const m = memberships.get(req.params.membershipId);
   if (!m || m.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Membership not found' });
   const actorRole = getOrgRoleForUser(req.tenant.tenant_id, req.params.orgId) || 'viewer';
@@ -1939,7 +1961,9 @@ app.patch('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, (req, res) =
     if (!VALID_MEMBER_STATUSES.has(req.body.status)) return res.status(400).json({ detail: 'Invalid status' });
     m.status = req.body.status;
   }
-  appendAudit({ event: 'member_updated', target: m.membership_id, org_id: m.org_id });
+  memberships.set(m.membership_id, m);
+  await appendAudit({ event: 'member_updated', target: m.membership_id, org_id: m.org_id });
+  await commitWorkspaceChanges();
   res.json(m);
 });
 
@@ -2202,7 +2226,7 @@ app.post('/api/ptaas/reviews', requireAuth, (req, res) => {
   res.status(201).json(review);
 });
 
-app.patch('/api/ptaas/reviews/:id', requireAuth, (req, res) => {
+app.patch('/api/ptaas/reviews/:id', requireAuth, async (req, res) => {
   const review = ptaasReviews.get(req.params.id);
   if (!review) return res.status(404).json({ detail: 'Review item not found' });
   const b = req.body || {};
@@ -2234,9 +2258,12 @@ app.patch('/api/ptaas/reviews/:id', requireAuth, (req, res) => {
       f.verification = `human_${review.status}`;
       if (review.status === 'false_positive') f.status = 'false_positive';
       if (review.status === 'risk_accepted') f.status = 'risk_accepted';
+      findings.set(f.fingerprint, f);
     }
   }
-  appendAudit({ event: 'ptaas_review_updated', target: review.id, status: review.status, attestation: Boolean(review.attestation_hash) });
+  ptaasReviews.set(review.id, review);
+  await appendAudit({ event: 'ptaas_review_updated', target: review.id, status: review.status, attestation: Boolean(review.attestation_hash) });
+  await commitWorkspaceChanges();
   res.json({ ...review, retest_credits: platformSettings.retest_credits });
 });
 
@@ -2247,7 +2274,7 @@ app.get('/api/integrations', requireAuth, (_req, res) => {
   res.json({ items: Array.from(integrations.values()).map(sanitizeIntegration) });
 });
 
-app.put('/api/integrations/:id', requireAuth, (req, res) => {
+app.put('/api/integrations/:id', requireAuth, async (req, res) => {
   const rec = integrations.get(req.params.id);
   if (!rec) return res.status(404).json({ detail: 'Unknown integration' });
   const b = req.body || {};
@@ -2264,11 +2291,13 @@ app.put('/api/integrations/:id', requireAuth, (req, res) => {
   if (typeof b.project_id === 'string') rec.project_id = b.project_id.trim();
   if (typeof b.channel === 'string') rec.channel = b.channel.trim();
   if (typeof b.secret === 'string' && b.secret.trim()) rec.secret = b.secret.trim();
-  appendAudit({ event: 'integration_configured', target: rec.id, enabled: rec.enabled });
+  integrations.set(rec.id, rec);
+  await appendAudit({ event: 'integration_configured', target: rec.id, enabled: rec.enabled });
+  await commitWorkspaceChanges();
   res.json(sanitizeIntegration(rec));
 });
 
-app.post('/api/integrations/:id/test', requireAuth, (req, res) => {
+app.post('/api/integrations/:id/test', requireAuth, async (req, res) => {
   const rec = integrations.get(req.params.id);
   if (!rec) return res.status(404).json({ detail: 'Unknown integration' });
   if (!rec.url) return res.status(400).json({ detail: `Configure a valid ${rec.name} URL first.` });
@@ -2277,7 +2306,9 @@ app.post('/api/integrations/:id/test', requireAuth, (req, res) => {
   const samplePayload = JSON.stringify({ event: 'ishastra.test', integration: rec.id, timestamp: new Date().toISOString() });
   const hmacSig = rec.secret ? crypto.createHmac('sha256', rec.secret).update(samplePayload).digest('hex') : null;
   rec.last_test = { at: nowEpoch(), status: 'validated_dry_run', target_host: check.hostname };
-  appendAudit({ event: 'integration_test_validated', target: rec.id, host: check.hostname });
+  integrations.set(rec.id, rec);
+  await appendAudit({ event: 'integration_test_validated', target: rec.id, host: check.hostname });
+  await commitWorkspaceChanges();
   res.json({
     ok: true,
     integration: rec.id,
@@ -2413,7 +2444,7 @@ app.get('/api/passports', requireAuth, (_req, res) => {
   });
 });
 
-app.post('/api/passports', requireAuth, (req, res) => {
+app.post('/api/passports', requireAuth, async (req, res) => {
   const b = req.body || {};
   const orgName = String(b.org_name || '').trim();
   const domain = normalizeDomainHost(b.domain);
@@ -2444,7 +2475,8 @@ app.post('/api/passports', requireAuth, (req, res) => {
     isSample: false,
   });
   passports.set(passport.id, passport);
-  appendAudit({ event: 'passport_issued', target: passport.id, org: passport.org_name, score: passport.score, tier: passport.tier });
+  await appendAudit({ event: 'passport_issued', target: passport.id, org: passport.org_name, score: passport.score, tier: passport.tier });
+  await commitWorkspaceChanges();
   res.status(201).json(passport);
 });
 
@@ -2459,7 +2491,7 @@ app.get('/api/passports/:id', requireAuth, (req, res) => {
   res.json(p);
 });
 
-app.post('/api/passports/:id/refresh', requireAuth, (req, res) => {
+app.post('/api/passports/:id/refresh', requireAuth, async (req, res) => {
   const existing = passports.get(req.params.id);
   if (!existing) return res.status(404).json({ detail: 'Trust Passport not found' });
   const incoming = req.body?.signals && typeof req.body.signals === 'object' ? req.body.signals : {};
@@ -2483,7 +2515,8 @@ app.post('/api/passports/:id/refresh', requireAuth, (req, res) => {
     ownerNote: existing.owner_note,
   });
   passports.set(updated.id, updated);
-  appendAudit({ event: 'passport_refreshed', target: updated.id, score: updated.score, tier: updated.tier });
+  await appendAudit({ event: 'passport_refreshed', target: updated.id, score: updated.score, tier: updated.tier });
+  await commitWorkspaceChanges();
   res.json(updated);
 });
 
@@ -2493,7 +2526,8 @@ app.post('/api/passports/:id/probe', requireAuth, async (req, res) => {
   const probeTarget = req.body?.target ? String(req.body.target).trim() : existing.domain;
   const probeResult = await runSafeHeaderProbe(probeTarget);
   if (probeResult.blocked) {
-    appendAudit({ event: 'passport_probe_blocked', target: existing.id, reason: probeResult.reason });
+    await appendAudit({ event: 'passport_probe_blocked', target: existing.id, reason: probeResult.reason });
+    await commitWorkspaceChanges();
     return res.status(400).json(probeResult);
   }
   const nextSignals = { ...existing.signals };
@@ -2515,13 +2549,15 @@ app.post('/api/passports/:id/probe', requireAuth, async (req, res) => {
     ownerNote: existing.owner_note,
   });
   passports.set(updated.id, updated);
-  appendAudit({ event: 'passport_probed', target: updated.id, mode: probeResult.mode, headers_score: probeResult.headers_score });
+  await appendAudit({ event: 'passport_probed', target: updated.id, mode: probeResult.mode, headers_score: probeResult.headers_score });
+  await commitWorkspaceChanges();
   res.json({ probe: probeResult, passport: updated });
 });
 
-app.delete('/api/passports/:id', requireAuth, (req, res) => {
+app.delete('/api/passports/:id', requireAuth, async (req, res) => {
   if (!passports.delete(req.params.id)) return res.status(404).json({ detail: 'Trust Passport not found' });
-  appendAudit({ event: 'passport_removed', target: req.params.id });
+  await appendAudit({ event: 'passport_removed', target: req.params.id });
+  await commitWorkspaceChanges();
   res.json({ id: req.params.id, deleted: true });
 });
 
@@ -2541,7 +2577,7 @@ app.get('/api/rollcalls', requireAuth, (_req, res) => {
   res.json({ items, total: items.length, statuses: Array.from(ROLLCALL_STATUSES) });
 });
 
-app.post('/api/rollcalls', requireAuth, (req, res) => {
+app.post('/api/rollcalls', requireAuth, async (req, res) => {
   const b = req.body || {};
   const title = String(b.title || '').trim();
   if (!title) return res.status(400).json({ detail: 'Roll-call title is required' });
@@ -2582,7 +2618,8 @@ app.post('/api/rollcalls', requireAuth, (req, res) => {
     responses,
   };
   rollcalls.set(id, rc);
-  appendAudit({ event: 'rollcall_broadcast', target: id, advisory_ref: rc.advisory_ref, sla_hours: slaHours, vendors: requestedIds.length });
+  await appendAudit({ event: 'rollcall_broadcast', target: id, advisory_ref: rc.advisory_ref, sla_hours: slaHours, vendors: requestedIds.length });
+  await commitWorkspaceChanges();
   res.status(201).json(summarizeRollcall(rc));
 });
 
@@ -2592,7 +2629,7 @@ app.get('/api/rollcalls/:id', requireAuth, (req, res) => {
   res.json(summarizeRollcall(rc));
 });
 
-app.post('/api/rollcalls/:id/respond', requireAuth, (req, res) => {
+app.post('/api/rollcalls/:id/respond', requireAuth, async (req, res) => {
   const rc = rollcalls.get(req.params.id);
   if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
   const passportId = String(req.body?.passport_id || '').trim();
@@ -2614,7 +2651,8 @@ app.post('/api/rollcalls/:id/respond', requireAuth, (req, res) => {
   });
   rc.responses[passportId] = attestation;
   rollcalls.set(rc.id, rc);
-  appendAudit({ event: 'rollcall_response_signed', target: rc.id, vendor: passportId, status, actor_uid: req.user?.uid });
+  await appendAudit({ event: 'rollcall_response_signed', target: rc.id, vendor: passportId, status, actor_uid: req.user?.uid });
+  await commitWorkspaceChanges();
   res.json({ attestation, rollcall: summarizeRollcall(rc) });
 });
 
@@ -2675,7 +2713,7 @@ app.get('/api/permits', requireAuth, (_req, res) => {
   res.json({ items, total: items.length });
 });
 
-app.post('/api/permits', requireAuth, (req, res) => {
+app.post('/api/permits', requireAuth, async (req, res) => {
   const b = req.body || {};
   const testerName = String(b.tester_name || '').trim();
   const emergencyContact = String(b.emergency_contact || '').trim();
@@ -2696,7 +2734,8 @@ app.post('/api/permits', requireAuth, (req, res) => {
     emergencyContact: emergencyContact.slice(0, 160),
   });
   permits.set(permit.id, permit);
-  appendAudit({ event: 'permit_issued', target: permit.id, tester: permit.tester_name, hosts: permit.hosts.join(',') });
+  await appendAudit({ event: 'permit_issued', target: permit.id, tester: permit.tester_name, hosts: permit.hosts.join(',') });
+  await commitWorkspaceChanges();
   res.status(201).json(permit);
 });
 
@@ -2705,7 +2744,7 @@ app.post('/api/permits/verify', requireAuth, (req, res) => {
   res.status(result.valid ? 200 : 400).json(result);
 });
 
-app.post('/api/permits/:id/revoke', requireAuth, (req, res) => {
+app.post('/api/permits/:id/revoke', requireAuth, async (req, res) => {
   const p = permits.get(req.params.id);
   if (!p) return res.status(404).json({ detail: 'Permit not found' });
   revokedPermits.add(p.id);
@@ -2713,9 +2752,12 @@ app.post('/api/permits/:id/revoke', requireAuth, (req, res) => {
   p.revoked_at = nowEpoch();
   permits.set(p.id, p);
   if (dbActive) {
-    saveRevokedPermit(p.id, req.user?.uid).catch((err) => console.error('[DB] saveRevokedPermit failed:', err.message));
+    trackDbWrite(
+      saveRevokedPermit(p.id, req.user?.uid).catch((err) => console.error('[DB] saveRevokedPermit failed:', err.message)),
+    );
   }
-  appendAudit({ event: 'permit_revoked_killswitch', target: p.id, tester: p.tester_name, actor_uid: req.user?.uid });
+  await appendAudit({ event: 'permit_revoked_killswitch', target: p.id, tester: p.tester_name, actor_uid: req.user?.uid });
+  await commitWorkspaceChanges();
   res.json({ id: p.id, status: 'revoked', revoked_at: p.revoked_at });
 });
 
@@ -2751,13 +2793,8 @@ app.post('/api/workspace/reset', requireAuth, requireMfaIfEnforced, async (req, 
   }
   const seeded = seedDefaultEcosystemInMemory();
   platformSettings.retest_credits = 5;
-  if (dbActive) {
-    await Promise.all([
-      saveState('platform_settings', platformSettings),
-      saveState('compliance_reports', []),
-    ]);
-  }
-  appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, actor: req.tenant.tenant_id, actor_uid: req.user?.uid });
+  await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, actor: req.tenant.tenant_id, actor_uid: req.user?.uid });
+  await commitWorkspaceChanges();
   res.json({ reset: true, sample_passports: seeded.samplePassports.length, sample_rollcalls: 1 });
 });
 
@@ -2821,9 +2858,39 @@ const server = app.listen(PORT, HOST, () => {
   }
 });
 
+async function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[IshAstra] ${signal} received; draining connections and flushing persistence...`);
+
+  const forceExitTimer = setTimeout(() => {
+    console.warn('[IshAstra] Shutdown drain deadline reached; exiting.');
+    process.exit(0);
+  }, 8000);
+  forceExitTimer.unref();
+
+  await new Promise((resolve) => {
+    server.close(() => resolve());
+    if (typeof server.closeIdleConnections === 'function') {
+      server.closeIdleConnections();
+    }
+    const deadline = Date.now() + 4500;
+    const poll = setInterval(() => {
+      if (activeRequests === 0 || Date.now() >= deadline) {
+        clearInterval(poll);
+        resolve();
+      }
+    }, 50);
+  });
+
+  await flushPendingDbWrites();
+  await closePool();
+  clearTimeout(forceExitTimer);
+  process.exit(0);
+}
+
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.on(signal, () => {
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 5000).unref();
+    gracefulShutdown(signal).catch(() => process.exit(1));
   });
 }

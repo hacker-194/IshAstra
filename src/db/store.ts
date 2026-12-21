@@ -1,5 +1,5 @@
 import { and, asc, eq } from 'drizzle-orm';
-import { db } from './index.ts';
+import { db, pool } from './index.ts';
 import {
   auditEntries,
   revokedPermitIds,
@@ -255,3 +255,102 @@ export async function clearRevokedPermits(): Promise<void> {
     throw sanitizeDbError('clearRevokedPermits', error);
   }
 }
+
+export async function getClusterRevision(): Promise<number> {
+  if (!db) return 0;
+  try {
+    const rows = await db
+      .select({ value: workspaceState.value })
+      .from(workspaceState)
+      .where(eq(workspaceState.key, 'cluster_rev'));
+    const raw = rows[0]?.value;
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : 0;
+  } catch (error) {
+    throw sanitizeDbError('getClusterRevision', error);
+  }
+}
+
+export async function bumpClusterRevision(): Promise<number> {
+  if (!pool) return 0;
+  try {
+    const res = await pool.query<{ rev: string | number }>(
+      `INSERT INTO workspace_state (key, value, updated_at)
+       VALUES ('cluster_rev', to_jsonb(1::bigint), NOW())
+       ON CONFLICT (key) DO UPDATE
+         SET value = to_jsonb(
+           CASE
+             WHEN (workspace_state.value #>> '{}') ~ '^[0-9]+$'
+               THEN (workspace_state.value #>> '{}')::bigint + 1
+             ELSE 1::bigint
+           END
+         ),
+         updated_at = NOW()
+       RETURNING (value #>> '{}')::bigint AS rev`,
+    );
+    return Number(res.rows[0]?.rev || 1);
+  } catch (error) {
+    throw sanitizeDbError('bumpClusterRevision', error);
+  }
+}
+
+const AUDIT_CHAIN_LOCK_ID = 748291;
+
+export async function appendAuditTransactional(
+  entry: {
+    entryId: string;
+    event: string;
+    target: string;
+    tenantId: string;
+    actorUid?: string | null;
+    payload: unknown;
+  },
+  computeChainHashFn: (prevHash: string, payload: unknown) => string,
+): Promise<{ seq: number; prevHash: string; chainHash: string } | null> {
+  if (!pool) return null;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [AUDIT_CHAIN_LOCK_ID]);
+
+    const tailRes = await client.query<{ seq: number; chain_hash: string }>(
+      'SELECT seq, chain_hash FROM audit_entries ORDER BY seq DESC LIMIT 1',
+    );
+    const prevSeq = tailRes.rows.length > 0 ? Number(tailRes.rows[0].seq) : 0;
+    const prevHash = tailRes.rows.length > 0
+      ? String(tailRes.rows[0].chain_hash)
+      : '0'.repeat(64);
+    const seq = prevSeq + 1;
+    const chainHash = computeChainHashFn(prevHash, entry.payload);
+
+    await client.query(
+      `INSERT INTO audit_entries (seq, entry_id, event, target, tenant_id, actor_uid, prev_hash, chain_hash, payload)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
+       ON CONFLICT (entry_id) DO NOTHING`,
+      [
+        seq,
+        entry.entryId,
+        entry.event,
+        entry.target,
+        entry.tenantId,
+        entry.actorUid ?? null,
+        prevHash,
+        chainHash,
+        JSON.stringify(entry.payload),
+      ],
+    );
+
+    await client.query('COMMIT');
+    return { seq, prevHash, chainHash };
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // ignore rollback errors
+    }
+    throw sanitizeDbError('appendAuditTransactional', error);
+  } finally {
+    client.release();
+  }
+}
+

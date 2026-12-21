@@ -21,7 +21,8 @@ export const createPool = (): Pool => {
       user: process.env['SQL_USER'],
       password: process.env['SQL_PASSWORD'],
       database: process.env['SQL_DB_NAME'],
-      max: 10,
+      max: Math.max(5, Math.min(50, Number(process.env['SQL_POOL_MAX']) || 20)),
+      idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,
     });
 
@@ -32,5 +33,35 @@ export const createPool = (): Pool => {
   return global._postgresPool;
 };
 
-const pool = isDatabaseConfigured() ? createPool() : null;
+export const pool = isDatabaseConfigured() ? createPool() : null;
 export const db = pool ? drizzle(pool, { schema }) : null;
+
+export async function pingDatabase(timeoutMs = 3000): Promise<boolean> {
+  if (!pool) return true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const pingPromise = pool.query('SELECT 1 AS ok');
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Database readiness ping timed out')), timeoutMs);
+    });
+    await Promise.race([pingPromise, timeoutPromise]);
+    return true;
+  } catch (err) {
+    console.error('[DB] Readiness ping failed:', err instanceof Error ? err.message : err);
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function closePool(): Promise<void> {
+  if (!global._postgresPool) return;
+  try {
+    await global._postgresPool.end();
+  } catch (err) {
+    console.error('[DB] Pool close error:', err instanceof Error ? err.message : err);
+  } finally {
+    global._postgresPool = undefined;
+  }
+}
+

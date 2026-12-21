@@ -41,10 +41,11 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Syntax check (lint & build)
+      - name: Syntax check & unit tests (lint, build, test)
         run: |
           npm run lint
           npm run build
+          npm test
 
       - name: Check for legacy brand and unsafe browser APIs
         run: |

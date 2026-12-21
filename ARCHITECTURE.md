@@ -1,12 +1,23 @@
 # IshAstra Architecture
 
-IshAstra is an **authorized security assessment platform** that checks
-assessment targets against configured scope, runs supported adapters, records
-findings and audit events, and exports SARIF or evidence reports.
+IshAstra is an **authorized security assessment, audit-evidence, and supply-chain readiness platform** that checks assessment targets against configured scope, records findings and tamper-evident audit events, and exports compliance packs, Trust Passports, emergency roll-call dossiers, and Safe-Harbor testing permits.
 
-## High-Level Architecture (IshAstra 4.0)
+## Active Runtime Architecture (Node.js 20+ / Express 5)
 
-> This is a conceptual component map, not the supported production topology.
+| Layer | Files | Responsibility |
+|-------|-------|----------------|
+| **API Server** | `server.js` | Express 5 REST API on port `3000`, default-deny Scope Gate enforcement, security headers (`Permissions-Policy`, `COOP`, `nosniff`, `Referrer-Policy`, `no-store` on APIs), sanitized `X-Request-ID`, clean JSON error handling, static caching (`ETag`, `max-age=3600`), workspace reset, and graceful `SIGTERM`/`SIGINT` shutdown. |
+| **Compliance Engine** | `lib/compliance.js` | Source-aligned NTA Byelaw 2077 (clauses 31, 49, 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2023, and 7 regional Asian frameworks plus automated `20/20` accuracy & brand-hygiene verifier. |
+| **MFA & Security** | `lib/mfa.js` | Pure Node.js RFC 6238 TOTP MFA, `scrypt`-hashed recovery codes, and timing-safe verification. |
+| **Licensing & Commercial** | `lib/licensing.js` | Commercial tiers (NPR/USD), offline HMAC license key generation/verification, and Nepal payment order records. |
+| **Trust Network & Permits** | `lib/trust_network.js` | Trust Passport (`PASSPORT.*`) scoring/signing, SSRF-blocked safe header probes, 6-Hour Emergency Roll-Call (`ATTEST.*`) coordination, regulator dossier exports, and Safe-Harbor Digital Testing Permits (`PERMIT.*`) with kill-switch revocation. |
+| **Web Frontend** | `public/index.html`, `public/app.js`, `public/styles.css`, `public/design-tokens.css` | Bilingual English / नेपाली (`इशअस्त्र`) SPA with Swiss-security CSS tokens, print-ready Trust Passport certificate mode, and zero inline layout styles. |
+
+> **Storage Note**: The standalone Node.js runtime currently stores workspace state in memory and marks seeded vendor/roll-call records as **Sample**. Connect a persistent database (PostgreSQL / Cloud SQL) and configure fixed signing secrets before production retention.
+
+## Multi-Service Reference Architecture (Upstream Optional Profile)
+
+> This is a conceptual component map for the upstream Compose/PostgreSQL profile, not the standalone Node.js runtime above.
 > The Compose deployment blocks direct target egress, and production workers
 > issue short-lived gateway capability tokens, so remote assessments leave
 > only through the gateway. Assessments are not isolated in per-assessment

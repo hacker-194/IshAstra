@@ -12,19 +12,13 @@
 <br>
 
 [![License](https://img.shields.io/github/license/hacker-194/IshAstra?style=for-the-badge&color=2563eb)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/hacker-194/IshAstra/ci.yml?style=for-the-badge&label=CI&logo=githubactions&logoColor=white)](https://github.com/hacker-194/IshAstra/actions)
-[![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
-[![Kubernetes](https://img.shields.io/badge/kubernetes-1.25%2B-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white)](https://kubernetes.io)
-
-[![TLA+](https://img.shields.io/badge/TLA%2B-model--checked-8b5cf6?style=flat-square)](docs/scope-gate/tla-verification.md)
-[![Ed25519](https://img.shields.io/badge/evidence-Ed25519--signed-0ea5e9?style=flat-square)](#signed-evidence-bundles)
-[![SARIF](https://img.shields.io/badge/reports-SARIF-22c55e?style=flat-square)](#signed-evidence-bundles)
-[![Status](https://img.shields.io/badge/status-4.0.2%20beta-f59e0b?style=flat-square)](docs/operations/startup-readiness.md)
+[![Node.js](https://img.shields.io/badge/node.js-20%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
+[![Express](https://img.shields.io/badge/express-5-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com)
+[![Status](https://img.shields.io/badge/status-4.0.2%20beta-f59e0b?style=flat-square)](CLAIMS.md)
 
 <p>
   <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
   <a href="#architecture"><b>Architecture</b></a> &nbsp;·&nbsp;
-  <a href="#deployment"><b>Deployment</b></a> &nbsp;·&nbsp;
   <a href="#documentation"><b>Docs</b></a> &nbsp;·&nbsp;
   <a href="#security"><b>Security</b></a> &nbsp;·&nbsp;
   <a href="#contributing"><b>Contributing</b></a>
@@ -34,48 +28,35 @@
 
 ## Status
 
-Status as of 2026-12-20: IshAstra is beta `4.0.2` for supervised pilots. It
-is not certified or independently audited. TLA+ checks bounded models, not
-every implementation path; the Python checks are listed in
-[docs/tla/invariant-test-map.md](docs/tla/invariant-test-map.md). The Patroni
-HA profile is experimental; multi-host performance is not claimed. Review the
-[threat model](docs/security/threat-model.md) for what the gate stops and does not
-stop. See [CLAIMS.md](CLAIMS.md) for the evidence behind each claim.
+IshAstra `4.0.2` (beta) is an authorization-first security assessment, audit-evidence, and supply-chain readiness platform running on **Node.js 20+ / Express 5** with a bilingual **English / नेपाली (`इशअस्त्र`)** interface. It is **not** independently audited or certified (no SOC 2, ISO 27001, or PCI DSS attestation yet). Review [CLAIMS.md](CLAIMS.md) for what IshAstra proves vs. does not prove.
+
+### Core Capabilities
+
+- **Default-Deny Scope Gate**: Every assessment is checked against written authorization (`scope.example.json` or runtime scope) before execution.
+- **Compliance & Audit Evidence Packs**: Source-aligned mappings for **NTA Byelaw 2077 (clauses 31, 49, 53–56)**, **NRB CRG 2023 (§§141, 145–147, 155–156, 159)**, **NCSP 2023 (2080 BS)**, and 7 Asian frameworks (MAS TRM, BNM RMiT, OJK/SEOJK 29/2022, BSP M-2024-029, BOT SorKorChor 5/2566, India RBI/CERT-In/SEBI/DPDP, Vietnam Law 116/2025), with Bikram Sambat dates and offline tamper-evident verification.
+- **Trust Passport & 6-Hour Emergency Roll-Call**: Shareable signed vendor readiness cards (0–100 due-care score), SSRF-protected safe HTTP header probes, emergency CVE roll-call coordination, and signed regulator dossier exports.
+- **Safe-Harbor Digital Testing Permits**: Time-boxed, HMAC-signed authorization tokens with instant kill-switch revocation.
+- **Security & Operations**: Built-in RFC 6238 TOTP MFA + recovery codes, hash-chained audit trail, PTaaS human validation queue, white-label partner portal, and commercial licensing (NPR / USD).
 
 ## Quick start
 
 ```bash
-git clone https://github.com/hacker-194/IshAstra.git
-cd IshAstra
-python3 -m venv .venv && . .venv/bin/activate
-pip install -c constraints.txt -e .
-ishastra scope-wizard --output scope.json --sign
-export ISHASTRA_SCOPE_JWKS=config/scope-jwks.json
-ishastra assess run \
-  --target https://app.example.com/ \
-  --scope scope.json \
-  --profile web \
-  --output result.sarif
+cp .env.example .env
+npm install
+npm run lint
+npm start
 ```
 
-Replace the example host and networks with the targets you are authorized to
-test. The signed scope is the authorization record; the gate denies targets
-outside it before a connection is opened. Add the server and production
-settings from the [production guide](docs/quickstart/production.md) when you need
-the API and UI.
+Open `http://localhost:3000`. Configure strong random values for `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, and `ISHASTRA_PASSPORT_SECRET` before any production deployment.
 
-### Demo without external targets
+> **Important**: This standalone Node.js runtime stores state in memory and marks seeded vendor/roll-call entries as **Sample**. Connect a persistent database (e.g., PostgreSQL) and fixed signing secrets before production pilots.
 
-Start a vulnerable lab target on loopback, a signed narrow scope, and the API
-with its web UI in one command (no external network access needed):
+### Docker
 
 ```bash
-./scripts/demo.sh
+docker build -t ishastra:4.0.2 .
+docker run -p 3000:3000 --env-file .env ishastra:4.0.2
 ```
-
-The script prints the UI URL and a one-time API key. Sign in with that key,
-then submit `http://127.0.0.1:8765/` with the `web` profile. Any target outside
-the signed scope is refused with HTTP 403. Press Ctrl+C to stop everything.
 
 ### Use in CI
 
@@ -455,8 +436,15 @@ full list lives in [CLAIMS.md](CLAIMS.md).
   DSS certificate.
 - **Compliance docs are control mappings, not certifications.**
   `docs/compliance/*` maps controls to features; no auditor-issued certificate
-  exists. NRB/NTA/NCS evidence-pack labels are internal mapping labels and are
-  not verified against primary regulatory texts.
+  exists. The active Node.js runtime includes automated accuracy and brand
+  hygiene checks (`GET /api/compliance/verify`, `20/20`) for NTA Byelaw 2077,
+  NRB CRG 2023, NCSP 2023, and regional Asian frameworks, though independent
+  auditor sign-off is still required.
+- **Standalone Node.js runtime stores state in memory.** Connect a persistent
+  database (e.g., PostgreSQL / Cloud SQL) and configure fixed signing secrets
+  (`ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`,
+  `ISHASTRA_LICENSE_SECRET`, `ISHASTRA_PASSPORT_SECRET`) before production use.
+  Seeded Trust Passport and roll-call records are marked as **Sample**.
 - **Compose is network-contained, not per-assessment isolated.** Docker
   networks block direct target egress from the API, and PostgreSQL queue
   consumers issue job-bound gateway capability tokens. Assessments share the
@@ -472,7 +460,7 @@ full list lives in [CLAIMS.md](CLAIMS.md).
 - **`redis-streams` queue mode needs a live Redis to test.** Its integration
   test runs with the PostgreSQL CI job and skips only when no Redis is
   reachable.
-- **Not on PyPI yet.** Install from the repository or build the wheel.
+- **Not on npm/PyPI yet.** Run directly from the repository or build the Docker image.
 - **No storage quotas or artifact lifecycle enforcement.** The platform does
   not enforce per-tenant disk quotas or artifact retention states; disk-full
   writes surface as ordinary I/O errors. The enforced limits are the evidence
@@ -496,12 +484,12 @@ Released under the **Apache-2.0** license. See [LICENSE](LICENSE). Use is limite
 
 Suggested GitHub repository description:
 
-> Authorization-first security assessment platform with signed scopes, a pinned Scope Gate, a capability-enforcing egress gateway and offline-verifiable evidence bundles.
+> Authorization-first security assessment, audit-evidence, and supply-chain Trust Passport platform with signed scopes, tamper-evident audit chains, Safe-Harbor permits, and Nepal/Asia compliance mappings.
 
 Suggested topics: `security`, `security-tools`, `authorization`, `scope-gate`,
-`penetration-testing`, `vulnerability-assessment`, `python`, `fastapi`,
-`tla-plus`, `ed25519`.
+`penetration-testing`, `vulnerability-assessment`, `nodejs`, `express`,
+`compliance`, `trust-passport`, `nepal`, `ed25519`.
 
 ---
 
-Authorization-first. Model-checked scope gate. Open source under Apache-2.0.
+Authorization-first. Bilingual EN/नेपाली (`इशअस्त्र`). Open source under Apache-2.0.

@@ -1,0 +1,6 @@
+{
+  "name": "IshAstra — Security Assessment Platform",
+  "description": "Authorized multi-tenant security assessment platform with signed scopes, Scope Gate authorization checks, findings tracking, policies, organizations, and audit trail.",
+  "requestFramePermissions": [],
+  "capabilities": []
+}

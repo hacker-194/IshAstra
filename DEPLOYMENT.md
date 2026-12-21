@@ -1,6 +1,39 @@
 # Deployment operations
 
-The canonical production baseline is the single-host PostgreSQL Compose
+## Standalone Node.js 22 / Docker (Active Runtime)
+
+Build and run the non-root production container on port `3000`:
+
+```bash
+cp .env.example .env
+# Populate strong random values for all secrets in .env
+docker build -t ishastra:4.0.2 .
+docker run -d --name ishastra -p 3000:3000 --env-file .env ishastra:4.0.2
+curl -fsS http://localhost:3000/api/health
+```
+
+Required environment variables for production:
+- `PORT` (default `3000`)
+- `NODE_ENV=production`
+- `ISHASTRA_API_KEY`
+- `ISHASTRA_AUDIT_HMAC_KEY`
+- `ISHASTRA_BUNDLE_SECRET`
+- `ISHASTRA_LICENSE_SECRET`
+- `ISHASTRA_PASSPORT_SECRET`
+- `ISHASTRA_SCOPE_FILE` (optional path to signed scope document)
+
+Verification checks after startup:
+- `GET /api/health` — liveness & runtime health
+- `GET /api/compliance/verify` — confirms `20/20` regulatory & brand-hygiene checks
+- `GET /api/audit/verify` — confirms hash-chained audit trail integrity
+
+> **Production Readiness**: The standalone Node.js server uses in-memory storage and warns if signing secrets are ephemeral when `NODE_ENV=production`. Connect a persistent database (e.g., PostgreSQL) and pin all secrets in a secret manager before regulated production use.
+
+---
+
+## Single-Host PostgreSQL Compose (Upstream Reference Profile)
+
+The canonical upstream baseline is the single-host PostgreSQL Compose
 deployment. Follow [`docs/quickstart/production.md`](docs/quickstart/production.md)
 for initial setup, signed-scope provisioning, startup, and backups. This page
 collects recurring operator checks and points out the limits that affect

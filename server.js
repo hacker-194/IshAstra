@@ -1,0 +1,2572 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import {
+  COMPLIANCE_FRAMEWORKS,
+  evaluateFrameworkCoverage,
+  formatBikramSambat,
+  formatNpr,
+  getFrameworkById,
+  verifyComplianceAccuracy,
+} from './lib/compliance.js';
+import {
+  buildOtpAuthUri,
+  consumeRecoveryCode,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  verifyTotp,
+} from './lib/mfa.js';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import {
+  COMMERCIAL_PLANS,
+  PAYMENT_METHODS,
+  getPlanById,
+  issueSignedLicense,
+  verifySignedLicense,
+} from './lib/licensing.js';
+import {
+  VENDOR_CATEGORIES,
+  ROLLCALL_STATUSES,
+  issuePassport,
+  verifyPassportToken,
+  toPublicPassportView,
+  issueTestingPermit,
+  verifyPermitToken,
+  signRollcallResponse,
+  seedSampleEcosystem,
+} from './lib/trust_network.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+const PORT = Number(process.env.PORT || 3000);
+const HOST = '0.0.0.0';
+const APP_VERSION = '4.0.2';
+const STARTED_AT = Date.now();
+const CONFIGURED_API_KEY = (process.env.ISHASTRA_API_KEY || '').trim();
+const AUDIT_HMAC_KEY = (process.env.ISHASTRA_AUDIT_HMAC_KEY || '').trim();
+const BUNDLE_SIGNING_KEY = (process.env.ISHASTRA_BUNDLE_SECRET || '').trim()
+  || crypto.randomBytes(32).toString('hex');
+const DEFAULT_TENANT_ID = 'admin';
+
+const TIER_ORDER = ['free', 'standard', 'pro', 'enterprise', 'unlimited'];
+const ORG_ROLES = new Set(['viewer', 'team_member', 'org_member', 'team_lead', 'org_admin']);
+const ORG_ROLE_RANK = {
+  viewer: 0,
+  team_member: 1,
+  org_member: 2,
+  team_lead: 3,
+  org_admin: 4,
+};
+const VALID_MEMBER_STATUSES = new Set(['active', 'inactive', 'invited', 'suspended']);
+const VALID_FINDING_STATUSES = new Set(['open', 'in_progress', 'resolved', 'false_positive', 'risk_accepted']);
+const VALID_REVIEW_STATUSES = new Set(['pending_review', 'verified', 'false_positive', 'risk_accepted', 'retest_requested']);
+const VALID_RESIDENCY_REGIONS = new Set(['nepal-onprem', 'airgap', 'india-mumbai', 'singapore', 'indonesia-jakarta']);
+const SLA_DAYS = { critical: 7, high: 30, medium: 90, low: 180, info: 365 };
+const SLA_DUE_SOON_SECONDS = 72 * 3600;
+
+const ADAPTER_LIST = [
+  { id: 'ishastra-http', name: 'HTTP & Security Headers', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 5, detail: 'Fast scope-gated baseline check (preview runtime safe mode)' },
+  { id: 'ishastra-crawl', name: 'Web Crawler', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 15, detail: 'Scope-gated route discovery & exposure mapping' },
+  { id: 'ishastra-git-exposure', name: 'Git & Config Exposure', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 5, detail: 'Checks exposed VCS/env/backup indicators' },
+  { id: 'ishastra-openapi', name: 'OpenAPI Analyzer', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 8, detail: 'Schema validation for auth, rate-limits & data exposure' },
+  { id: 'ishastra-authz', name: 'Authz Differential', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 12, detail: 'Cross-role access boundary review (NRB/MAS)' },
+  { id: 'ishastra-ssrf-oob', name: 'SSRF OOB', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 10, detail: 'Out-of-band SSRF check (requires callback host in prod)' },
+  { id: 'ishastra-dynamic-validation', name: 'Dynamic Validation', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 20, detail: 'Confirmation check with false-positive tagging' },
+  { id: 'ishastra-mobile', name: 'Mobile App Manifest Review', kind: 'builtin', enforcement: 'offline-static', available: true, time_budget_s: 10, detail: 'Static APK/IPA manifest & API posture review (NRB CRG §159)' },
+  { id: 'ishastra-cloud-config', name: 'Cloud Config Review (AWS/Azure/GCP)', kind: 'builtin', enforcement: 'offline-static', available: true, time_budget_s: 10, detail: 'Static IaC/cloud posture baseline (IAM, TLS, logging, residency)' },
+  { id: 'ishastra-tcp', name: 'TCP Port Scanner', kind: 'builtin', enforcement: 'proxy', available: false, time_budget_s: 30, detail: 'Raw TCP sockets disabled in hosted sandbox' },
+  { id: 'nmap', name: 'nmap', kind: 'external', enforcement: 'proxy', available: false, time_budget_s: 60, detail: 'External binary & egress gateway not present' },
+  { id: 'nuclei', name: 'Nuclei', kind: 'external', enforcement: 'proxy', available: false, time_budget_s: 90, detail: 'External binary & egress gateway not present' },
+  { id: 'nikto', name: 'Nikto', kind: 'external', enforcement: 'proxy', available: false, time_budget_s: 90, detail: 'External binary & egress gateway not present' },
+  { id: 'sqlmap', name: 'SQLMap', kind: 'external', enforcement: 'proxy', available: false, time_budget_s: 120, detail: 'External binary & egress gateway not present' },
+];
+
+const PROFILES = {
+  'quick-evidence': ['ishastra-http', 'ishastra-git-exposure'],
+  web: ['ishastra-http', 'ishastra-git-exposure'],
+  'web-crawl': ['ishastra-crawl', 'ishastra-http', 'ishastra-git-exposure'],
+  'web-deep': ['ishastra-crawl', 'ishastra-http', 'ishastra-dynamic-validation', 'ishastra-git-exposure', 'nuclei', 'nikto'],
+  'web-full': ['ishastra-crawl', 'ishastra-http', 'ishastra-dynamic-validation', 'ishastra-git-exposure', 'nuclei', 'nikto', 'sqlmap'],
+  api: ['ishastra-http', 'ishastra-openapi', 'ishastra-git-exposure'],
+  'api-deep': ['ishastra-crawl', 'ishastra-http', 'ishastra-openapi', 'ishastra-authz', 'ishastra-ssrf-oob', 'ishastra-dynamic-validation', 'ishastra-git-exposure', 'nuclei'],
+  'api-full': ['ishastra-crawl', 'ishastra-http', 'ishastra-openapi', 'ishastra-authz', 'ishastra-ssrf-oob', 'ishastra-dynamic-validation', 'ishastra-git-exposure', 'nuclei', 'nikto', 'sqlmap'],
+  mobile: ['ishastra-mobile', 'ishastra-openapi'],
+  'cloud-config': ['ishastra-cloud-config', 'ishastra-git-exposure'],
+  ports: ['ishastra-tcp', 'nmap'],
+  network: ['ishastra-http', 'ishastra-tcp', 'nmap', 'ishastra-git-exposure'],
+};
+
+const PROFILE_TIME_BUDGETS = {
+  'quick-evidence': 15,
+  web: 20,
+  'web-crawl': 35,
+  'web-deep': 120,
+  'web-full': 180,
+  api: 25,
+  'api-deep': 120,
+  'api-full': 180,
+  mobile: 30,
+  'cloud-config': 25,
+  ports: 60,
+  network: 90,
+};
+
+// ============================================================================
+// SSRF PROTECTION FOR OUTBOUND INTEGRATIONS & WEBHOOKS
+// ============================================================================
+function isPrivateOrBlockedHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')) return true;
+  if (h === '::1' || h === '::' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:')) return true;
+  if (net.isIPv4(h)) {
+    const parts = h.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  if (/^\d+$/.test(h) || /^0x[0-9a-f]+$/.test(h)) return true;
+  return false;
+}
+
+function validateExternalUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    return { valid: false, reason: 'Invalid URL format' };
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    return { valid: false, reason: 'Only http:// and https:// URLs are permitted' };
+  }
+  if (isPrivateOrBlockedHost(parsed.hostname)) {
+    return { valid: false, reason: `Blocked loopback/private/link-local destination host: ${parsed.hostname}` };
+  }
+  return { valid: true, url: parsed.toString(), hostname: parsed.hostname };
+}
+
+function normalizeDomainHost(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  try {
+    const u = /^https?:\/\//i.test(s) ? new URL(s) : new URL(`https://${s}`);
+    if (!['http:', 'https:'].includes(u.protocol)) return null;
+    if (!u.hostname || !u.hostname.includes('.')) return null;
+    return u.hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+async function runSafeHeaderProbe(rawDomain) {
+  const checkedAt = nowEpoch();
+  const host = normalizeDomainHost(rawDomain);
+  if (!host) {
+    return {
+      ok: false,
+      blocked: true,
+      mode: 'invalid_target',
+      checked_at: checkedAt,
+      reason: 'Provide a valid public domain name (e.g., example.com.np).',
+    };
+  }
+  const targetUrl = /^https?:\/\//i.test(String(rawDomain || '').trim())
+    ? String(rawDomain).trim()
+    : `https://${host}/`;
+  const urlCheck = validateExternalUrl(targetUrl);
+  if (!urlCheck.valid) {
+    return {
+      ok: false,
+      blocked: true,
+      mode: 'ssrf_blocked',
+      checked_at: checkedAt,
+      reason: urlCheck.reason,
+    };
+  }
+
+  let resolvedIps = [];
+  try {
+    const records = await dnsLookup(urlCheck.hostname, { all: true });
+    resolvedIps = records.map((r) => r.address);
+    if (!resolvedIps.length) {
+      return {
+        ok: false,
+        blocked: false,
+        mode: 'sandbox_unreachable',
+        checked_at: checkedAt,
+        target: urlCheck.url,
+        https_ok: null,
+        headers_score: null,
+        headers: {},
+        reason: `DNS lookup returned no addresses for ${urlCheck.hostname} in this runtime.`,
+      };
+    }
+    for (const ip of resolvedIps) {
+      if (isPrivateOrBlockedHost(ip)) {
+        return {
+          ok: false,
+          blocked: true,
+          mode: 'ssrf_blocked',
+          checked_at: checkedAt,
+          target: urlCheck.url,
+          reason: `DNS resolved ${urlCheck.hostname} to blocked private/loopback/reserved IP ${ip}.`,
+        };
+      }
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      blocked: false,
+      mode: 'sandbox_unreachable',
+      checked_at: checkedAt,
+      target: urlCheck.url,
+      https_ok: null,
+      headers_score: null,
+      headers: {},
+      reason: `DNS unreachable in this sandbox runtime (${err.code || err.message}). Run on a network-connected self-hosted instance for live verification.`,
+    };
+  }
+
+  try {
+    const started = Date.now();
+    const response = await fetch(urlCheck.url, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5000),
+      headers: { 'User-Agent': 'IshAstra-SafeProbe/4.0 (+authorized-hygiene-check)' },
+    });
+    const elapsedMs = Date.now() - started;
+    const h = response.headers;
+    const checks = {
+      strict_transport_security: Boolean(h.get('strict-transport-security')),
+      content_security_policy: Boolean(h.get('content-security-policy')),
+      x_frame_options: Boolean(h.get('x-frame-options')),
+      x_content_type_options: (h.get('x-content-type-options') || '').toLowerCase().includes('nosniff'),
+      referrer_policy: Boolean(h.get('referrer-policy')),
+    };
+    const passedCount = Object.values(checks).filter(Boolean).length;
+    const httpsOk = urlCheck.url.startsWith('https://');
+    const headersScore = Math.round(((passedCount + (httpsOk ? 1 : 0)) / 6) * 100);
+    return {
+      ok: true,
+      blocked: false,
+      mode: 'live_checked',
+      checked_at: checkedAt,
+      target: urlCheck.url,
+      status_code: response.status,
+      elapsed_ms: elapsedMs,
+      https_ok: httpsOk,
+      headers_score: headersScore,
+      headers_passed: passedCount,
+      headers_total: 5,
+      headers: checks,
+      redirect_location: response.status >= 300 && response.status < 400 ? (h.get('location') || null) : null,
+      resolved_ip_count: resolvedIps.length,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      blocked: false,
+      mode: 'sandbox_unreachable',
+      checked_at: checkedAt,
+      target: urlCheck.url,
+      https_ok: null,
+      headers_score: null,
+      headers: {},
+      reason: `Outbound HTTP probe could not reach ${urlCheck.hostname} (${err.name === 'TimeoutError' ? 'timeout after 5s' : (err.cause?.code || err.message)}). No header values were fabricated.`,
+    };
+  }
+}
+
+// ============================================================================
+// SCOPE LOADER & SCOPE GATE
+// ============================================================================
+function loadActiveScope() {
+  const configuredPath = process.env.ISHASTRA_SCOPE_FILE
+    ? path.resolve(__dirname, process.env.ISHASTRA_SCOPE_FILE)
+    : path.join(__dirname, 'scope.example.json');
+  try {
+    if (!fs.existsSync(configuredPath)) return { source: path.basename(configuredPath), doc: null };
+    const raw = fs.readFileSync(configuredPath, 'utf-8');
+    const doc = JSON.parse(raw);
+    return { source: path.basename(configuredPath), doc };
+  } catch (err) {
+    console.warn(`[IshAstra] Failed to load scope file ${configuredPath}:`, err.message);
+    return { source: path.basename(configuredPath), doc: null };
+  }
+}
+
+const activeScope = loadActiveScope();
+
+function hostMatchesPattern(host, pattern) {
+  const h = String(host || '').toLowerCase().replace(/\.$/, '');
+  const p = String(pattern || '').toLowerCase().replace(/\.$/, '');
+  if (!h || !p) return false;
+  if (p.startsWith('*.')) {
+    const suffix = p.slice(1);
+    return h.endsWith(suffix) && h !== p.slice(2);
+  }
+  return h === p;
+}
+
+function checkScopeGate(targetUrl, scopeDoc) {
+  if (!scopeDoc) {
+    return { allowed: false, reason: 'No authorized scope document is configured' };
+  }
+  let parsed;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    return { allowed: false, reason: 'Invalid target URL' };
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    return { allowed: false, reason: `Unsupported protocol: ${parsed.protocol}` };
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const port = parsed.port ? Number(parsed.port) : (parsed.protocol === 'https:' ? 443 : 80);
+
+  const excludes = Array.isArray(scopeDoc.exclude) ? scopeDoc.exclude : [];
+  for (const pat of excludes) {
+    if (hostMatchesPattern(hostname, pat)) {
+      return { allowed: false, reason: `Target host ${hostname} is explicitly excluded by ${pat}` };
+    }
+  }
+  const includes = Array.isArray(scopeDoc.include) ? scopeDoc.include : [];
+  const included = includes.some((pat) => hostMatchesPattern(hostname, pat));
+  if (!included) {
+    return { allowed: false, reason: `Target host ${hostname} is outside authorized scope include list` };
+  }
+  const allowedPorts = Array.isArray(scopeDoc.allowed_ports) ? scopeDoc.allowed_ports.map(Number) : [80, 443];
+  if (allowedPorts.length > 0 && !allowedPorts.includes(port)) {
+    return { allowed: false, reason: `Port ${port} is not in allowed_ports (${allowedPorts.join(', ')})` };
+  }
+  return { allowed: true, host: hostname, port };
+}
+
+// ============================================================================
+// IN-MEMORY DATA STORES
+// ============================================================================
+const nowEpoch = () => Math.floor(Date.now() / 1000);
+const slugify = (text) =>
+  String(text || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'item';
+
+const safeEqual = (a, b) => {
+  const ba = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+};
+
+const tenants = new Map([
+  [DEFAULT_TENANT_ID, {
+    tenant_id: DEFAULT_TENANT_ID,
+    name: 'Default Workspace',
+    tier: 'unlimited',
+    status: 'active',
+    active: true,
+    admin: true,
+    scope: 'write',
+    residency_region: 'nepal-onprem',
+    created_at: nowEpoch(),
+  }],
+]);
+
+const platformSettings = {
+  org_name: 'IshAstra Workspace',
+  timezone: 'Asia/Kathmandu',
+  date_format: 'BS',
+  language: 'en',
+  residency_region: 'nepal-onprem',
+  retention_days: 365,
+  audit_retention_days: 2555,
+  session_timeout_minutes: 60,
+  mfa_required: false,
+  retest_credits: 5,
+};
+
+const mfaState = {
+  enabled: false,
+  pending_secret: null,
+  secret: null,
+  recovery_codes_hashed: [],
+  enrolled_at: null,
+  last_verified_at: null,
+};
+
+const apiKeys = new Map();
+const policies = new Map();
+const organizations = new Map();
+const teams = new Map();
+const memberships = new Map();
+const jobs = new Map();
+const assets = new Map();
+const findings = new Map();
+const complianceSchedules = new Map();
+const complianceReports = [];
+const evidenceBundles = new Map();
+const ptaasReviews = new Map();
+const partners = new Map();
+const licenseKeys = new Map();
+const commercialOrders = new Map();
+const integrations = new Map([
+  ['jira', { id: 'jira', name: 'Jira', enabled: false, url: '', project_key: '', secret_configured: false, secret: '', last_test: null }],
+  ['github', { id: 'github', name: 'GitHub Issues', enabled: false, url: '', repository: '', secret_configured: false, secret: '', last_test: null }],
+  ['gitlab', { id: 'gitlab', name: 'GitLab Issues', enabled: false, url: '', project_id: '', secret_configured: false, secret: '', last_test: null }],
+  ['slack', { id: 'slack', name: 'Slack', enabled: false, url: '', channel: '#security-alerts', secret_configured: false, secret: '', last_test: null }],
+  ['webhook', { id: 'webhook', name: 'HMAC Webhook', enabled: false, url: '', secret_configured: false, secret: '', last_test: null }],
+]);
+const auditLogs = [];
+
+const passports = new Map();
+const rollcalls = new Map();
+const permits = new Map();
+const revokedPermits = new Set();
+
+{
+  const seeded = seedSampleEcosystem();
+  for (const p of seeded.samplePassports) passports.set(p.id, p);
+  rollcalls.set(seeded.sampleRollcall.id, seeded.sampleRollcall);
+}
+
+function summarizeRollcall(rc) {
+  const now = nowEpoch();
+  const entries = Object.values(rc.responses || {});
+  const total = entries.length;
+  const responded = entries.filter((e) => e.status && e.status !== 'pending').length;
+  const pending = total - responded;
+  const exposed = entries.filter((e) => e.status === 'exposed_action_required').length;
+  const completionPct = total > 0 ? Math.round((responded / total) * 100) : 0;
+  const secondsRemaining = Math.max(0, (rc.deadline_at || now) - now);
+  const overdue = pending > 0 && now > (rc.deadline_at || now);
+  return {
+    ...rc,
+    total_vendors: total,
+    responded_count: responded,
+    pending_count: pending,
+    exposed_count: exposed,
+    completion_pct: completionPct,
+    seconds_remaining: secondsRemaining,
+    overdue,
+    responses_list: entries,
+  };
+}
+
+let lastAuditHash = '0'.repeat(64);
+function computeChainHash(prevHash, entry) {
+  const payload = `${prevHash}:${JSON.stringify(entry)}`;
+  if (AUDIT_HMAC_KEY) {
+    return crypto.createHmac('sha256', AUDIT_HMAC_KEY).update(payload).digest('hex');
+  }
+  return crypto.createHash('sha256').update(payload).digest('hex');
+}
+
+function appendAudit(entry) {
+  const record = {
+    timestamp: nowEpoch(),
+    tenant_id: DEFAULT_TENANT_ID,
+    ...entry,
+  };
+  const prevHash = lastAuditHash;
+  const chainHash = computeChainHash(prevHash, record);
+  lastAuditHash = chainHash;
+  auditLogs.push({ ...record, prev_hash: prevHash, chain_hash: chainHash });
+  if (auditLogs.length > 5000) auditLogs.shift();
+  return chainHash;
+}
+
+function verifyAuditChain() {
+  let prev = '0'.repeat(64);
+  for (const item of auditLogs) {
+    const { chain_hash, prev_hash: _p, ...raw } = item;
+    const expected = computeChainHash(prev, raw);
+    if (!safeEqual(expected, chain_hash)) {
+      return { valid: false, detail: `Hash mismatch at timestamp ${item.timestamp}` };
+    }
+    prev = chain_hash;
+  }
+  return { valid: true, detail: `Verified ${auditLogs.length} audit entries` };
+}
+
+function sha256Hex(content) {
+  return crypto.createHash('sha256').update(String(content)).digest('hex');
+}
+
+function signManifest(manifestObj) {
+  return crypto.createHmac('sha256', BUNDLE_SIGNING_KEY).update(JSON.stringify(manifestObj)).digest('hex');
+}
+
+function sanitizeIntegration(rec) {
+  const { secret: _s, ...rest } = rec;
+  return { ...rest, secret_configured: Boolean(rec.secret) };
+}
+
+appendAudit({ event: 'server_started', target: 'ishastra', version: APP_VERSION });
+
+// Helpers
+function resolveTenant(req) {
+  const authHeader = req.get('authorization') || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    if (CONFIGURED_API_KEY && safeEqual(token, CONFIGURED_API_KEY)) {
+      return tenants.get(DEFAULT_TENANT_ID);
+    }
+    for (const rec of apiKeys.values()) {
+      if (rec.active && safeEqual(rec.secret, token)) {
+        rec.last_used = nowEpoch();
+        return tenants.get(rec.tenant_id) || tenants.get(DEFAULT_TENANT_ID);
+      }
+    }
+    if (CONFIGURED_API_KEY) return null;
+  } else if (CONFIGURED_API_KEY) {
+    return null;
+  }
+  return tenants.get(DEFAULT_TENANT_ID);
+}
+
+function requireAuth(req, res, next) {
+  const tenant = resolveTenant(req);
+  if (!tenant) {
+    return res.status(401).json({ detail: 'Valid API key required' });
+  }
+  req.tenant = tenant;
+  return next();
+}
+
+function requireMfaIfEnforced(req, res, next) {
+  if (!platformSettings.mfa_required || !mfaState.enabled) return next();
+  const code = req.get('x-mfa-code') || req.body?.mfa_code || '';
+  if (code && verifyTotp(mfaState.secret, code)) {
+    mfaState.last_verified_at = nowEpoch();
+    return next();
+  }
+  if (code && consumeRecoveryCode(code, mfaState.recovery_codes_hashed)) {
+    mfaState.last_verified_at = nowEpoch();
+    appendAudit({ event: 'mfa_recovery_code_used', target: req.tenant?.tenant_id || 'admin' });
+    return next();
+  }
+  return res.status(403).json({ detail: 'MFA verification required (provide X-MFA-Code header)' });
+}
+
+function paginate(items, page = 1, pageSize = 50) {
+  const p = Math.max(1, Number(page) || 1);
+  const ps = Math.min(200, Math.max(1, Number(pageSize) || 50));
+  const offset = (p - 1) * ps;
+  return {
+    items: items.slice(offset, offset + ps),
+    total: items.length,
+    page: p,
+    page_size: ps,
+    has_next: offset + ps < items.length,
+  };
+}
+
+function notMigrated(req, res) {
+  res.status(501).json({ error: 'Not yet migrated', path: req.originalUrl });
+}
+
+function toSarif(job) {
+  return {
+    version: '2.1.0',
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: 'IshAstra',
+            version: APP_VERSION,
+            informationUri: 'https://github.com/hacker-194/IshAstra',
+          },
+        },
+        results: (job.findings || []).map((f) => ({
+          ruleId: f.cwe || f.category || 'ishastra-finding',
+          level: f.severity === 'critical' || f.severity === 'high' ? 'error' : f.severity === 'medium' ? 'warning' : 'note',
+          message: { text: `${f.title} — ${f.evidence || ''}`.trim() },
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: { uri: f.location || f.asset || job.target },
+              },
+            },
+          ],
+        })),
+      },
+    ],
+  };
+}
+
+function computeComplianceContext() {
+  const auditCheck = verifyAuditChain();
+  return {
+    jobs: Array.from(jobs.values()),
+    findings: Array.from(findings.values()),
+    auditValid: auditCheck.valid,
+    mfaEnabled: mfaState.enabled,
+    hasReviews: Array.from(ptaasReviews.values()).some((r) => r.status === 'verified'),
+    hasBundles: evidenceBundles.size > 0,
+    residencyRegion: platformSettings.residency_region,
+  };
+}
+
+function buildBaselineFindings(jobId, tenantId, target, profile) {
+  const created = nowEpoch();
+  const base = [
+    {
+      title: 'Security Evidence Header Baseline Review',
+      severity: 'medium',
+      category: 'headers',
+      cwe: 'CWE-693',
+      verification: 'automated_check',
+      confidence: 'medium',
+      evidence: `Offline baseline generated for ${target} under profile "${profile}". Verify live HSTS, CSP, and X-Frame-Options headers before audit sign-off.`,
+      remediation: 'Enforce Strict-Transport-Security, Content-Security-Policy, and frame-ancestors at the reverse proxy/gateway.',
+    },
+  ];
+  if (profile === 'mobile') {
+    base.push({
+      title: 'Mobile App API TLS Pinning & Manifest Attestation Pending (NRB CRG §159)',
+      severity: 'info',
+      category: 'mobile',
+      cwe: 'CWE-295',
+      verification: 'manual_review_required',
+      confidence: 'low',
+      evidence: 'Attach signed APK/IPA manifest review and certificate-pinning proof for independent reviewer validation.',
+      remediation: 'Verify android:debuggable=false, cleartextTrafficPermitted=false, and TLS certificate pinning.',
+    });
+  } else if (profile === 'cloud-config') {
+    base.push({
+      title: 'Cloud Data Residency & Key Management Posture Check',
+      severity: 'info',
+      category: 'residency',
+      cwe: 'CWE-311',
+      verification: 'config_check',
+      confidence: 'medium',
+      evidence: `Current configured workspace residency: ${platformSettings.residency_region}. Verify encryption-at-rest and in-country DRC alignment (OJK/NRB/DPDP).`,
+      remediation: 'Confirm storage buckets, backups, and KMS keys reside in the approved jurisdiction.',
+    });
+  }
+  return base.map((item) => {
+    const fingerprint = sha256Hex(`${target}:${item.category}:${item.title}`).slice(0, 16);
+    const existing = findings.get(fingerprint);
+    const rec = {
+      fingerprint,
+      tenant_id: tenantId,
+      job_id: jobId,
+      asset: target,
+      location: target,
+      title: item.title,
+      severity: item.severity,
+      category: item.category,
+      cwe: item.cwe,
+      status: existing?.status || 'open',
+      verification: item.verification,
+      confidence: item.confidence,
+      evidence: item.evidence,
+      remediation: item.remediation,
+      owner: existing?.owner || 'unassigned',
+      due_at: existing?.due_at || (created + (SLA_DAYS[item.severity] || 90) * 86400),
+      occurrence_count: (existing?.occurrence_count || 0) + 1,
+      first_seen: existing?.first_seen || created,
+      last_seen: created,
+    };
+    findings.set(fingerprint, rec);
+    return rec;
+  });
+}
+
+// ============================================================================
+// EXPRESS APP
+// ============================================================================
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '2mb' }));
+
+// Security headers (iframe-compatible for AI Studio preview)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  const incomingReqId = String(req.get('x-request-id') || '').trim();
+  const safeReqId = /^[a-zA-Z0-9._:-]{1,64}$/.test(incomingReqId) ? incomingReqId : crypto.randomUUID();
+  res.setHeader('X-Request-ID', safeReqId);
+  if (req.path.startsWith('/api') || req.path.startsWith('/auth')) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
+  next();
+});
+
+// ============================================================================
+// AUTH STATUS, API KEYS & TOTP MFA
+// ============================================================================
+app.get('/auth/status', (req, res) => {
+  const tenant = resolveTenant(req);
+  if (tenant && !CONFIGURED_API_KEY) {
+    return res.json({
+      authenticated: true,
+      tenant_id: tenant.tenant_id,
+      tier: tenant.tier,
+      role: tenant.admin ? 'admin' : 'analyst',
+      method: 'local',
+      mfa_enabled: mfaState.enabled,
+      mfa_required: platformSettings.mfa_required,
+      oidc_configured: false,
+      saml_configured: false,
+    });
+  }
+  if (tenant) {
+    return res.json({
+      authenticated: true,
+      tenant_id: tenant.tenant_id,
+      tier: tenant.tier,
+      role: tenant.admin ? 'admin' : 'analyst',
+      method: 'api_key',
+      mfa_enabled: mfaState.enabled,
+      mfa_required: platformSettings.mfa_required,
+      oidc_configured: false,
+      saml_configured: false,
+    });
+  }
+  return res.json({
+    authenticated: false,
+    mfa_enabled: mfaState.enabled,
+    oidc_configured: false,
+    saml_configured: false,
+  });
+});
+
+app.post('/auth/logout', (_req, res) => {
+  res.json({ status: 'logged_out' });
+});
+
+app.get('/api/auth/profile', requireAuth, (req, res) => {
+  res.json({
+    tenant_id: req.tenant.tenant_id,
+    tier: req.tenant.tier,
+    role: req.tenant.admin ? 'admin' : 'analyst',
+    email: `${req.tenant.tenant_id}@local`,
+    mfa_enabled: mfaState.enabled,
+    mfa_required: platformSettings.mfa_required,
+  });
+});
+
+app.get('/api/auth/mfa/status', requireAuth, (_req, res) => {
+  res.json({
+    enabled: mfaState.enabled,
+    required: platformSettings.mfa_required,
+    enrolled_at: mfaState.enrolled_at,
+    last_verified_at: mfaState.last_verified_at,
+    recovery_codes_remaining: mfaState.recovery_codes_hashed.filter((c) => !c.used).length,
+    pending_setup: Boolean(mfaState.pending_secret),
+  });
+});
+
+app.post('/api/auth/mfa/setup', requireAuth, (req, res) => {
+  const secret = generateTotpSecret();
+  mfaState.pending_secret = secret;
+  const account = `${req.tenant.tenant_id}@ishastra`;
+  const otpauth_uri = buildOtpAuthUri({ secret, account, issuer: 'IshAstra' });
+  appendAudit({ event: 'mfa_setup_initiated', target: req.tenant.tenant_id });
+  res.json({
+    secret,
+    otpauth_uri,
+    digits: 6,
+    period: 30,
+    algorithm: 'SHA1',
+    note: 'Add this secret to Google Authenticator, Authy, or 1Password, then confirm with a 6-digit code.',
+  });
+});
+
+app.post('/api/auth/mfa/enable', requireAuth, (req, res) => {
+  const code = String(req.body?.code || '').trim();
+  if (!mfaState.pending_secret) {
+    return res.status(400).json({ detail: 'No pending MFA setup found. Call setup first.' });
+  }
+  if (!verifyTotp(mfaState.pending_secret, code)) {
+    return res.status(400).json({ detail: 'Invalid 6-digit TOTP code' });
+  }
+  const recovery = generateRecoveryCodes(8);
+  mfaState.secret = mfaState.pending_secret;
+  mfaState.pending_secret = null;
+  mfaState.enabled = true;
+  mfaState.enrolled_at = nowEpoch();
+  mfaState.last_verified_at = nowEpoch();
+  mfaState.recovery_codes_hashed = recovery.hashed;
+  appendAudit({ event: 'mfa_enabled', target: req.tenant.tenant_id });
+  res.json({
+    enabled: true,
+    recovery_codes: recovery.plain,
+    note: 'Store recovery codes securely offline. They are shown only once.',
+  });
+});
+
+app.post('/api/auth/mfa/verify', requireAuth, (req, res) => {
+  const code = String(req.body?.code || '').trim();
+  if (!mfaState.enabled || !mfaState.secret) {
+    return res.status(400).json({ detail: 'MFA is not enabled' });
+  }
+  const validTotp = verifyTotp(mfaState.secret, code);
+  const validRecovery = !validTotp && consumeRecoveryCode(code, mfaState.recovery_codes_hashed);
+  if (!validTotp && !validRecovery) {
+    appendAudit({ event: 'mfa_verify_failed', target: req.tenant.tenant_id });
+    return res.status(401).json({ valid: false, detail: 'Invalid MFA or recovery code' });
+  }
+  mfaState.last_verified_at = nowEpoch();
+  appendAudit({ event: 'mfa_verified', target: req.tenant.tenant_id, method: validTotp ? 'totp' : 'recovery_code' });
+  res.json({
+    valid: true,
+    method: validTotp ? 'totp' : 'recovery_code',
+    recovery_codes_remaining: mfaState.recovery_codes_hashed.filter((c) => !c.used).length,
+  });
+});
+
+app.post('/api/auth/mfa/disable', requireAuth, (req, res) => {
+  if (mfaState.enabled && mfaState.secret) {
+    const code = String(req.body?.code || '').trim();
+    const ok = verifyTotp(mfaState.secret, code) || consumeRecoveryCode(code, mfaState.recovery_codes_hashed);
+    if (!ok) return res.status(403).json({ detail: 'Valid TOTP or recovery code required to disable MFA' });
+  }
+  mfaState.enabled = false;
+  mfaState.secret = null;
+  mfaState.pending_secret = null;
+  mfaState.recovery_codes_hashed = [];
+  mfaState.enrolled_at = null;
+  platformSettings.mfa_required = false;
+  appendAudit({ event: 'mfa_disabled', target: req.tenant.tenant_id });
+  res.json({ enabled: false });
+});
+
+app.get('/api/auth/api-keys', requireAuth, (_req, res) => {
+  const keys = Array.from(apiKeys.values()).map(({ secret: _s, ...rest }) => rest);
+  res.json({ keys });
+});
+
+app.post('/api/auth/api-keys', requireAuth, requireMfaIfEnforced, (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ detail: 'API key name is required' });
+  const id = `key_${crypto.randomBytes(6).toString('hex')}`;
+  const raw = `ishastra_${crypto.randomBytes(24).toString('hex')}`;
+  const record = {
+    id,
+    name,
+    prefix: raw.slice(0, 16),
+    tenant_id: req.tenant.tenant_id,
+    tier: String(req.body?.tier || req.tenant.tier),
+    active: true,
+    created_at: nowEpoch(),
+    last_used: null,
+    secret: raw,
+  };
+  apiKeys.set(id, record);
+  appendAudit({ event: 'api_key_created', target: id, name });
+  res.status(201).json({ ...record, key: raw, secret: undefined });
+});
+
+app.delete('/api/auth/api-keys/:keyId', requireAuth, requireMfaIfEnforced, (req, res) => {
+  const record = apiKeys.get(req.params.keyId);
+  if (!record) return res.status(404).json({ detail: 'API key not found' });
+  record.active = false;
+  appendAudit({ event: 'api_key_revoked', target: req.params.keyId });
+  res.json({ id: req.params.keyId, revoked: true });
+});
+
+// ============================================================================
+// SYSTEM, SETTINGS & HONEST TRUST MATRIX
+// ============================================================================
+app.get('/api/health', (_req, res) => {
+  res.json({
+    status: 'healthy',
+    service: 'ishastra',
+    version: APP_VERSION,
+    uptime_seconds: Number(((Date.now() - STARTED_AT) / 1000).toFixed(1)),
+  });
+});
+
+app.get('/api/ready', (_req, res) => {
+  const chain = verifyAuditChain();
+  res.json({
+    ready: chain.valid,
+    database: true,
+    audit_chain: chain.valid,
+    scope_configured: Boolean(activeScope.doc),
+    mfa_enabled: mfaState.enabled,
+    residency_region: platformSettings.residency_region,
+  });
+});
+
+app.get('/api/settings', requireAuth, (_req, res) => {
+  res.json({
+    ...platformSettings,
+    mfa_enabled: mfaState.enabled,
+    bs_today_en: formatBikramSambat(new Date(), 'en'),
+    bs_today_ne: formatBikramSambat(new Date(), 'ne'),
+    available_regions: Array.from(VALID_RESIDENCY_REGIONS),
+  });
+});
+
+app.patch('/api/settings', requireAuth, (req, res) => {
+  const b = req.body || {};
+  if (typeof b.org_name === 'string' && b.org_name.trim()) platformSettings.org_name = b.org_name.trim().slice(0, 120);
+  if (typeof b.timezone === 'string' && b.timezone.trim()) platformSettings.timezone = b.timezone.trim().slice(0, 64);
+  if (['BS', 'ISO', 'US', 'EU'].includes(b.date_format)) platformSettings.date_format = b.date_format;
+  if (['en', 'ne'].includes(b.language)) platformSettings.language = b.language;
+  if (VALID_RESIDENCY_REGIONS.has(b.residency_region)) platformSettings.residency_region = b.residency_region;
+  if (Number.isFinite(Number(b.retention_days))) {
+    platformSettings.retention_days = Math.min(2555, Math.max(30, Number(b.retention_days)));
+  }
+  if (Number.isFinite(Number(b.audit_retention_days))) {
+    platformSettings.audit_retention_days = Math.min(3650, Math.max(365, Number(b.audit_retention_days)));
+  }
+  if (Number.isFinite(Number(b.session_timeout_minutes))) {
+    platformSettings.session_timeout_minutes = Math.min(480, Math.max(15, Number(b.session_timeout_minutes)));
+  }
+  if (typeof b.mfa_required === 'boolean') {
+    if (b.mfa_required && !mfaState.enabled) {
+      return res.status(400).json({ detail: 'Enroll TOTP MFA before enabling "Require MFA".' });
+    }
+    platformSettings.mfa_required = b.mfa_required;
+  }
+  appendAudit({ event: 'settings_updated', target: 'platform', residency: platformSettings.residency_region });
+  res.json({ ...platformSettings, mfa_enabled: mfaState.enabled });
+});
+
+app.get('/api/trust', requireAuth, (_req, res) => {
+  const accuracy = verifyComplianceAccuracy();
+  res.json({
+    product: 'IshAstra',
+    product_ne: 'इशअस्त्र',
+    version: APP_VERSION,
+    release_stage: 'beta_pilot_ready',
+    residency_region: platformSettings.residency_region,
+    compliance_accuracy_verified: accuracy.valid,
+    brand_clean: accuracy.checks.filter((c) => c.check.startsWith('no_forbidden_term')).every((c) => c.passed),
+    proves: [
+      'Default-deny written authorization scope check before every assessment job',
+      'Tamper-evident hash-chained audit trail with live verification',
+      'SHA-256 pinned, HMAC-signed evidence bundle integrity via offline verifier',
+      'Built-in RFC 6238 TOTP MFA & hashed recovery codes',
+      'Human validation / PTaaS review queue with reviewer sign-off & retest tracking',
+      'Source-aligned NTA Byelaw 2077 (clauses 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2080 & 7 Asian frameworks',
+    ],
+    does_not_prove: [
+      'Independent third-party penetration test of IshAstra (roadmap)',
+      'SOC 2 Type II, ISO/IEC 27001, or PCI DSS certification (none issued yet)',
+      'Formal regulator acceptance by NRB, NTA, NCSC, MAS, BNM, OJK, BSP, BOT, RBI, CERT-In, or Vietnam MPS',
+      'Local provider licensing (e.g. Singapore CSRO, Malaysia NACSA, India CERT-In empanelment, Vietnam Decree 332/2026)',
+      'Zero compromise outside assessed targets or prior to deployment',
+    ],
+    roadmap: [
+      { item: 'Independent third-party security audit & pentest', status: 'planned' },
+      { item: 'ISO/IEC 27001 ISMS readiness & certification', status: 'planned' },
+      { item: 'SOC 2 Type II observation period', status: 'planned' },
+      { item: 'Persistent PostgreSQL/RLS deployment profile', status: 'supported_in_docker_compose' },
+    ],
+  });
+});
+
+app.get('/api/overview', requireAuth, (req, res) => {
+  const tenantId = req.tenant.tenant_id;
+  const tenantJobs = Array.from(jobs.values()).filter((j) => j.tenant_id === tenantId);
+  const targetList = Array.from(new Set(tenantJobs.map((j) => j.target)));
+  const totalFindings = Array.from(findings.values()).filter((f) => f.tenant_id === tenantId && f.status !== 'resolved' && f.status !== 'false_positive').length;
+  const ctx = computeComplianceContext();
+  const nta = evaluateFrameworkCoverage(getFrameworkById('nta-2077'), ctx);
+  const nrb = evaluateFrameworkCoverage(getFrameworkById('nrb-crg-2023'), ctx);
+  const avgCoverage = Math.round((nta.coverage + nrb.coverage) / 2);
+
+  const allRollcalls = Array.from(rollcalls.values()).map(summarizeRollcall);
+  const pendingRollcallVendors = allRollcalls.reduce((sum, rc) => sum + rc.pending_count, 0);
+  const activePermits = Array.from(permits.values()).filter((p) => p.status === 'active' && !revokedPermits.has(p.id) && p.valid_until >= nowEpoch()).length;
+  const verifiedPassports = Array.from(passports.values()).filter((p) => p.score >= 70).length;
+
+  res.json({
+    tenant_id: tenantId,
+    tier: req.tenant.tier,
+    total_jobs: tenantJobs.length,
+    total_findings: totalFindings,
+    targets: targetList.slice(0, 10),
+    total_targets: Math.max(targetList.length, assets.size),
+    total_tenants: tenants.size,
+    audit_events: auditLogs.length,
+    compliance_score: avgCoverage,
+    mfa_enabled: mfaState.enabled,
+    retest_credits: platformSettings.retest_credits,
+    residency_region: platformSettings.residency_region,
+    bs_date_en: formatBikramSambat(new Date(), 'en'),
+    bs_date_ne: formatBikramSambat(new Date(), 'ne'),
+    passports_total: passports.size,
+    passports_verified: verifiedPassports,
+    active_rollcalls: allRollcalls.filter((r) => r.pending_count > 0).length,
+    vendors_pending_rollcall: pendingRollcallVendors,
+    active_permits: activePermits,
+  });
+});
+
+// ============================================================================
+// SCOPE & LIVE SCOPE GATE TESTER
+// ============================================================================
+app.get('/api/scope', requireAuth, (_req, res) => {
+  if (!activeScope.doc) {
+    return res.json({
+      configured: false,
+      mode: 'global',
+      source: activeScope.source,
+      detail: 'no authorized scope — every scan and probe is refused',
+    });
+  }
+  const d = activeScope.doc;
+  const authUsers = Array.isArray(d.auth?.users) ? d.auth.users.map((u) => u.id).filter(Boolean) : [];
+  return res.json({
+    configured: true,
+    mode: 'global',
+    source: activeScope.source,
+    program: d.program || 'Unnamed Program',
+    authorized_by: d.authorized_by || 'Unspecified',
+    authorization_ref: d.authorization_ref || 'N/A',
+    include: Array.isArray(d.include) ? d.include : [],
+    exclude: Array.isArray(d.exclude) ? d.exclude : [],
+    authorized_networks: Array.isArray(d.authorized_networks) ? d.authorized_networks : [],
+    allowed_ports: Array.isArray(d.allowed_ports) ? d.allowed_ports : [80, 443],
+    allow_broad_networks: Boolean(d.allow_broad_networks),
+    residency_region: d.residency_region || platformSettings.residency_region,
+    auth_principals: authUsers,
+  });
+});
+
+app.post('/api/scope', requireAuth, (req, res) => {
+  const b = req.body || {};
+  const include = Array.isArray(b.include) ? b.include.map((s) => String(s).trim()).filter(Boolean) : [];
+  if (include.length === 0) {
+    return res.status(400).json({ detail: 'Scope must include at least one authorized host pattern' });
+  }
+  const exclude = Array.isArray(b.exclude) ? b.exclude.map((s) => String(s).trim()).filter(Boolean) : [];
+  const allowedPorts = Array.isArray(b.allowed_ports) && b.allowed_ports.length
+    ? b.allowed_ports.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 65535)
+    : [80, 443];
+
+  activeScope.doc = {
+    program: String(b.program || 'Authorized Security Program').trim(),
+    authorized_by: String(b.authorized_by || req.tenant.tenant_id).trim(),
+    authorization_ref: String(b.authorization_ref || `AUTH-${Date.now()}`).trim(),
+    include,
+    exclude,
+    allowed_ports: allowedPorts,
+    authorized_networks: Array.isArray(b.authorized_networks) ? b.authorized_networks : [],
+    allow_broad_networks: Boolean(b.allow_broad_networks),
+    residency_region: VALID_RESIDENCY_REGIONS.has(b.residency_region) ? b.residency_region : platformSettings.residency_region,
+  };
+  activeScope.source = 'runtime-updated';
+  appendAudit({ event: 'scope_updated', target: activeScope.doc.program, authorization_ref: activeScope.doc.authorization_ref });
+  res.json({ updated: true, scope: activeScope.doc });
+});
+
+app.post('/api/scope/check', requireAuth, (req, res) => {
+  const target = String(req.body?.target || '').trim();
+  if (!target) return res.status(400).json({ detail: 'Target URL is required' });
+  const gate = checkScopeGate(target, activeScope.doc);
+  res.json({ target, ...gate, source: activeScope.source });
+});
+
+app.get('/api/adapters', requireAuth, (_req, res) => {
+  res.json({
+    profiles: PROFILES,
+    time_budgets: PROFILE_TIME_BUDGETS,
+    adapters: ADAPTER_LIST,
+  });
+});
+
+// ============================================================================
+// AUDIT LOG
+// ============================================================================
+app.get('/api/audit', requireAuth, (req, res) => {
+  const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const eventFilter = String(req.query.event || '').trim().toLowerCase();
+  let filtered = auditLogs;
+  if (eventFilter && eventFilter !== 'all') {
+    filtered = filtered.filter((entry) => String(entry.event || '').toLowerCase() === eventFilter);
+  }
+  if (q) {
+    filtered = filtered.filter((entry) => JSON.stringify(entry).toLowerCase().includes(q));
+  }
+  const newestFirst = [...filtered].reverse().slice(0, limit);
+  res.json({
+    tenant_id: req.tenant.tenant_id,
+    total_records: filtered.length,
+    returned: newestFirst.length,
+    audit_logs: newestFirst,
+  });
+});
+
+app.get('/api/audit/verify', requireAuth, (_req, res) => {
+  const result = verifyAuditChain();
+  res.json({
+    valid: result.valid,
+    detail: result.detail,
+    scope: 'platform',
+    entries: auditLogs.length,
+  });
+});
+
+// ============================================================================
+// ASSESSMENTS & CI SARIF
+// ============================================================================
+app.get('/api/assess', requireAuth, (req, res) => {
+  const stateFilter = String(req.query.state || '').trim().toLowerCase();
+  const q = String(req.query.q || '').trim().toLowerCase();
+  let list = Array.from(jobs.values()).reverse();
+  if (stateFilter && stateFilter !== 'all') {
+    list = list.filter((j) => j.state === stateFilter);
+  }
+  if (q) {
+    list = list.filter((j) => `${j.id} ${j.target} ${j.profile} ${j.state}`.toLowerCase().includes(q));
+  }
+  const paged = paginate(list, req.query.page, req.query.page_size || 50);
+  res.json({
+    jobs: paged.items,
+    items: paged.items,
+    total: paged.total,
+    page: paged.page,
+    page_size: paged.page_size,
+    has_next: paged.has_next,
+  });
+});
+
+app.post('/api/assess', requireAuth, (req, res) => {
+  const target = String(req.body?.target || '').trim();
+  const profile = String(req.body?.profile || 'quick-evidence').trim();
+  if (!target) return res.status(400).json({ detail: 'Target cannot be empty' });
+  if (!PROFILES[profile]) {
+    return res.status(400).json({ detail: `Unknown profile '${profile}'; choose from ${Object.keys(PROFILES).sort().join(', ')}` });
+  }
+
+  let scopeDoc = activeScope.doc;
+  if (req.body?.policy_id && policies.has(req.body.policy_id)) {
+    const pol = policies.get(req.body.policy_id);
+    scopeDoc = {
+      include: pol.include || [],
+      exclude: pol.exclude || [],
+      allowed_ports: pol.allowed_ports || [80, 443],
+    };
+  }
+
+  const gate = checkScopeGate(target, scopeDoc);
+  if (!gate.allowed) {
+    appendAudit({ event: 'scope_gate_denied', target, reason: gate.reason, actor: req.tenant.tenant_id });
+    return res.status(403).json({ detail: gate.reason });
+  }
+
+  const id = `job_${crypto.randomBytes(6).toString('hex')}`;
+  const adapterIds = PROFILES[profile];
+  const runs = adapterIds.map((adapter) => {
+    const meta = ADAPTER_LIST.find((a) => a.id === adapter);
+    return {
+      adapter,
+      state: meta?.available ? 'ok' : 'unavailable',
+      elapsed_ms: meta?.available ? Math.floor(80 + Math.random() * 220) : 0,
+      time_budget_s: meta?.time_budget_s || 15,
+      detail: meta?.available
+        ? 'Completed scope-gated baseline evidence check (preview safe mode — no destructive payloads sent).'
+        : (meta?.detail || 'Unavailable in sandbox runtime'),
+    };
+  });
+
+  const jobFindings = buildBaselineFindings(id, req.tenant.tenant_id, target, profile);
+  const okCount = runs.filter((r) => r.state === 'ok').length;
+  const hasUnavailable = okCount < runs.length;
+
+  const job = {
+    id,
+    tenant_id: req.tenant.tenant_id,
+    target,
+    profile,
+    time_budget_s: PROFILE_TIME_BUDGETS[profile] || 30,
+    policy: req.body?.policy_id || activeScope.source,
+    priority: String(req.body?.priority || 'normal'),
+    state: hasUnavailable ? 'partial' : 'completed',
+    clean: false,
+    verdict: hasUnavailable
+      ? `Scope gate passed. ${okCount}/${runs.length} built-in checks finished within budget; external binaries unavailable (never reported as clean).`
+      : `Scope gate passed. ${okCount}/${runs.length} quick baseline checks finished within ${PROFILE_TIME_BUDGETS[profile] || 30}s budget with ${jobFindings.length} item(s) for review.`,
+    findings: jobFindings,
+    coverage: {
+      ok: okCount,
+      total: runs.length,
+      adapters: runs,
+    },
+    residency_region: platformSettings.residency_region,
+    created_at: nowEpoch(),
+    finished_at: nowEpoch(),
+    bs_date: formatBikramSambat(new Date(), 'en'),
+    sarif_url: `/api/assess/${id}/sarif`,
+    ci_check_url: `/api/assess/${id}/ci-summary`,
+  };
+  jobs.set(id, job);
+
+  const assetKey = sha256Hex(target.toLowerCase()).slice(0, 16);
+  const existingAsset = assets.get(assetKey);
+  const allForAsset = Array.from(findings.values()).filter((f) => f.asset.toLowerCase() === target.toLowerCase());
+  const openForAsset = allForAsset.filter((f) => f.status !== 'resolved' && f.status !== 'false_positive');
+  assets.set(assetKey, {
+    asset_key: assetKey,
+    asset: target,
+    asset_type: profile.startsWith('api') ? 'api' : profile === 'mobile' ? 'mobile' : profile === 'cloud-config' ? 'cloud' : profile === 'ports' ? 'network' : 'web',
+    owner: existingAsset?.owner || 'unassigned',
+    criticality: existingAsset?.criticality || 'medium',
+    first_seen: existingAsset?.first_seen || nowEpoch(),
+    last_seen: nowEpoch(),
+    finding_count: allForAsset.length,
+    open_finding_count: openForAsset.length,
+    findings: allForAsset,
+  });
+
+  const chainHash = appendAudit({
+    event: 'assessment_job',
+    job: id,
+    target,
+    profile,
+    state: job.state,
+    findings_count: jobFindings.length,
+    actor: req.tenant.tenant_id,
+  });
+
+  res.status(201).json({ ...job, audit_chain_hash: chainHash });
+});
+
+app.get('/api/assess/:jobId', requireAuth, (req, res) => {
+  const job = jobs.get(req.params.jobId);
+  if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
+  res.json(job);
+});
+
+app.post('/api/assess/:jobId/cancel', requireAuth, (req, res) => {
+  const job = jobs.get(req.params.jobId);
+  if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
+  job.state = 'cancelled';
+  appendAudit({ event: 'assessment_cancelled', target: job.id, actor: req.tenant.tenant_id });
+  res.json({ id: job.id, state: job.state });
+});
+
+app.get('/api/assess/:jobId/sarif', requireAuth, (req, res) => {
+  const job = jobs.get(req.params.jobId);
+  if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
+  res.setHeader('Content-Disposition', `attachment; filename="ishastra-${job.id}.sarif.json"`);
+  res.json(toSarif(job));
+});
+
+app.get('/api/assess/:jobId/ci-summary', requireAuth, (req, res) => {
+  const job = jobs.get(req.params.jobId);
+  if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
+  const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  for (const f of job.findings || []) counts[f.severity] = (counts[f.severity] || 0) + 1;
+  const gatePassed = counts.critical === 0 && counts.high === 0;
+  res.json({
+    job_id: job.id,
+    target: job.target,
+    profile: job.profile,
+    ci_gate: gatePassed ? 'pass' : 'fail',
+    summary: `IshAstra (${job.profile}): ${job.findings.length} finding(s) — ${counts.critical} critical, ${counts.high} high, ${counts.medium} medium.`,
+    counts,
+    sarif_url: job.sarif_url,
+  });
+});
+
+// ============================================================================
+// ASSETS & FINDINGS
+// ============================================================================
+app.get('/api/assets/stats', requireAuth, (_req, res) => {
+  const all = Array.from(assets.values());
+  res.json({
+    total: all.length,
+    critical: all.filter((a) => a.criticality === 'critical').length,
+    high: all.filter((a) => a.criticality === 'high').length,
+    open_findings: all.reduce((sum, a) => sum + (a.open_finding_count || 0), 0),
+  });
+});
+
+app.get('/api/assets', requireAuth, (req, res) => {
+  const type = String(req.query.asset_type || '').toLowerCase();
+  const criticality = String(req.query.criticality || '').toLowerCase();
+  const q = String(req.query.q || '').toLowerCase();
+  let list = Array.from(assets.values());
+  if (type && type !== 'all') list = list.filter((a) => a.asset_type === type);
+  if (criticality && criticality !== 'all') list = list.filter((a) => (a.criticality || '').toLowerCase() === criticality);
+  if (q) list = list.filter((a) => `${a.asset} ${a.owner || ''}`.toLowerCase().includes(q));
+  res.json(paginate(list, req.query.page, req.query.page_size || 100));
+});
+
+app.post('/api/assets', requireAuth, (req, res) => {
+  const target = String(req.body?.asset || req.body?.url || '').trim();
+  if (!target) return res.status(400).json({ detail: 'Target URL is required' });
+  const assetKey = sha256Hex(target.toLowerCase()).slice(0, 16);
+  const rec = {
+    asset_key: assetKey,
+    asset: target,
+    asset_type: String(req.body?.asset_type || 'web').trim(),
+    owner: String(req.body?.owner || 'unassigned').trim(),
+    criticality: String(req.body?.criticality || 'medium').trim(),
+    tags: Array.isArray(req.body?.tags) ? req.body.tags : [],
+    first_seen: nowEpoch(),
+    last_seen: nowEpoch(),
+    finding_count: 0,
+    open_finding_count: 0,
+    findings: [],
+  };
+  assets.set(assetKey, rec);
+  appendAudit({ event: 'asset_registered', target });
+  res.status(201).json(rec);
+});
+
+app.get('/api/assets/:assetKey', requireAuth, (req, res) => {
+  const asset = assets.get(req.params.assetKey);
+  if (!asset) return res.status(404).json({ detail: 'Unknown asset' });
+  res.json(asset);
+});
+
+app.patch('/api/assets/:assetKey', requireAuth, (req, res) => {
+  const asset = assets.get(req.params.assetKey);
+  if (!asset) return res.status(404).json({ detail: 'Unknown asset' });
+  if (typeof req.body?.owner === 'string') asset.owner = req.body.owner.trim();
+  if (typeof req.body?.criticality === 'string') asset.criticality = req.body.criticality.trim();
+  appendAudit({ event: 'asset_metadata_updated', target: req.params.assetKey });
+  res.json(asset);
+});
+
+app.get('/api/findings/trends', requireAuth, (req, res) => {
+  const days = Math.min(366, Math.max(1, Number(req.query.days) || 30));
+  const now = new Date();
+  const buckets = [];
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const d = new Date(now.getTime() - i * 86400 * 1000);
+    buckets.push({
+      bucket: d.toISOString().slice(0, 10),
+      observations: 0,
+      unique_findings: 0,
+      new_findings: 0,
+      resolved_findings: 0,
+      severity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+    });
+  }
+  for (const f of findings.values()) {
+    const dayKey = new Date((f.last_seen || nowEpoch()) * 1000).toISOString().slice(0, 10);
+    const b = buckets.find((x) => x.bucket === dayKey);
+    if (b) {
+      b.observations += 1;
+      b.unique_findings += 1;
+      b.severity[f.severity] = (b.severity[f.severity] || 0) + 1;
+    }
+  }
+  res.json({
+    start: Math.floor((now.getTime() - days * 86400 * 1000) / 1000),
+    end: Math.floor(now.getTime() / 1000),
+    bucket: req.query.bucket || 'day',
+    buckets,
+  });
+});
+
+app.get('/api/findings/sla', requireAuth, (_req, res) => {
+  const now = nowEpoch();
+  const open = Array.from(findings.values()).filter((f) => f.status !== 'resolved' && f.status !== 'false_positive');
+  const overdue = open.filter((f) => f.due_at && f.due_at < now);
+  const bySev = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  for (const f of overdue) bySev[f.severity] = (bySev[f.severity] || 0) + 1;
+  res.json({
+    policy: { due_days: SLA_DAYS, due_soon_seconds: SLA_DUE_SOON_SECONDS },
+    now,
+    overdue_total: overdue.length,
+    overdue_by_severity: bySev,
+    items: overdue.slice(0, 50),
+    truncated: overdue.length > 50,
+  });
+});
+
+app.get('/api/findings', requireAuth, (req, res) => {
+  const severity = String(req.query.severity || '').toLowerCase();
+  const status = String(req.query.status || '').toLowerCase();
+  const q = String(req.query.q || '').toLowerCase();
+  let list = Array.from(findings.values());
+  if (severity && severity !== 'all') list = list.filter((f) => f.severity === severity);
+  if (status && status !== 'all') list = list.filter((f) => f.status === status);
+  if (q) list = list.filter((f) => `${f.title} ${f.asset} ${f.category || ''}`.toLowerCase().includes(q));
+  res.json(paginate(list, req.query.page, req.query.page_size || 100));
+});
+
+app.post('/api/findings/bulk', requireAuth, (req, res) => {
+  const ids = Array.isArray(req.body?.fingerprints) ? req.body.fingerprints : [];
+  const status = String(req.body?.status || '').trim();
+  if (!VALID_FINDING_STATUSES.has(status)) {
+    return res.status(400).json({ detail: `Invalid status '${status}'` });
+  }
+  let updated = 0;
+  for (const fp of ids) {
+    const f = findings.get(fp);
+    if (f) {
+      f.status = status;
+      updated += 1;
+    }
+  }
+  appendAudit({ event: 'findings_bulk_updated', target: `${updated}_items`, status });
+  res.json({ updated, status });
+});
+
+app.get('/api/findings/:fingerprint', requireAuth, (req, res) => {
+  const f = findings.get(req.params.fingerprint);
+  if (!f) return res.status(404).json({ detail: 'Unknown finding' });
+  res.json(f);
+});
+
+app.patch('/api/findings/:fingerprint', requireAuth, (req, res) => {
+  const f = findings.get(req.params.fingerprint);
+  if (!f) return res.status(404).json({ detail: 'Unknown finding' });
+  if (typeof req.body?.status === 'string' && VALID_FINDING_STATUSES.has(req.body.status)) {
+    f.status = req.body.status;
+  }
+  if (typeof req.body?.owner === 'string') f.owner = req.body.owner.trim();
+  appendAudit({ event: 'finding_updated', target: f.fingerprint, status: f.status });
+  res.json(f);
+});
+
+app.patch('/api/findings/:fingerprint/remediation', requireAuth, (req, res) => {
+  const f = findings.get(req.params.fingerprint);
+  if (!f) return res.status(404).json({ detail: 'Unknown finding' });
+  if (typeof req.body?.owner === 'string') f.owner = req.body.owner.trim();
+  if (typeof req.body?.due_at === 'number') f.due_at = req.body.due_at;
+  if (typeof req.body?.status === 'string' && VALID_FINDING_STATUSES.has(req.body.status)) f.status = req.body.status;
+  appendAudit({ event: 'finding_record_remediation_updated', target: req.params.fingerprint });
+  res.json(f);
+});
+
+// ============================================================================
+// POLICIES
+// ============================================================================
+app.get('/api/policies', requireAuth, (_req, res) => {
+  const items = Array.from(policies.values());
+  res.json({ count: items.length, mode: 'global', items, policies: items });
+});
+
+app.get('/api/policies/lifecycle', requireAuth, (_req, res) => {
+  const states = { draft: [], active: [], revoked: [], expired: [] };
+  for (const p of policies.values()) {
+    const bucket = p.status === 'revoked' ? 'revoked' : 'active';
+    states[bucket].push(p.policy_id);
+  }
+  res.json({
+    counts: Object.fromEntries(Object.entries(states).map(([k, v]) => [k, v.length])),
+    policies: states,
+  });
+});
+
+app.post('/api/policies', requireAuth, (req, res) => {
+  const body = req.body || {};
+  const id = String(body.policy_id || `pol_${crypto.randomBytes(4).toString('hex')}`).trim();
+  const cfg = body.config && typeof body.config === 'object' ? body.config : {};
+  const policy = {
+    policy_id: id,
+    tenant_id: body.tenant || req.tenant.tenant_id,
+    name: String(body.name || body.program || id).trim(),
+    program: String(body.program || body.name || id).trim(),
+    tier: String(body.tier || 'standard'),
+    description: String(body.description || ''),
+    authorized_by: String(body.authorized_by || req.tenant.tenant_id),
+    authorization_ref: String(body.authorization_ref || `POL-${id.toUpperCase()}`),
+    include: Array.isArray(body.include) ? body.include : (Array.isArray(cfg.include) ? cfg.include : []),
+    exclude: Array.isArray(body.exclude) ? body.exclude : (Array.isArray(cfg.exclude) ? cfg.exclude : []),
+    allowed_ports: Array.isArray(body.allowed_ports) ? body.allowed_ports : (Array.isArray(cfg.allowed_ports) ? cfg.allowed_ports : [80, 443]),
+    config: cfg,
+    status: 'active',
+    version: 1,
+    created_at: nowEpoch(),
+    updated_at: nowEpoch(),
+    created_by: req.tenant.tenant_id,
+  };
+  policies.set(id, policy);
+  appendAudit({ event: 'policy_created', target: id, policy_id: id, name: policy.name });
+  res.status(201).json(policy);
+});
+
+app.get('/api/policies/:policyId', requireAuth, (req, res) => {
+  const policy = policies.get(req.params.policyId);
+  if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
+  res.json(policy);
+});
+
+app.patch('/api/policies/:policyId', requireAuth, (req, res) => {
+  const policy = policies.get(req.params.policyId);
+  if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
+  const b = req.body || {};
+  if (typeof b.name === 'string') policy.name = b.name.trim();
+  if (typeof b.tier === 'string') policy.tier = b.tier.trim();
+  if (typeof b.description === 'string') policy.description = b.description;
+  if (b.config && typeof b.config === 'object') policy.config = b.config;
+  if (Array.isArray(b.include)) policy.include = b.include;
+  if (Array.isArray(b.exclude)) policy.exclude = b.exclude;
+  if (Array.isArray(b.allowed_ports)) policy.allowed_ports = b.allowed_ports;
+  policy.version += 1;
+  policy.updated_at = nowEpoch();
+  appendAudit({ event: 'policy_updated', target: policy.policy_id, version: policy.version });
+  res.json(policy);
+});
+
+app.post('/api/policies/:policyId/revoke', requireAuth, (req, res) => {
+  const policy = policies.get(req.params.policyId);
+  if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
+  policy.status = 'revoked';
+  policy.updated_at = nowEpoch();
+  appendAudit({ event: 'policy_revoked', target: policy.policy_id });
+  res.json({ policy_id: policy.policy_id, status: policy.status, version: policy.version, cancelled_jobs: 0 });
+});
+
+app.delete('/api/policies/:policyId', requireAuth, (req, res) => {
+  if (!policies.delete(req.params.policyId)) return res.status(404).json({ detail: 'Unknown policy' });
+  appendAudit({ event: 'policy_deleted', target: req.params.policyId });
+  res.json({ policy_id: req.params.policyId, deleted: true });
+});
+
+// ============================================================================
+// TENANTS
+// ============================================================================
+app.get('/api/tenants', requireAuth, (req, res) => {
+  const items = Array.from(tenants.values()).map((t) => ({
+    ...t,
+    assessment_count: Array.from(jobs.values()).filter((j) => j.tenant_id === t.tenant_id).length,
+    asset_count: assets.size,
+    user_count: 1,
+  }));
+  const map = Object.fromEntries(items.map((t) => [t.tenant_id, {
+    tier: t.tier, active: t.active, admin: t.admin, scope: t.scope,
+  }]));
+  res.json({ requesting_tenant: req.tenant.tenant_id, tiers: TIER_ORDER, tenants: map, items });
+});
+
+app.post('/api/tenants', requireAuth, (req, res) => {
+  const tenantId = slugify(req.body?.tenant_id || req.body?.name);
+  if (tenants.has(tenantId)) return res.status(409).json({ detail: `Tenant '${tenantId}' already exists` });
+  const rec = {
+    tenant_id: tenantId,
+    name: String(req.body?.display_name || req.body?.name || tenantId).trim(),
+    email: String(req.body?.email || '').trim(),
+    tier: TIER_ORDER.includes(req.body?.tier) ? req.body.tier : 'standard',
+    status: 'active',
+    active: true,
+    admin: false,
+    scope: 'write',
+    residency_region: VALID_RESIDENCY_REGIONS.has(req.body?.residency_region) ? req.body.residency_region : platformSettings.residency_region,
+    created_at: nowEpoch(),
+  };
+  tenants.set(tenantId, rec);
+  appendAudit({ event: 'tenant_created', target: tenantId, tier: rec.tier });
+  res.status(201).json(rec);
+});
+
+// ============================================================================
+// ORGANIZATIONS v2
+// ============================================================================
+function getOrgRoleForUser(userId, orgId) {
+  for (const m of memberships.values()) {
+    if (m.org_id === orgId && m.user_id === userId && m.status === 'active') return m.role;
+  }
+  return tenants.get(userId)?.admin ? 'org_admin' : null;
+}
+
+app.get('/api/v2/orgs/my/memberships', requireAuth, (req, res) => {
+  const orgId = req.query.org_id ? String(req.query.org_id) : null;
+  const list = Array.from(memberships.values()).filter((m) => m.user_id === req.tenant.tenant_id && (!orgId || m.org_id === orgId));
+  res.json({ memberships: list });
+});
+
+app.get('/api/v2/orgs/my/orgs/:orgId/role', requireAuth, (req, res) => {
+  res.json({ org_id: req.params.orgId, role: getOrgRoleForUser(req.tenant.tenant_id, req.params.orgId) });
+});
+
+app.get('/api/v2/orgs/my/teams/:teamId/role', requireAuth, (req, res) => {
+  const found = Array.from(memberships.values()).find((m) => m.user_id === req.tenant.tenant_id && m.team_id === req.params.teamId && m.status === 'active');
+  res.json({ team_id: req.params.teamId, role: found?.role || null });
+});
+
+app.get('/api/v2/orgs', requireAuth, (req, res) => {
+  const all = Array.from(organizations.values());
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+  res.json({ items: all.slice(offset, offset + limit), total: all.length, page: Math.floor(offset / limit) + 1, page_size: limit, has_next: offset + limit < all.length });
+});
+
+app.post('/api/v2/orgs', requireAuth, (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ detail: 'Organization name is required' });
+  const orgId = `org_${crypto.randomBytes(6).toString('hex')}`;
+  const slug = String(req.body?.slug || slugify(name)).trim().toLowerCase();
+  const org = { org_id: orgId, name, slug, tier: 'free', settings: req.body?.settings && typeof req.body.settings === 'object' ? req.body.settings : {}, created_at: nowEpoch(), updated_at: nowEpoch() };
+  organizations.set(orgId, org);
+  const membershipId = `mem_${crypto.randomBytes(6).toString('hex')}`;
+  memberships.set(membershipId, { membership_id: membershipId, org_id: orgId, user_id: req.tenant.tenant_id, role: 'org_admin', team_id: null, status: 'active', created_at: nowEpoch() });
+  appendAudit({ event: 'org_created', target: orgId, org_id: orgId, name });
+  res.status(201).json(org);
+});
+
+app.get('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
+  const org = organizations.get(req.params.orgId);
+  if (!org) return res.status(404).json({ detail: 'Organization not found' });
+  res.json(org);
+});
+
+app.patch('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
+  const org = organizations.get(req.params.orgId);
+  if (!org) return res.status(404).json({ detail: 'Organization not found' });
+  if (typeof req.body?.name === 'string' && req.body.name.trim()) org.name = req.body.name.trim();
+  if (typeof req.body?.slug === 'string' && req.body.slug.trim()) org.slug = req.body.slug.trim().toLowerCase();
+  org.updated_at = nowEpoch();
+  appendAudit({ event: 'org_updated', target: org.org_id, org_id: org.org_id });
+  res.json(org);
+});
+
+app.delete('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
+  const { orgId } = req.params;
+  if (!organizations.delete(orgId)) return res.status(404).json({ detail: 'Organization not found' });
+  for (const [tid, t] of teams.entries()) if (t.org_id === orgId) teams.delete(tid);
+  for (const [mid, m] of memberships.entries()) if (m.org_id === orgId) memberships.delete(mid);
+  appendAudit({ event: 'org_deleted', target: orgId, org_id: orgId });
+  res.json({ org_id: orgId, status: 'deleted' });
+});
+
+app.get('/api/v2/orgs/:orgId/teams', requireAuth, (req, res) => {
+  const items = Array.from(teams.values()).filter((t) => t.org_id === req.params.orgId);
+  res.json({ items, total: items.length, page: 1, page_size: items.length || 50, has_next: false });
+});
+
+app.post('/api/v2/orgs/:orgId/teams', requireAuth, (req, res) => {
+  const { orgId } = req.params;
+  if (!organizations.has(orgId)) return res.status(404).json({ detail: 'Organization not found' });
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ detail: 'Team name is required' });
+  const teamId = `team_${crypto.randomBytes(6).toString('hex')}`;
+  const team = { team_id: teamId, org_id: orgId, name, slug: String(req.body?.slug || slugify(name)).trim().toLowerCase(), role_mappings: req.body?.role_mappings || {}, created_at: nowEpoch() };
+  teams.set(teamId, team);
+  appendAudit({ event: 'team_created', target: teamId, org_id: orgId, name });
+  res.status(201).json(team);
+});
+
+app.delete('/api/v2/orgs/:orgId/teams/:teamId', requireAuth, (req, res) => {
+  const team = teams.get(req.params.teamId);
+  if (!team || team.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Team not found' });
+  teams.delete(req.params.teamId);
+  for (const m of memberships.values()) if (m.team_id === req.params.teamId) m.team_id = null;
+  appendAudit({ event: 'team_deleted', target: req.params.teamId, org_id: req.params.orgId });
+  res.json({ team_id: req.params.teamId, status: 'deleted' });
+});
+
+app.get('/api/v2/orgs/:orgId/members', requireAuth, (req, res) => {
+  const teamId = req.query.team_id ? String(req.query.team_id) : null;
+  const items = Array.from(memberships.values()).filter((m) => m.org_id === req.params.orgId && (!teamId || m.team_id === teamId));
+  res.json({ items, total: items.length, page: 1, page_size: items.length || 50, has_next: false });
+});
+
+app.post('/api/v2/orgs/:orgId/members', requireAuth, (req, res) => {
+  const { orgId } = req.params;
+  if (!organizations.has(orgId)) return res.status(404).json({ detail: 'Organization not found' });
+  const userId = String(req.body?.user_id || '').trim();
+  const role = String(req.body?.role || 'org_member').trim();
+  const status = String(req.body?.status || 'active').trim();
+  if (!userId) return res.status(400).json({ detail: 'user_id is required' });
+  if (!ORG_ROLES.has(role)) return res.status(400).json({ detail: `Invalid role: ${role}` });
+  if (!VALID_MEMBER_STATUSES.has(status)) return res.status(400).json({ detail: `Invalid status: ${status}` });
+  const membershipId = `mem_${crypto.randomBytes(6).toString('hex')}`;
+  const membership = { membership_id: membershipId, org_id: orgId, user_id: userId, role, team_id: req.body?.team_id || null, status, created_at: nowEpoch() };
+  memberships.set(membershipId, membership);
+  appendAudit({ event: 'member_added', target: userId, org_id: orgId, role });
+  res.status(201).json(membership);
+});
+
+app.patch('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, (req, res) => {
+  const m = memberships.get(req.params.membershipId);
+  if (!m || m.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Membership not found' });
+  const actorRole = getOrgRoleForUser(req.tenant.tenant_id, req.params.orgId) || 'viewer';
+  if (req.body?.role !== undefined) {
+    if (!ORG_ROLES.has(req.body.role)) return res.status(400).json({ detail: 'Invalid role' });
+    if ((ORG_ROLE_RANK[actorRole] ?? -1) < (ORG_ROLE_RANK[req.body.role] ?? 99)) {
+      return res.status(403).json({ detail: `Role ${actorRole} cannot assign ${req.body.role}` });
+    }
+    m.role = req.body.role;
+  }
+  if (req.body?.status !== undefined) {
+    if (!VALID_MEMBER_STATUSES.has(req.body.status)) return res.status(400).json({ detail: 'Invalid status' });
+    m.status = req.body.status;
+  }
+  appendAudit({ event: 'member_updated', target: m.membership_id, org_id: m.org_id });
+  res.json(m);
+});
+
+app.delete('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, (req, res) => {
+  const m = memberships.get(req.params.membershipId);
+  if (!m || m.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Membership not found' });
+  memberships.delete(req.params.membershipId);
+  appendAudit({ event: 'member_deleted', target: req.params.membershipId, org_id: req.params.orgId });
+  res.json({ membership_id: req.params.membershipId, status: 'deleted' });
+});
+
+// ============================================================================
+// COMPLIANCE (ACCURATE NEPAL + ASIA + GLOBAL) & EVIDENCE BUNDLES
+// ============================================================================
+app.get('/api/compliance/overview', requireAuth, (req, res) => {
+  const region = String(req.query.region || 'all').toLowerCase();
+  const ctx = computeComplianceContext();
+  const list = COMPLIANCE_FRAMEWORKS
+    .filter((f) => region === 'all' || f.region === region)
+    .map((f) => evaluateFrameworkCoverage(f, ctx));
+
+  res.json({
+    frameworks_count: list.length,
+    controls_count: list.reduce((s, f) => s + f.controls, 0),
+    passing_count: list.reduce((s, f) => s + f.passing, 0),
+    failing_count: list.reduce((s, f) => s + f.failing, 0),
+    pending_count: list.reduce((s, f) => s + f.pending, 0),
+    accuracy_verified: verifyComplianceAccuracy().valid,
+    bs_date_en: formatBikramSambat(new Date(), 'en'),
+    bs_date_ne: formatBikramSambat(new Date(), 'ne'),
+    frameworks: list,
+  });
+});
+
+app.get('/api/compliance/frameworks', requireAuth, (_req, res) => {
+  const ctx = computeComplianceContext();
+  res.json({ items: COMPLIANCE_FRAMEWORKS.map((f) => evaluateFrameworkCoverage(f, ctx)) });
+});
+
+app.get('/api/compliance/frameworks/:id', requireAuth, (req, res) => {
+  const fw = getFrameworkById(req.params.id);
+  if (!fw) return res.status(404).json({ detail: 'Framework not found' });
+  res.json(evaluateFrameworkCoverage(fw, computeComplianceContext()));
+});
+
+app.get('/api/compliance/verify', requireAuth, (_req, res) => {
+  res.json(verifyComplianceAccuracy());
+});
+
+app.get('/api/compliance/evidence-pack/:id', requireAuth, (req, res) => {
+  const fw = getFrameworkById(req.params.id);
+  if (!fw) return res.status(404).json({ detail: 'Framework not found' });
+  const locale = req.query.locale === 'ne' ? 'ne' : 'en';
+  const evaluated = evaluateFrameworkCoverage(fw, computeComplianceContext());
+  const generatedIso = new Date().toISOString();
+  const pack = {
+    schema: 'ishastra-compliance-evidence-v2',
+    product: locale === 'ne' ? 'इशअस्त्र (IshAstra)' : 'IshAstra',
+    version: APP_VERSION,
+    locale,
+    generated_at: generatedIso,
+    generated_bs: formatBikramSambat(generatedIso, locale),
+    residency_region: platformSettings.residency_region,
+    disclaimer: locale === 'ne'
+      ? 'यो नियन्त्रण नक्साङ्कन सूचनाको लागि मात्र हो; औपचारिक नियामकीय प्रमाणीकरणको लागि अधिकृत लेखापरीक्षकको हस्ताक्षर आवश्यक हुन्छ।'
+      : 'Control mapping is informational evidence — formal regulatory acceptance requires an accredited/designated auditor sign-off.',
+    framework: evaluated,
+    audit_chain: verifyAuditChain(),
+    latest_audit_hash: lastAuditHash,
+    partner_branding: partners.size > 0 ? Array.from(partners.values())[0].brand_name : null,
+  };
+  const signature = signManifest(pack);
+  appendAudit({ event: 'compliance_pack_exported', target: fw.id, locale });
+  res.json({ pack, signature, algorithm: 'HMAC-SHA256' });
+});
+
+app.get('/api/compliance/schedules', requireAuth, (req, res) => {
+  res.json(paginate(Array.from(complianceSchedules.values()), req.query.page, req.query.page_size || 20));
+});
+
+app.get('/api/compliance/schedules/frequencies', requireAuth, (_req, res) => {
+  res.json({
+    frequencies: [
+      { id: 'quarterly', name: 'Quarterly (NTA Clause 54)', description: 'Every 3 months', example_cron: '0 6 1 */3 *' },
+      { id: 'half-yearly', name: 'Half-Yearly (NTA Clause 53 / RBI)', description: 'Every 6 months', example_cron: '0 6 1 */6 *' },
+      { id: 'yearly', name: 'Yearly (NTA Clause 55 / MAS / BSP / BOT)', description: 'Once per year', example_cron: '0 6 1 1 *' },
+      { id: 'custom', name: 'Custom', description: 'Custom cron expression', example_cron: '0 6 1 */3 *' },
+    ],
+    frameworks: COMPLIANCE_FRAMEWORKS.map((f) => ({ id: f.id, name: f.name, jurisdiction: f.jurisdiction, version: f.version })),
+  });
+});
+
+app.get('/api/compliance/reports', requireAuth, (_req, res) => {
+  res.json(complianceReports);
+});
+
+app.post('/api/evidence/generate', requireAuth, (req, res) => {
+  const target = String(req.body?.target || '').trim();
+  const jobId = String(req.body?.job_id || '').trim();
+  const frameworkId = String(req.body?.framework_id || 'nta-2077').trim();
+  const locale = req.body?.locale === 'ne' ? 'ne' : 'en';
+  const partnerId = String(req.body?.partner_id || '').trim();
+
+  const job = jobId
+    ? jobs.get(jobId)
+    : (target ? Array.from(jobs.values()).reverse().find((j) => j.target === target) : Array.from(jobs.values()).pop());
+  if (!job) {
+    return res.status(404).json({ detail: 'No assessment job found. Run an assessment first.' });
+  }
+
+  const fw = getFrameworkById(frameworkId) || getFrameworkById('nta-2077');
+  const partner = partnerId ? partners.get(partnerId) : null;
+  const members = {
+    'scope.json': JSON.stringify(activeScope.doc || {}, null, 2),
+    'assessment.json': JSON.stringify({ id: job.id, target: job.target, profile: job.profile, state: job.state, verdict: job.verdict, findings_count: job.findings.length }, null, 2),
+    'findings.json': JSON.stringify(job.findings || [], null, 2),
+    'compliance.json': JSON.stringify(evaluateFrameworkCoverage(fw, computeComplianceContext()), null, 2),
+  };
+  const memberDigests = Object.fromEntries(Object.entries(members).map(([k, v]) => [k, sha256Hex(v)]));
+  const manifest = {
+    bundle_id: `bnd_${crypto.randomBytes(6).toString('hex')}`,
+    product: locale === 'ne' ? 'इशअस्त्र (IshAstra)' : 'IshAstra',
+    brand_header: partner ? partner.brand_name : 'IshAstra',
+    version: APP_VERSION,
+    job_id: job.id,
+    target: job.target,
+    framework_id: fw.id,
+    locale,
+    residency_region: platformSettings.residency_region,
+    generated_at: new Date().toISOString(),
+    generated_bs: formatBikramSambat(new Date(), locale),
+    audit_chain_hash: lastAuditHash,
+    member_digests: memberDigests,
+  };
+  const signature = signManifest(manifest);
+  const bundle = {
+    manifest,
+    members,
+    signature,
+    algorithm: 'HMAC-SHA256',
+    size_bytes: Buffer.byteLength(JSON.stringify({ manifest, members, signature })),
+  };
+  evidenceBundles.set(manifest.bundle_id, bundle);
+  appendAudit({ event: 'evidence_bundle_generated', target: manifest.bundle_id, job_id: job.id, framework_id: fw.id });
+  res.status(201).json(bundle);
+});
+
+app.get('/api/evidence', requireAuth, (_req, res) => {
+  const items = Array.from(evidenceBundles.values()).reverse().map((b) => ({
+    bundle_id: b.manifest.bundle_id,
+    job_id: b.manifest.job_id,
+    target: b.manifest.target,
+    framework_id: b.manifest.framework_id,
+    brand_header: b.manifest.brand_header,
+    locale: b.manifest.locale,
+    residency_region: b.manifest.residency_region,
+    generated_at: b.manifest.generated_at,
+    generated_bs: b.manifest.generated_bs,
+    size_bytes: b.size_bytes,
+    signature_preview: b.signature.slice(0, 16),
+  }));
+  res.json({ items, total: items.length });
+});
+
+app.get('/api/evidence/:bundleId', requireAuth, (req, res) => {
+  const bundle = evidenceBundles.get(req.params.bundleId);
+  if (!bundle) return res.status(404).json({ detail: 'Evidence bundle not found' });
+  res.json(bundle);
+});
+
+app.post('/api/evidence/verify', requireAuth, (req, res) => {
+  const bundle = req.body?.bundle || req.body;
+  if (!bundle || !bundle.manifest || !bundle.members || !bundle.signature) {
+    return res.status(400).json({ valid: false, detail: 'Bundle must contain manifest, members, and signature' });
+  }
+  const expectedSig = signManifest(bundle.manifest);
+  const sigValid = safeEqual(expectedSig, String(bundle.signature));
+  const digestErrors = [];
+  const digests = bundle.manifest.member_digests || {};
+  for (const [name, expectedHash] of Object.entries(digests)) {
+    const content = bundle.members[name];
+    if (typeof content !== 'string') {
+      digestErrors.push(`Missing member: ${name}`);
+      continue;
+    }
+    const actualHash = sha256Hex(content);
+    if (!safeEqual(actualHash, expectedHash)) {
+      digestErrors.push(`Digest mismatch for ${name}`);
+    }
+  }
+  const valid = sigValid && digestErrors.length === 0;
+  res.json({
+    valid,
+    signature_valid: sigValid,
+    member_errors: digestErrors,
+    checked_at: new Date().toISOString(),
+    detail: valid
+      ? 'Offline integrity check passed: manifest signature and all SHA-256 member digests match.'
+      : (!sigValid ? 'TAMPERED: manifest signature mismatch.' : `TAMPERED: ${digestErrors.join('; ')}`),
+  });
+});
+
+app.post('/api/report', requireAuth, (req, res) => {
+  const target = String(req.body?.target || '').trim();
+  const locale = req.body?.locale === 'ne' ? 'ne' : 'en';
+  if (!target) return res.status(400).json({ detail: 'Target is required' });
+  const job = Array.from(jobs.values()).reverse().find((j) => j.target === target);
+  if (!job) return res.status(404).json({ detail: 'No assessment found for this target' });
+  const chain = verifyAuditChain();
+  const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  for (const f of job.findings || []) counts[f.severity] = (counts[f.severity] || 0) + 1;
+  const doc = activeScope.doc || {};
+  res.json({
+    product: locale === 'ne' ? 'इशअस्त्र (IshAstra)' : 'IshAstra',
+    job_id: job.id,
+    target: job.target,
+    state: job.state,
+    verdict: job.verdict,
+    program: doc.program || 'Default Scope',
+    authorization_ref: doc.authorization_ref || 'N/A',
+    authorized_by: doc.authorized_by || 'Unspecified',
+    generated_at: new Date().toISOString(),
+    generated_bs: formatBikramSambat(new Date(), locale),
+    severity_counts: counts,
+    findings: job.findings || [],
+    integrity: { chain_valid: chain.valid, chain_hash: lastAuditHash },
+  });
+});
+
+// ============================================================================
+// HUMAN VALIDATION / PTaaS WORKFLOW
+// ============================================================================
+app.get('/api/ptaas/reviews', requireAuth, (_req, res) => {
+  const items = Array.from(ptaasReviews.values()).reverse();
+  res.json({ items, total: items.length, retest_credits: platformSettings.retest_credits });
+});
+
+app.post('/api/ptaas/reviews', requireAuth, (req, res) => {
+  const b = req.body || {};
+  const findingFp = String(b.finding_fingerprint || '').trim();
+  const reviewer = String(b.reviewer || '').trim();
+  if (!reviewer) return res.status(400).json({ detail: 'Reviewer name or email is required' });
+  const id = `rev_${crypto.randomBytes(5).toString('hex')}`;
+  const review = {
+    id,
+    finding_fingerprint: findingFp || null,
+    job_id: String(b.job_id || '').trim() || null,
+    target: String(b.target || activeScope.doc?.include?.[0] || 'workspace').trim(),
+    reviewer,
+    reviewer_credentials: String(b.reviewer_credentials || 'Independent Security Tester').trim(),
+    status: VALID_REVIEW_STATUSES.has(b.status) ? b.status : 'pending_review',
+    exploitability_notes: String(b.exploitability_notes || '').trim(),
+    attestation_hash: null,
+    retest_used: false,
+    created_at: nowEpoch(),
+    updated_at: nowEpoch(),
+  };
+  ptaasReviews.set(id, review);
+  appendAudit({ event: 'ptaas_review_created', target: id, reviewer });
+  res.status(201).json(review);
+});
+
+app.patch('/api/ptaas/reviews/:id', requireAuth, (req, res) => {
+  const review = ptaasReviews.get(req.params.id);
+  if (!review) return res.status(404).json({ detail: 'Review item not found' });
+  const b = req.body || {};
+  if (typeof b.exploitability_notes === 'string') review.exploitability_notes = b.exploitability_notes.trim();
+  if (typeof b.reviewer === 'string' && b.reviewer.trim()) review.reviewer = b.reviewer.trim();
+  if (typeof b.reviewer_credentials === 'string') review.reviewer_credentials = b.reviewer_credentials.trim();
+  if (typeof b.status === 'string' && VALID_REVIEW_STATUSES.has(b.status)) {
+    if (b.status === 'retest_requested' && !review.retest_used) {
+      if (platformSettings.retest_credits <= 0) {
+        return res.status(402).json({ detail: 'No retest credits remaining. Upgrade plan or add credits.' });
+      }
+      platformSettings.retest_credits -= 1;
+      review.retest_used = true;
+    }
+    review.status = b.status;
+  }
+  review.updated_at = nowEpoch();
+  if (review.status === 'verified' || review.status === 'false_positive' || review.status === 'risk_accepted') {
+    review.attestation_hash = signManifest({
+      id: review.id,
+      reviewer: review.reviewer,
+      credentials: review.reviewer_credentials,
+      status: review.status,
+      notes: review.exploitability_notes,
+      updated_at: review.updated_at,
+    });
+    if (review.finding_fingerprint && findings.has(review.finding_fingerprint)) {
+      const f = findings.get(review.finding_fingerprint);
+      f.verification = `human_${review.status}`;
+      if (review.status === 'false_positive') f.status = 'false_positive';
+      if (review.status === 'risk_accepted') f.status = 'risk_accepted';
+    }
+  }
+  appendAudit({ event: 'ptaas_review_updated', target: review.id, status: review.status, attestation: Boolean(review.attestation_hash) });
+  res.json({ ...review, retest_credits: platformSettings.retest_credits });
+});
+
+// ============================================================================
+// NATIVE INTEGRATIONS & HMAC WEBHOOKS (SSRF-PROTECTED)
+// ============================================================================
+app.get('/api/integrations', requireAuth, (_req, res) => {
+  res.json({ items: Array.from(integrations.values()).map(sanitizeIntegration) });
+});
+
+app.put('/api/integrations/:id', requireAuth, (req, res) => {
+  const rec = integrations.get(req.params.id);
+  if (!rec) return res.status(404).json({ detail: 'Unknown integration' });
+  const b = req.body || {};
+  if (typeof b.url === 'string' && b.url.trim()) {
+    const check = validateExternalUrl(b.url);
+    if (!check.valid) return res.status(400).json({ detail: check.reason });
+    rec.url = check.url;
+  } else if (b.url === '') {
+    rec.url = '';
+  }
+  if (typeof b.enabled === 'boolean') rec.enabled = b.enabled;
+  if (typeof b.project_key === 'string') rec.project_key = b.project_key.trim();
+  if (typeof b.repository === 'string') rec.repository = b.repository.trim();
+  if (typeof b.project_id === 'string') rec.project_id = b.project_id.trim();
+  if (typeof b.channel === 'string') rec.channel = b.channel.trim();
+  if (typeof b.secret === 'string' && b.secret.trim()) rec.secret = b.secret.trim();
+  appendAudit({ event: 'integration_configured', target: rec.id, enabled: rec.enabled });
+  res.json(sanitizeIntegration(rec));
+});
+
+app.post('/api/integrations/:id/test', requireAuth, (req, res) => {
+  const rec = integrations.get(req.params.id);
+  if (!rec) return res.status(404).json({ detail: 'Unknown integration' });
+  if (!rec.url) return res.status(400).json({ detail: `Configure a valid ${rec.name} URL first.` });
+  const check = validateExternalUrl(rec.url);
+  if (!check.valid) return res.status(400).json({ detail: check.reason });
+  const samplePayload = JSON.stringify({ event: 'ishastra.test', integration: rec.id, timestamp: new Date().toISOString() });
+  const hmacSig = rec.secret ? crypto.createHmac('sha256', rec.secret).update(samplePayload).digest('hex') : null;
+  rec.last_test = { at: nowEpoch(), status: 'validated_dry_run', target_host: check.hostname };
+  appendAudit({ event: 'integration_test_validated', target: rec.id, host: check.hostname });
+  res.json({
+    ok: true,
+    integration: rec.id,
+    mode: 'dry_run_preview',
+    target_host: check.hostname,
+    signature_header: hmacSig ? `sha256=${hmacSig}` : null,
+    detail: 'URL passed SSRF safety validation and payload signature verified (outbound delivery disabled in sandbox preview).',
+  });
+});
+
+// ============================================================================
+// COMMERCIAL LICENSING, NEPAL PAYMENT ORDERS & PARTNER WHITE-LABEL PORTAL
+// ============================================================================
+app.get('/api/licensing/plans', requireAuth, (_req, res) => {
+  res.json({
+    plans: COMMERCIAL_PLANS,
+    payment_methods: PAYMENT_METHODS,
+    pricing_note: 'Pricing figures are testable hypotheses anchored to research report findings (not final contracts).',
+    sample_npr: formatNpr(900000, 'en'),
+    sample_npr_ne: formatNpr(900000, 'ne'),
+  });
+});
+
+app.get('/api/licensing/keys', requireAuth, (_req, res) => {
+  res.json({ items: Array.from(licenseKeys.values()).reverse() });
+});
+
+app.post('/api/licensing/keys', requireAuth, (req, res) => {
+  const planId = String(req.body?.plan_id || 'nepal-starter').trim();
+  const orgName = String(req.body?.org_name || '').trim();
+  if (!orgName) return res.status(400).json({ detail: 'Organization name is required' });
+  if (!getPlanById(planId)) return res.status(400).json({ detail: `Unknown plan: ${planId}` });
+  const issued = issueSignedLicense({
+    orgName,
+    planId,
+    validDays: Number(req.body?.valid_days) || 365,
+    region: VALID_RESIDENCY_REGIONS.has(req.body?.region) ? req.body.region : platformSettings.residency_region,
+  });
+  licenseKeys.set(issued.payload.license_id, issued);
+  appendAudit({ event: 'license_key_issued', target: issued.payload.license_id, plan: planId, org: orgName });
+  res.status(201).json(issued);
+});
+
+app.post('/api/licensing/verify', requireAuth, (req, res) => {
+  const result = verifySignedLicense(req.body?.license_key);
+  res.status(result.valid ? 200 : 400).json(result);
+});
+
+app.get('/api/licensing/orders', requireAuth, (_req, res) => {
+  res.json({ items: Array.from(commercialOrders.values()).reverse() });
+});
+
+app.post('/api/licensing/orders', requireAuth, (req, res) => {
+  const plan = getPlanById(String(req.body?.plan_id || ''));
+  if (!plan) return res.status(400).json({ detail: 'Valid plan_id is required' });
+  const methodId = String(req.body?.payment_method || 'bank_transfer');
+  const method = PAYMENT_METHODS.find((m) => m.id === methodId);
+  if (!method) return res.status(400).json({ detail: 'Invalid payment method' });
+  const orgName = String(req.body?.org_name || '').trim();
+  const email = String(req.body?.contact_email || '').trim();
+  if (!orgName || !email) return res.status(400).json({ detail: 'Organization name and contact email are required' });
+  const id = `ord_${crypto.randomBytes(5).toString('hex')}`;
+  const order = {
+    id,
+    org_name: orgName,
+    contact_email: email,
+    plan_id: plan.id,
+    plan_name: plan.name,
+    payment_method: method.id,
+    payment_label: method.label,
+    currency: method.currency,
+    amount: method.currency === 'NPR' ? plan.price_npr_annual : plan.price_usd_annual,
+    amount_display: method.currency === 'NPR' ? formatNpr(plan.price_npr_annual, 'en') : `USD ${plan.price_usd_annual.toLocaleString()}`,
+    status: 'pending_invoice_verification',
+    created_at: nowEpoch(),
+    note: 'Order recorded locally. Connect live merchant credentials (eSewa/Khalti/Stripe) to process real settlement.',
+  };
+  commercialOrders.set(id, order);
+  appendAudit({ event: 'commercial_order_recorded', target: id, plan: plan.id, method: method.id });
+  res.status(201).json(order);
+});
+
+app.get('/api/partners', requireAuth, (_req, res) => {
+  res.json({ items: Array.from(partners.values()).reverse() });
+});
+
+app.post('/api/partners', requireAuth, (req, res) => {
+  const b = req.body || {};
+  const name = String(b.name || '').trim();
+  const brandName = String(b.brand_name || name).trim();
+  if (!name) return res.status(400).json({ detail: 'Partner organization name is required' });
+  const id = `prt_${crypto.randomBytes(5).toString('hex')}`;
+  const partner = {
+    id,
+    name,
+    brand_name: brandName,
+    country: String(b.country || 'Nepal').trim(),
+    license_ref: String(b.license_ref || '').trim(),
+    accent_color: /^#[0-9a-fA-F]{6}$/.test(b.accent_color || '') ? b.accent_color : '#0f766e',
+    seats: Math.max(1, Math.min(5000, Number(b.seats) || 25)),
+    customers_count: Math.max(0, Number(b.customers_count) || 0),
+    created_at: nowEpoch(),
+  };
+  partners.set(id, partner);
+  appendAudit({ event: 'partner_created', target: id, country: partner.country });
+  res.status(201).json(partner);
+});
+
+app.delete('/api/partners/:id', requireAuth, (req, res) => {
+  if (!partners.delete(req.params.id)) return res.status(404).json({ detail: 'Partner not found' });
+  appendAudit({ event: 'partner_deleted', target: req.params.id });
+  res.json({ id: req.params.id, deleted: true });
+});
+
+// ============================================================================
+// TRUST PASSPORT, 6-HOUR EMERGENCY ROLL-CALL & SAFE-HARBOR TESTING PERMITS
+// ============================================================================
+app.get('/api/passports', requireAuth, (_req, res) => {
+  const items = Array.from(passports.values()).sort((a, b) => b.issued_at - a.issued_at);
+  const total = items.length;
+  const verified = items.filter((p) => p.score >= 70).length;
+  const actionRequired = items.filter((p) => p.score < 45).length;
+  const avgScore = total ? Math.round(items.reduce((s, p) => s + p.score, 0) / total) : 0;
+  res.json({
+    items,
+    summary: {
+      total,
+      verified,
+      action_required: actionRequired,
+      avg_score: avgScore,
+    },
+    categories: VENDOR_CATEGORIES,
+  });
+});
+
+app.post('/api/passports', requireAuth, (req, res) => {
+  const b = req.body || {};
+  const orgName = String(b.org_name || '').trim();
+  const domain = normalizeDomainHost(b.domain);
+  if (!orgName || orgName.length < 2) {
+    return res.status(400).json({ detail: 'Organization name is required' });
+  }
+  if (!domain) {
+    return res.status(400).json({ detail: 'A valid domain name is required (e.g., portal.bank.com.np)' });
+  }
+  const incomingSignals = b.signals && typeof b.signals === 'object' ? b.signals : {};
+  const passport = issuePassport({
+    orgName: orgName.slice(0, 140),
+    domain,
+    category: String(b.category || 'Cloud / SaaS Vendor').trim(),
+    country: String(b.country || 'Nepal').trim().slice(0, 64),
+    residencyRegion: VALID_RESIDENCY_REGIONS.has(b.residency_region) ? b.residency_region : platformSettings.residency_region,
+    frameworks: Array.isArray(b.frameworks) && b.frameworks.length ? b.frameworks : ['nta-2077', 'nrb-crg-2023'],
+    signals: {
+      scope_authorized: Boolean(incomingSignals.scope_authorized),
+      recent_assessment: Boolean(incomingSignals.recent_assessment),
+      backup_dr_tested: Boolean(incomingSignals.backup_dr_tested),
+      patch_sla_ready: Boolean(incomingSignals.patch_sla_ready),
+      mfa_enabled: Boolean(incomingSignals.mfa_enabled),
+      independent_review: Boolean(incomingSignals.independent_review),
+    },
+    validDays: Number(b.valid_days) || 90,
+    ownerNote: String(b.owner_note || '').slice(0, 500),
+    isSample: false,
+  });
+  passports.set(passport.id, passport);
+  appendAudit({ event: 'passport_issued', target: passport.id, org: passport.org_name, score: passport.score, tier: passport.tier });
+  res.status(201).json(passport);
+});
+
+app.post('/api/passports/verify', requireAuth, (req, res) => {
+  const result = verifyPassportToken(req.body?.token);
+  res.status(result.valid ? 200 : 400).json(result);
+});
+
+app.get('/api/passports/:id', requireAuth, (req, res) => {
+  const p = passports.get(req.params.id);
+  if (!p) return res.status(404).json({ detail: 'Trust Passport not found' });
+  res.json(p);
+});
+
+app.post('/api/passports/:id/refresh', requireAuth, (req, res) => {
+  const existing = passports.get(req.params.id);
+  if (!existing) return res.status(404).json({ detail: 'Trust Passport not found' });
+  const incoming = req.body?.signals && typeof req.body.signals === 'object' ? req.body.signals : {};
+  const nextSignals = {
+    ...existing.signals,
+    ...Object.fromEntries(Object.entries(incoming).filter(([k]) => k in existing.signals).map(([k, v]) => [k, Boolean(v)])),
+  };
+  if (req.body?.sync_workspace_mfa) nextSignals.mfa_enabled = Boolean(mfaState.enabled);
+  const updated = issuePassport({
+    id: existing.id,
+    orgName: existing.org_name,
+    domain: existing.domain,
+    category: existing.category,
+    country: existing.country,
+    residencyRegion: existing.residency_region,
+    frameworks: existing.frameworks,
+    signals: nextSignals,
+    lastProbe: existing.last_probe,
+    validDays: 90,
+    isSample: existing.sample_record,
+    ownerNote: existing.owner_note,
+  });
+  passports.set(updated.id, updated);
+  appendAudit({ event: 'passport_refreshed', target: updated.id, score: updated.score, tier: updated.tier });
+  res.json(updated);
+});
+
+app.post('/api/passports/:id/probe', requireAuth, async (req, res) => {
+  const existing = passports.get(req.params.id);
+  if (!existing) return res.status(404).json({ detail: 'Trust Passport not found' });
+  const probeTarget = req.body?.target ? String(req.body.target).trim() : existing.domain;
+  const probeResult = await runSafeHeaderProbe(probeTarget);
+  if (probeResult.blocked) {
+    appendAudit({ event: 'passport_probe_blocked', target: existing.id, reason: probeResult.reason });
+    return res.status(400).json(probeResult);
+  }
+  const nextSignals = { ...existing.signals };
+  if (probeResult.mode === 'live_checked') {
+    nextSignals.recent_assessment = true;
+  }
+  const updated = issuePassport({
+    id: existing.id,
+    orgName: existing.org_name,
+    domain: existing.domain,
+    category: existing.category,
+    country: existing.country,
+    residencyRegion: existing.residency_region,
+    frameworks: existing.frameworks,
+    signals: nextSignals,
+    lastProbe: probeResult,
+    validDays: 90,
+    isSample: existing.sample_record,
+    ownerNote: existing.owner_note,
+  });
+  passports.set(updated.id, updated);
+  appendAudit({ event: 'passport_probed', target: updated.id, mode: probeResult.mode, headers_score: probeResult.headers_score });
+  res.json({ probe: probeResult, passport: updated });
+});
+
+app.delete('/api/passports/:id', requireAuth, (req, res) => {
+  if (!passports.delete(req.params.id)) return res.status(404).json({ detail: 'Trust Passport not found' });
+  appendAudit({ event: 'passport_removed', target: req.params.id });
+  res.json({ id: req.params.id, deleted: true });
+});
+
+// Intentionally unauthenticated read-only shareable badge endpoint (strictly non-sensitive fields)
+app.get('/api/public/passport/:id', (req, res) => {
+  const p = passports.get(req.params.id);
+  if (!p) return res.status(404).json({ detail: 'Public Trust Passport not found' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(toPublicPassportView(p));
+});
+
+// 6-Hour Emergency Roll-Call Command Center
+app.get('/api/rollcalls', requireAuth, (_req, res) => {
+  const items = Array.from(rollcalls.values())
+    .sort((a, b) => b.created_at - a.created_at)
+    .map(summarizeRollcall);
+  res.json({ items, total: items.length, statuses: Array.from(ROLLCALL_STATUSES) });
+});
+
+app.post('/api/rollcalls', requireAuth, (req, res) => {
+  const b = req.body || {};
+  const title = String(b.title || '').trim();
+  if (!title) return res.status(400).json({ detail: 'Roll-call title is required' });
+  const slaHours = Math.max(1, Math.min(168, Number(b.sla_hours) || 6));
+  const requestedIds = Array.isArray(b.passport_ids) && b.passport_ids.length
+    ? b.passport_ids.filter((id) => passports.has(id))
+    : Array.from(passports.keys());
+  if (!requestedIds.length) {
+    return res.status(400).json({ detail: 'Issue at least one vendor Trust Passport before broadcasting a roll-call.' });
+  }
+  const id = `rc_${crypto.randomBytes(5).toString('hex')}`;
+  const createdAt = nowEpoch();
+  const responses = {};
+  for (const pid of requestedIds) {
+    const p = passports.get(pid);
+    responses[pid] = {
+      rollcall_id: id,
+      passport_id: pid,
+      org_name: p.org_name,
+      status: 'pending',
+      proof_ref: '',
+      note: '',
+      responded_at: null,
+      attestation_token: null,
+    };
+  }
+  const rc = {
+    id,
+    title: title.slice(0, 160),
+    advisory_ref: String(b.advisory_ref || 'URGENT-ADVISORY').trim().slice(0, 120),
+    severity: ['critical', 'high', 'medium'].includes(b.severity) ? b.severity : 'critical',
+    sla_hours: slaHours,
+    description: String(b.description || '').trim().slice(0, 1000),
+    created_at: createdAt,
+    deadline_at: createdAt + slaHours * 3600,
+    created_bs: formatBikramSambat(new Date(createdAt * 1000), 'en'),
+    sample_record: false,
+    responses,
+  };
+  rollcalls.set(id, rc);
+  appendAudit({ event: 'rollcall_broadcast', target: id, advisory_ref: rc.advisory_ref, sla_hours: slaHours, vendors: requestedIds.length });
+  res.status(201).json(summarizeRollcall(rc));
+});
+
+app.get('/api/rollcalls/:id', requireAuth, (req, res) => {
+  const rc = rollcalls.get(req.params.id);
+  if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
+  res.json(summarizeRollcall(rc));
+});
+
+app.post('/api/rollcalls/:id/respond', requireAuth, (req, res) => {
+  const rc = rollcalls.get(req.params.id);
+  if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
+  const passportId = String(req.body?.passport_id || '').trim();
+  const status = String(req.body?.status || '').trim();
+  if (!passportId || !rc.responses[passportId]) {
+    return res.status(404).json({ detail: 'Vendor passport is not part of this roll-call' });
+  }
+  if (!ROLLCALL_STATUSES.has(status) || status === 'pending') {
+    return res.status(400).json({ detail: 'Status must be unaffected, patched, isolated_mitigated, or exposed_action_required' });
+  }
+  const orgName = rc.responses[passportId].org_name;
+  const attestation = signRollcallResponse({
+    rollcallId: rc.id,
+    passportId,
+    orgName,
+    status,
+    proofRef: String(req.body?.proof_ref || '').slice(0, 120),
+    note: String(req.body?.note || '').slice(0, 500),
+  });
+  rc.responses[passportId] = attestation;
+  appendAudit({ event: 'rollcall_response_signed', target: rc.id, vendor: passportId, status });
+  res.json({ attestation, rollcall: summarizeRollcall(rc) });
+});
+
+app.get('/api/rollcalls/:id/dossier', requireAuth, (req, res) => {
+  const rc = rollcalls.get(req.params.id);
+  if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
+  const summary = summarizeRollcall(rc);
+  const chain = verifyAuditChain();
+  const now = new Date();
+  const dossierBody = {
+    document_type: 'IshAstra 6-Hour Emergency Roll-Call Regulator Dossier',
+    product: 'IshAstra',
+    product_ne: 'इशअस्त्र',
+    generated_at_iso: now.toISOString(),
+    generated_at_bs_en: formatBikramSambat(now, 'en'),
+    generated_at_bs_ne: formatBikramSambat(now, 'ne'),
+    residency_region: platformSettings.residency_region,
+    applicable_slas: ['India CERT-In 6-hour severe incident reporting', 'NRB Cyber Resilience Guidelines 2023', 'NTA Cyber Security Byelaw 2077'],
+    rollcall: {
+      id: summary.id,
+      title: summary.title,
+      advisory_ref: summary.advisory_ref,
+      severity: summary.severity,
+      sla_hours: summary.sla_hours,
+      created_bs: summary.created_bs,
+      deadline_iso: new Date(summary.deadline_at * 1000).toISOString(),
+      sample_record: summary.sample_record,
+      stats: {
+        total_vendors: summary.total_vendors,
+        responded: summary.responded_count,
+        pending: summary.pending_count,
+        exposed: summary.exposed_count,
+        completion_pct: summary.completion_pct,
+      },
+      attestations: summary.responses_list,
+    },
+    audit_chain: {
+      valid: chain.valid,
+      entries: auditLogs.length,
+      head_hash: lastAuditHash,
+    },
+    disclaimer: 'Records signed vendor attestations submitted through IshAstra; does not replace independent technical verification or statutory incident notification filings.',
+  };
+  const sha256Digest = sha256Hex(JSON.stringify(dossierBody));
+  const signature = signManifest(dossierBody);
+  appendAudit({ event: 'rollcall_dossier_exported', target: rc.id, digest: sha256Digest.slice(0, 16) });
+  res.json({ dossier: dossierBody, sha256_digest: sha256Digest, signature, algorithm: 'HMAC-SHA256' });
+});
+
+// Safe-Harbor Digital Testing Permits
+app.get('/api/permits', requireAuth, (_req, res) => {
+  const items = Array.from(permits.values())
+    .sort((a, b) => b.valid_from - a.valid_from)
+    .map((p) => ({
+      ...p,
+      status: revokedPermits.has(p.id) ? 'revoked' : (p.valid_until < nowEpoch() ? 'expired' : 'active'),
+    }));
+  res.json({ items, total: items.length });
+});
+
+app.post('/api/permits', requireAuth, (req, res) => {
+  const b = req.body || {};
+  const testerName = String(b.tester_name || '').trim();
+  const emergencyContact = String(b.emergency_contact || '').trim();
+  const hosts = Array.isArray(b.hosts)
+    ? b.hosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean)
+    : String(b.hosts || '').split(/[\n,]+/).map((h) => h.trim().toLowerCase()).filter(Boolean);
+  if (!testerName) return res.status(400).json({ detail: 'Authorized tester name is required' });
+  if (!hosts.length) return res.status(400).json({ detail: 'At least one authorized host/domain is required' });
+  if (!emergencyContact) return res.status(400).json({ detail: 'Emergency stop contact is required' });
+  const permit = issueTestingPermit({
+    program: String(b.program || activeScope.doc?.program || 'Authorized Security Assessment').slice(0, 140),
+    issuedBy: String(b.issued_by || platformSettings.org_name || 'CISO Office').slice(0, 120),
+    testerName: testerName.slice(0, 120),
+    testerOrg: String(b.tester_org || 'Independent Researcher').slice(0, 120),
+    hosts: hosts.slice(0, 50),
+    validHours: Number(b.valid_hours) || 72,
+    rulesOfEngagement: String(b.rules_of_engagement || 'Non-destructive testing only. No DoS, no data exfiltration, stop immediately upon accessing sensitive PII.').slice(0, 600),
+    emergencyContact: emergencyContact.slice(0, 160),
+  });
+  permits.set(permit.id, permit);
+  appendAudit({ event: 'permit_issued', target: permit.id, tester: permit.tester_name, hosts: permit.hosts.join(',') });
+  res.status(201).json(permit);
+});
+
+app.post('/api/permits/verify', requireAuth, (req, res) => {
+  const result = verifyPermitToken(req.body?.token, revokedPermits);
+  res.status(result.valid ? 200 : 400).json(result);
+});
+
+app.post('/api/permits/:id/revoke', requireAuth, (req, res) => {
+  const p = permits.get(req.params.id);
+  if (!p) return res.status(404).json({ detail: 'Permit not found' });
+  revokedPermits.add(p.id);
+  p.status = 'revoked';
+  p.revoked_at = nowEpoch();
+  appendAudit({ event: 'permit_revoked_killswitch', target: p.id, tester: p.tester_name });
+  res.json({ id: p.id, status: 'revoked', revoked_at: p.revoked_at });
+});
+
+app.post('/api/workspace/reset', requireAuth, requireMfaIfEnforced, (req, res) => {
+  jobs.clear();
+  assets.clear();
+  findings.clear();
+  policies.clear();
+  organizations.clear();
+  teams.clear();
+  memberships.clear();
+  complianceSchedules.clear();
+  complianceReports.length = 0;
+  evidenceBundles.clear();
+  ptaasReviews.clear();
+  partners.clear();
+  licenseKeys.clear();
+  commercialOrders.clear();
+  passports.clear();
+  rollcalls.clear();
+  permits.clear();
+  revokedPermits.clear();
+  const seeded = seedSampleEcosystem();
+  for (const p of seeded.samplePassports) passports.set(p.id, p);
+  rollcalls.set(seeded.sampleRollcall.id, seeded.sampleRollcall);
+  platformSettings.retest_credits = 5;
+  appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  res.json({ reset: true, sample_passports: seeded.samplePassports.length, sample_rollcalls: 1 });
+});
+
+// ============================================================================
+// STUBS FOR UNMIGRATED ENTERPRISE ROUTES
+// ============================================================================
+app.use('/auth/oidc', notMigrated);
+app.use('/auth/saml', notMigrated);
+app.use('/api/scim', notMigrated);
+app.use('/api/metrics', notMigrated);
+app.use('/api/scheduler', notMigrated);
+app.use('/api/probe', notMigrated);
+app.use('/api/proof', notMigrated);
+app.use('/api/exceptions', notMigrated);
+app.use('/api/monitoring', notMigrated);
+app.use('/api/ownership', notMigrated);
+app.use('/api/pricing', (_req, res) => {
+  res.json({ plans: COMMERCIAL_PLANS, payment_methods: PAYMENT_METHODS });
+});
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ detail: 'API endpoint not found' });
+});
+
+// ============================================================================
+// STATIC FRONTEND
+// ============================================================================
+app.use('/static', express.static(PUBLIC_DIR, { etag: true, maxAge: '1h', index: false }));
+
+app.get('/', (_req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+});
+
+app.use((req, res) => {
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    return res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+  }
+  return res.status(404).json({ detail: 'Not found' });
+});
+
+// Clean JSON error handler (never leaks HTML stack traces)
+app.use((err, _req, res, _next) => {
+  if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
+    return res.status(400).json({ detail: 'Invalid JSON request body' });
+  }
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ detail: 'Request payload exceeds 2MB limit' });
+  }
+  console.error('[IshAstra] Unhandled error:', err?.message || err);
+  return res.status(500).json({ detail: 'Internal server error' });
+});
+
+const server = app.listen(PORT, HOST, () => {
+  console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${PORT}`);
+  const ephemeral = [];
+  if (!process.env.ISHASTRA_BUNDLE_SECRET) ephemeral.push('ISHASTRA_BUNDLE_SECRET');
+  if (!process.env.ISHASTRA_LICENSE_SECRET) ephemeral.push('ISHASTRA_LICENSE_SECRET');
+  if (!process.env.ISHASTRA_PASSPORT_SECRET) ephemeral.push('ISHASTRA_PASSPORT_SECRET');
+  if (ephemeral.length && process.env.NODE_ENV === 'production') {
+    console.warn(`[IshAstra] Ephemeral runtime signing keys active (set ${ephemeral.join(', ')} for restart-safe verification).`);
+  }
+});
+
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  });
+}

@@ -2,7 +2,23 @@
 
 ## Unreleased
 
-### Changed
+### Added (2026-12-21)
+
+- **Trust Passport (`PASSPORT.*`)**: Vendor readiness scoring (0–100), HMAC-signed tokens, tamper-rejection verification, privacy-safe shareable badge (`/api/public/passport/:id`), SSRF-blocked live header probes, and print-ready certificate output.
+- **6-Hour Emergency Roll-Call (`ATTEST.*`)**: Broadcast critical advisories with live SLA countdowns, collect signed vendor attestations, and export SHA-256 + HMAC-signed regulator dossiers linked to the audit chain.
+- **Safe-Harbor Digital Testing Permits (`PERMIT.*`)**: Issue time-boxed, HMAC-signed researcher authorization tokens with instant kill-switch revocation.
+- **Compliance & Localization**: Bilingual English / नेपाली (`इशअस्त्र`) UI, Bikram Sambat dates, source-aligned NTA Cyber Security Byelaw 2077 (clauses 31, 49, 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2023, and 7 regional Asian frameworks with automated `20/20` accuracy verification (`GET /api/compliance/verify`).
+- **Workspace Reset & Complete UI Actions**: Added `POST /api/workspace/reset` to restore the clean sample ecosystem, fixed in-place organization editing (`PATCH /api/v2/orgs/:orgId`), and wired all 61 interactive buttons (including user menu, bulk export, profile/API key shortcuts, delete organization, and workspace reset) with confirmation dialogs.
+
+### Changed (2026-12-21)
+
+- Replaced stale Python 3.12 / port `8000` `Dockerfile` with a minimal non-root Node.js 22 Alpine image on port `3000` with `/api/health` healthcheck.
+- Updated `.env.example`, `README.md`, `CLAIMS.md`, `ARCHITECTURE.md`, and `DEPLOYMENT.md` to reflect the active Node.js 20+ / Express 5 runtime and honest production disclosures (in-memory storage, Sample labels, and required signing secrets).
+- Hardened `server.js` with `Permissions-Policy`, `Cross-Origin-Opener-Policy`, sanitized `X-Request-ID`, `Cache-Control: no-store` on API routes, static asset caching (`ETag`, `max-age=3600`), clean JSON error responses (no stack traces), production warnings for ephemeral signing secrets, and graceful `SIGTERM`/`SIGINT` shutdown.
+- Fixed print stylesheet rules so printing outputs either the active view or a clean standalone Trust Passport certificate, and replaced inline layout styles with reusable semantic CSS classes in `public/styles.css`.
+- Standardized header brand casing to `IshAstra` and removed duplicate skip-link markup.
+
+### Changed (prior)
 
 - Removed dead helpers and duplicate implementations: unused object-storage and
   policy helpers, the duplicate `CrawlerAdapter` in `core/crawler.py`, a second

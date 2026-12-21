@@ -2411,6 +2411,17 @@ body {
   margin-left: 0.35rem;
 }
 
+.signin-body {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.signin-copy {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
 /* ===== REDUCED MOTION ===== */
 /* Honours the OS setting and drops the infinite shimmer on low-power devices. */
 @media (prefers-reduced-motion: reduce) {

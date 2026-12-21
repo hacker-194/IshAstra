@@ -11,8 +11,9 @@ COPY package.json package-lock.json* ./
 RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # Copy application source
-COPY --chown=node:node server.js scope.example.json metadata.json CLAIMS.md ./
+COPY --chown=node:node server.js scope.example.json metadata.json CLAIMS.md firebase-applet-config.json ./
 COPY --chown=node:node lib ./lib
+COPY --chown=node:node src ./src
 COPY --chown=node:node public ./public
 
 USER node
@@ -22,4 +23,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
-CMD ["node", "server.js"]
+CMD ["./node_modules/.bin/tsx", "server.js"]

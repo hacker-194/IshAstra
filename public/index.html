@@ -60,7 +60,12 @@
           <span class="status-text" id="api-status-text">Checking...</span>
         </div>
 
-        <!-- User Menu (for future OIDC) -->
+        <!-- Google Sign-In Button (shown when signed out) -->
+        <button class="btn btn-primary btn-sm" id="btn-google-signin" type="button" hidden>
+          Sign in with Google
+        </button>
+
+        <!-- User Menu (shown when signed in) -->
         <div class="user-menu" id="user-menu" hidden>
           <button class="icon-btn user-avatar" id="user-menu-trigger" aria-expanded="false" aria-haspopup="true" aria-label="User menu">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
@@ -2419,6 +2424,20 @@
         </div>
         <button class="btn btn-ghost" type="button" data-modal-close="modal-passport-public">Close</button>
       </footer>
+    </div>
+  </dialog>
+
+  <!-- Google Sign-In Modal -->
+  <dialog class="modal" id="modal-signin" aria-modal="true" aria-labelledby="signin-modal-title">
+    <div class="modal-form">
+      <header class="modal-header">
+        <h2 id="signin-modal-title">Sign in to IshAstra</h2>
+        <button class="modal-close" type="button" data-modal-close="modal-signin" aria-label="Close">×</button>
+      </header>
+      <div class="modal-body signin-body">
+        <p class="signin-copy">Sign in with your Google account to access your organization's persistent workspace, audit logs, Trust Passports, and Safe-Harbor Permits.</p>
+        <button class="btn btn-primary" id="btn-modal-google-signin" type="button">Continue with Google</button>
+      </div>
     </div>
   </dialog>
 

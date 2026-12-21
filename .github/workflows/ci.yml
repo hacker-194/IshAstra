@@ -75,8 +75,8 @@ jobs:
           node --input-type=module -e '
             import { spawn } from "node:child_process";
 
-            const child = spawn(process.execPath, ["server.js"], {
-              env: { ...process.env, PORT: "3001", ISHASTRA_API_KEY: "" },
+            const child = spawn("./node_modules/.bin/tsx", ["server.js"], {
+              env: { ...process.env, PORT: "3001", ISHASTRA_API_KEY: "", SQL_HOST: "", SQL_DB_NAME: "", SQL_USER: "", SQL_PASSWORD: "" },
               stdio: ["ignore", "pipe", "pipe"],
             });
 

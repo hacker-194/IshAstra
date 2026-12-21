@@ -16,6 +16,10 @@ services:
       ISHASTRA_LICENSE_SECRET: ${ISHASTRA_LICENSE_SECRET:-}
       ISHASTRA_PASSPORT_SECRET: ${ISHASTRA_PASSPORT_SECRET:-}
       ISHASTRA_SCOPE_FILE: ${ISHASTRA_SCOPE_FILE:-/app/scope.example.json}
+      SQL_HOST: ${SQL_HOST:-}
+      SQL_DB_NAME: ${SQL_DB_NAME:-}
+      SQL_USER: ${SQL_USER:-}
+      SQL_PASSWORD: ${SQL_PASSWORD:-}
     restart: unless-stopped
     read_only: true
     tmpfs:

@@ -38,6 +38,22 @@ import {
   signRollcallResponse,
   seedSampleEcosystem,
 } from './lib/trust_network.js';
+import { isDatabaseConfigured } from './src/db/index.ts';
+import {
+  clearCollection,
+  clearRevokedPermits,
+  deleteRecord,
+  getAllState,
+  insertAuditEntry,
+  loadAllRecords,
+  loadAuditChain,
+  loadRevokedPermits,
+  saveRevokedPermit,
+  saveState,
+  upsertRecord,
+  upsertUser,
+} from './src/db/store.ts';
+import { adminAuth, publicFirebaseConfig } from './src/lib/firebase-admin.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -369,7 +385,51 @@ const safeEqual = (a, b) => {
   return crypto.timingSafeEqual(ba, bb);
 };
 
-const tenants = new Map([
+let dbHydrating = false;
+let dbHydrated = false;
+let dbHydratePromise = null;
+const dbActive = isDatabaseConfigured();
+const dbCollections = new Map();
+
+class DbMap extends Map {
+  constructor(collectionName, initialEntries) {
+    super();
+    this._collection = collectionName;
+    dbCollections.set(collectionName, this);
+    if (initialEntries) {
+      for (const [k, v] of initialEntries) super.set(k, v);
+    }
+  }
+  setRaw(key, value) {
+    return super.set(key, value);
+  }
+  set(key, value) {
+    super.set(key, value);
+    if (dbActive && !dbHydrating) {
+      upsertRecord(this._collection, String(key), value, {
+        tenantId: value?.tenant_id || DEFAULT_TENANT_ID,
+      }).catch((err) => console.error(`[DB] Persist ${this._collection}/${key} failed:`, err.message));
+    }
+    return this;
+  }
+  delete(key) {
+    const existed = super.delete(key);
+    if (existed && dbActive && !dbHydrating) {
+      deleteRecord(this._collection, String(key))
+        .catch((err) => console.error(`[DB] Delete ${this._collection}/${key} failed:`, err.message));
+    }
+    return existed;
+  }
+  clear() {
+    super.clear();
+    if (dbActive && !dbHydrating) {
+      clearCollection(this._collection)
+        .catch((err) => console.error(`[DB] Clear ${this._collection} failed:`, err.message));
+    }
+  }
+}
+
+const tenants = new DbMap('tenants', [
   [DEFAULT_TENANT_ID, {
     tenant_id: DEFAULT_TENANT_ID,
     name: 'Default Workspace',
@@ -405,22 +465,22 @@ const mfaState = {
   last_verified_at: null,
 };
 
-const apiKeys = new Map();
-const policies = new Map();
-const organizations = new Map();
-const teams = new Map();
-const memberships = new Map();
-const jobs = new Map();
-const assets = new Map();
-const findings = new Map();
-const complianceSchedules = new Map();
+const apiKeys = new DbMap('api_keys');
+const policies = new DbMap('policies');
+const organizations = new DbMap('organizations');
+const teams = new DbMap('teams');
+const memberships = new DbMap('memberships');
+const jobs = new DbMap('jobs');
+const assets = new DbMap('assets');
+const findings = new DbMap('findings');
+const complianceSchedules = new DbMap('compliance_schedules');
 const complianceReports = [];
-const evidenceBundles = new Map();
-const ptaasReviews = new Map();
-const partners = new Map();
-const licenseKeys = new Map();
-const commercialOrders = new Map();
-const integrations = new Map([
+const evidenceBundles = new DbMap('evidence_bundles');
+const ptaasReviews = new DbMap('ptaas_reviews');
+const partners = new DbMap('partners');
+const licenseKeys = new DbMap('license_keys');
+const commercialOrders = new DbMap('commercial_orders');
+const integrations = new DbMap('integrations', [
   ['jira', { id: 'jira', name: 'Jira', enabled: false, url: '', project_key: '', secret_configured: false, secret: '', last_test: null }],
   ['github', { id: 'github', name: 'GitHub Issues', enabled: false, url: '', repository: '', secret_configured: false, secret: '', last_test: null }],
   ['gitlab', { id: 'gitlab', name: 'GitLab Issues', enabled: false, url: '', project_id: '', secret_configured: false, secret: '', last_test: null }],
@@ -429,15 +489,98 @@ const integrations = new Map([
 ]);
 const auditLogs = [];
 
-const passports = new Map();
-const rollcalls = new Map();
-const permits = new Map();
+const passports = new DbMap('passports');
+const rollcalls = new DbMap('rollcalls');
+const permits = new DbMap('permits');
 const revokedPermits = new Set();
 
-{
+function seedDefaultEcosystemInMemory() {
   const seeded = seedSampleEcosystem();
   for (const p of seeded.samplePassports) passports.set(p.id, p);
   rollcalls.set(seeded.sampleRollcall.id, seeded.sampleRollcall);
+  return seeded;
+}
+
+if (!dbActive) {
+  seedDefaultEcosystemInMemory();
+}
+
+function persistSingletons() {
+  if (!dbActive || dbHydrating) return;
+  saveState('platform_settings', platformSettings).catch(() => {});
+  saveState('mfa_state', mfaState).catch(() => {});
+  saveState('compliance_reports', complianceReports.slice(-200)).catch(() => {});
+  saveState('active_scope', activeScope).catch(() => {});
+}
+
+async function ensureDbHydrated() {
+  if (!dbActive || dbHydrated) return;
+  if (dbHydratePromise) return dbHydratePromise;
+  dbHydratePromise = (async () => {
+    dbHydrating = true;
+    try {
+      const [stateObj, rows, auditRows, revokedIds] = await Promise.all([
+        getAllState(),
+        loadAllRecords(),
+        loadAuditChain(),
+        loadRevokedPermits(),
+      ]);
+
+      if (stateObj.platform_settings && typeof stateObj.platform_settings === 'object') {
+        Object.assign(platformSettings, stateObj.platform_settings);
+      }
+      if (stateObj.mfa_state && typeof stateObj.mfa_state === 'object') {
+        Object.assign(mfaState, stateObj.mfa_state);
+      }
+      if (Array.isArray(stateObj.compliance_reports)) {
+        complianceReports.length = 0;
+        complianceReports.push(...stateObj.compliance_reports);
+      }
+      if (stateObj.active_scope && typeof stateObj.active_scope === 'object') {
+        activeScope = stateObj.active_scope;
+      }
+
+      let hasPassports = false;
+      for (const row of rows) {
+        const targetMap = dbCollections.get(row.collection);
+        if (targetMap) {
+          targetMap.setRaw(row.recordId, row.data);
+          if (row.collection === 'passports') hasPassports = true;
+        }
+      }
+
+      revokedPermits.clear();
+      for (const id of revokedIds) revokedPermits.add(id);
+
+      auditLogs.length = 0;
+      if (auditRows.length > 0) {
+        for (const r of auditRows) {
+          auditLogs.push({
+            ...(r.payload && typeof r.payload === 'object' ? r.payload : {}),
+            prev_hash: r.prevHash,
+            chain_hash: r.chainHash,
+          });
+        }
+        lastAuditHash = auditRows[auditRows.length - 1].chainHash;
+      } else {
+        lastAuditHash = '0'.repeat(64);
+      }
+
+      dbHydrating = false;
+
+      if (!hasPassports && rows.length === 0) {
+        seedDefaultEcosystemInMemory();
+        persistSingletons();
+        appendAudit({ event: 'workspace_initialized', target: 'ishastra', version: APP_VERSION });
+      }
+      dbHydrated = true;
+    } catch (err) {
+      dbHydrating = false;
+      dbHydratePromise = null;
+      throw err;
+    }
+  })();
+  return dbHydratePromise;
 }
 
 function summarizeRollcall(rc) {
@@ -464,6 +607,7 @@ function summarizeRollcall(rc) {
 }
 
 let lastAuditHash = '0'.repeat(64);
+let auditSeq = 0;
 function computeChainHash(prevHash, entry) {
   const payload = `${prevHash}:${JSON.stringify(entry)}`;
   if (AUDIT_HMAC_KEY) {
@@ -481,8 +625,26 @@ function appendAudit(entry) {
   const prevHash = lastAuditHash;
   const chainHash = computeChainHash(prevHash, record);
   lastAuditHash = chainHash;
+  const seq = auditLogs.length + 1 + auditSeq;
   auditLogs.push({ ...record, prev_hash: prevHash, chain_hash: chainHash });
-  if (auditLogs.length > 5000) auditLogs.shift();
+  if (auditLogs.length > 5000) {
+    auditLogs.shift();
+    auditSeq += 1;
+  }
+  if (dbActive && !dbHydrating) {
+    const entryId = `aud_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+    insertAuditEntry({
+      seq,
+      entryId,
+      event: String(record.event || 'event'),
+      target: String(record.target || ''),
+      tenantId: String(record.tenant_id || DEFAULT_TENANT_ID),
+      actorUid: record.actor_uid || null,
+      prevHash,
+      chainHash,
+      payload: record,
+    }).catch((err) => console.error('[DB] insertAuditEntry failed:', err.message));
+  }
   return chainHash;
 }
 
@@ -512,36 +674,63 @@ function sanitizeIntegration(rec) {
   return { ...rest, secret_configured: Boolean(rec.secret) };
 }
 
-appendAudit({ event: 'server_started', target: 'ishastra', version: APP_VERSION });
+if (!dbActive) {
+  appendAudit({ event: 'server_started', target: 'ishastra', version: APP_VERSION });
+}
 
 // Helpers
-function resolveTenant(req) {
+async function resolveTenantAsync(req) {
   const authHeader = req.get('authorization') || '';
   if (authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();
+    if (!token) return null;
     if (CONFIGURED_API_KEY && safeEqual(token, CONFIGURED_API_KEY)) {
-      return tenants.get(DEFAULT_TENANT_ID);
+      return { tenant: tenants.get(DEFAULT_TENANT_ID), method: 'api_key', user: null };
     }
     for (const rec of apiKeys.values()) {
       if (rec.active && safeEqual(rec.secret, token)) {
         rec.last_used = nowEpoch();
-        return tenants.get(rec.tenant_id) || tenants.get(DEFAULT_TENANT_ID);
+        return { tenant: tenants.get(rec.tenant_id) || tenants.get(DEFAULT_TENANT_ID), method: 'api_key', user: null };
       }
     }
-    if (CONFIGURED_API_KEY) return null;
-  } else if (CONFIGURED_API_KEY) {
-    return null;
+    try {
+      const decoded = await adminAuth.verifyIdToken(token);
+      if (dbActive) {
+        await upsertUser(decoded.uid, decoded.email || '', decoded.name || '');
+      }
+      return {
+        tenant: tenants.get(DEFAULT_TENANT_ID),
+        method: 'firebase',
+        user: {
+          uid: decoded.uid,
+          email: decoded.email || '',
+          name: decoded.name || decoded.email || 'User',
+          picture: decoded.picture || '',
+        },
+      };
+    } catch {
+      return null;
+    }
   }
-  return tenants.get(DEFAULT_TENANT_ID);
+  if (CONFIGURED_API_KEY || dbActive) return null;
+  return { tenant: tenants.get(DEFAULT_TENANT_ID), method: 'local', user: null };
 }
 
-function requireAuth(req, res, next) {
-  const tenant = resolveTenant(req);
-  if (!tenant) {
-    return res.status(401).json({ detail: 'Valid API key required' });
+async function requireAuth(req, res, next) {
+  try {
+    await ensureDbHydrated();
+    const resolved = await resolveTenantAsync(req);
+    if (!resolved || !resolved.tenant) {
+      return res.status(401).json({ detail: 'Sign in with Google or provide a valid API key.' });
+    }
+    req.tenant = resolved.tenant;
+    req.authMethod = resolved.method;
+    req.user = resolved.user;
+    return next();
+  } catch (err) {
+    console.error('[Auth] Error:', err?.message || err);
+    return res.status(503).json({ detail: 'Authentication or database service temporarily unavailable.' });
   }
-  req.tenant = tenant;
-  return next();
 }
 
 function requireMfaIfEnforced(req, res, next) {
@@ -549,11 +738,13 @@ function requireMfaIfEnforced(req, res, next) {
   const code = req.get('x-mfa-code') || req.body?.mfa_code || '';
   if (code && verifyTotp(mfaState.secret, code)) {
     mfaState.last_verified_at = nowEpoch();
+    persistSingletons();
     return next();
   }
   if (code && consumeRecoveryCode(code, mfaState.recovery_codes_hashed)) {
     mfaState.last_verified_at = nowEpoch();
-    appendAudit({ event: 'mfa_recovery_code_used', target: req.tenant?.tenant_id || 'admin' });
+    persistSingletons();
+    appendAudit({ event: 'mfa_recovery_code_used', target: req.tenant?.tenant_id || 'admin', actor_uid: req.user?.uid });
     return next();
   }
   return res.status(403).json({ detail: 'MFA verification required (provide X-MFA-Code header)' });
@@ -707,41 +898,63 @@ app.use((req, res, next) => {
   next();
 });
 
-// ============================================================================
-// AUTH STATUS, API KEYS & TOTP MFA
-// ============================================================================
-app.get('/auth/status', (req, res) => {
-  const tenant = resolveTenant(req);
-  if (tenant && !CONFIGURED_API_KEY) {
-    return res.json({
-      authenticated: true,
-      tenant_id: tenant.tenant_id,
-      tier: tenant.tier,
-      role: tenant.admin ? 'admin' : 'analyst',
-      method: 'local',
-      mfa_enabled: mfaState.enabled,
-      mfa_required: platformSettings.mfa_required,
-      oidc_configured: false,
-      saml_configured: false,
-    });
+// Lazy hydration + singleton persistence on successful writes
+app.use(async (req, res, next) => {
+  if (req.path.startsWith('/api') || req.path.startsWith('/auth')) {
+    if (req.path !== '/api/health' && req.path !== '/api/auth/client-config') {
+      try {
+        await ensureDbHydrated();
+      } catch (err) {
+        console.error('[DB] Hydration failed:', err?.message || err);
+        return res.status(503).json({ detail: 'Database temporarily unavailable. Please try again shortly.' });
+      }
+    }
+    if (dbActive && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      res.on('finish', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) persistSingletons();
+      });
+    }
   }
-  if (tenant) {
-    return res.json({
-      authenticated: true,
-      tenant_id: tenant.tenant_id,
-      tier: tenant.tier,
-      role: tenant.admin ? 'admin' : 'analyst',
-      method: 'api_key',
-      mfa_enabled: mfaState.enabled,
-      mfa_required: platformSettings.mfa_required,
-      oidc_configured: false,
-      saml_configured: false,
-    });
+  return next();
+});
+
+// ============================================================================
+// AUTH STATUS, FIREBASE SIGN-IN, API KEYS & TOTP MFA
+// ============================================================================
+app.get('/api/auth/client-config', (_req, res) => {
+  res.json({
+    firebase: publicFirebaseConfig,
+    auth_required: Boolean(dbActive || CONFIGURED_API_KEY),
+    cloud_persistence: dbActive,
+  });
+});
+
+app.get('/auth/status', async (req, res) => {
+  try {
+    const resolved = await resolveTenantAsync(req);
+    if (resolved && resolved.tenant) {
+      return res.json({
+        authenticated: true,
+        tenant_id: resolved.tenant.tenant_id,
+        tier: resolved.tenant.tier,
+        role: resolved.tenant.admin ? 'admin' : 'analyst',
+        method: resolved.method,
+        user: resolved.user,
+        auth_required: Boolean(dbActive || CONFIGURED_API_KEY),
+        mfa_enabled: mfaState.enabled,
+        mfa_required: platformSettings.mfa_required,
+        oidc_configured: true,
+        saml_configured: false,
+      });
+    }
+  } catch (err) {
+    console.error('[Auth] Status check error:', err?.message || err);
   }
   return res.json({
     authenticated: false,
+    auth_required: Boolean(dbActive || CONFIGURED_API_KEY),
     mfa_enabled: mfaState.enabled,
-    oidc_configured: false,
+    oidc_configured: true,
     saml_configured: false,
   });
 });
@@ -755,7 +968,10 @@ app.get('/api/auth/profile', requireAuth, (req, res) => {
     tenant_id: req.tenant.tenant_id,
     tier: req.tenant.tier,
     role: req.tenant.admin ? 'admin' : 'analyst',
-    email: `${req.tenant.tenant_id}@local`,
+    email: req.user?.email || `${req.tenant.tenant_id}@local`,
+    name: req.user?.name || req.tenant.name,
+    picture: req.user?.picture || '',
+    auth_method: req.authMethod,
     mfa_enabled: mfaState.enabled,
     mfa_required: platformSettings.mfa_required,
   });
@@ -1626,7 +1842,8 @@ app.patch('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
   if (typeof req.body?.name === 'string' && req.body.name.trim()) org.name = req.body.name.trim();
   if (typeof req.body?.slug === 'string' && req.body.slug.trim()) org.slug = req.body.slug.trim().toLowerCase();
   org.updated_at = nowEpoch();
-  appendAudit({ event: 'org_updated', target: org.org_id, org_id: org.org_id });
+  organizations.set(org.org_id, org);
+  appendAudit({ event: 'org_updated', target: org.org_id, org_id: org.org_id, actor_uid: req.user?.uid });
   res.json(org);
 });
 
@@ -2376,7 +2593,8 @@ app.post('/api/rollcalls/:id/respond', requireAuth, (req, res) => {
     note: String(req.body?.note || '').slice(0, 500),
   });
   rc.responses[passportId] = attestation;
-  appendAudit({ event: 'rollcall_response_signed', target: rc.id, vendor: passportId, status });
+  rollcalls.set(rc.id, rc);
+  appendAudit({ event: 'rollcall_response_signed', target: rc.id, vendor: passportId, status, actor_uid: req.user?.uid });
   res.json({ attestation, rollcall: summarizeRollcall(rc) });
 });
 
@@ -2473,7 +2691,11 @@ app.post('/api/permits/:id/revoke', requireAuth, (req, res) => {
   revokedPermits.add(p.id);
   p.status = 'revoked';
   p.revoked_at = nowEpoch();
-  appendAudit({ event: 'permit_revoked_killswitch', target: p.id, tester: p.tester_name });
+  permits.set(p.id, p);
+  if (dbActive) {
+    saveRevokedPermit(p.id, req.user?.uid).catch((err) => console.error('[DB] saveRevokedPermit failed:', err.message));
+  }
+  appendAudit({ event: 'permit_revoked_killswitch', target: p.id, tester: p.tester_name, actor_uid: req.user?.uid });
   res.json({ id: p.id, status: 'revoked', revoked_at: p.revoked_at });
 });
 
@@ -2496,11 +2718,13 @@ app.post('/api/workspace/reset', requireAuth, requireMfaIfEnforced, (req, res) =
   rollcalls.clear();
   permits.clear();
   revokedPermits.clear();
-  const seeded = seedSampleEcosystem();
-  for (const p of seeded.samplePassports) passports.set(p.id, p);
-  rollcalls.set(seeded.sampleRollcall.id, seeded.sampleRollcall);
+  if (dbActive) {
+    clearRevokedPermits().catch((err) => console.error('[DB] clearRevokedPermits failed:', err.message));
+  }
+  const seeded = seedDefaultEcosystemInMemory();
   platformSettings.retest_credits = 5;
-  appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  persistSingletons();
+  appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, actor: req.tenant.tenant_id, actor_uid: req.user?.uid });
   res.json({ reset: true, sample_passports: seeded.samplePassports.length, sample_rollcalls: 1 });
 });
 

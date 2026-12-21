@@ -8,12 +8,20 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "node server.js",
-    "start": "node server.js",
-    "build": "node --check server.js && node --check lib/compliance.js && node --check lib/mfa.js && node --check lib/licensing.js && node --check lib/trust_network.js && node --check public/app.js",
-    "lint": "node --check server.js && node --check lib/compliance.js && node --check lib/mfa.js && node --check lib/licensing.js && node --check lib/trust_network.js && node --check public/app.js"
+    "dev": "tsx server.js",
+    "start": "tsx server.js",
+    "build": "node --check server.js && node --check lib/compliance.js && node --check lib/mfa.js && node --check lib/licensing.js && node --check lib/trust_network.js && node --check public/auth.js && node --check public/app.js",
+    "lint": "node --check server.js && node --check lib/compliance.js && node --check lib/mfa.js && node --check lib/licensing.js && node --check lib/trust_network.js && node --check public/auth.js && node --check public/app.js"
   },
   "dependencies": {
-    "express": "^5.3.0"
+    "@types/pg": "^8.23.1",
+    "dotenv": "^18.0.10",
+    "drizzle-kit": "^0.31.11",
+    "drizzle-orm": "^0.45.4",
+    "express": "^5.3.0",
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.16"
   }
 }

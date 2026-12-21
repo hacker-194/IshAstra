@@ -4,6 +4,16 @@
  * Zero legacy branding. Supports English & नेपाली (Devanagari / Bikram Sambat).
  */
 
+import {
+  getCurrentUser,
+  getFreshIdToken,
+  initAuth,
+  isAuthRequired,
+  onAuthChange,
+  signInWithGoogle,
+  signOutUser,
+} from '/static/auth.js';
+
 const state = {
   apiKey: null,
   currentView: 'dashboard',
@@ -123,21 +133,30 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-function getAuthHeaders(extra = {}) {
+async function getAuthHeaders(extra = {}) {
   const headers = { ...extra };
-  if (state.apiKey) headers.Authorization = `Bearer ${state.apiKey}`;
+  const idToken = await getFreshIdToken();
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  } else if (state.apiKey) {
+    headers.Authorization = `Bearer ${state.apiKey}`;
+  }
   return headers;
 }
 
 async function apiFetch(url, options = {}) {
-  const headers = getAuthHeaders({
+  const headers = await getAuthHeaders({
     ...(options.body ? { 'Content-Type': 'application/json' } : {}),
     ...(options.headers || {}),
   });
   const res = await fetch(url, { ...options, headers });
   const data = await res.json().catch(() => null);
   if (res.status === 401) {
-    showToast('Enter a valid API key under Settings → API Keys to continue.', 'warning', 'Authentication Required');
+    if (isAuthRequired() && !getCurrentUser() && !state.apiKey) {
+      openModal('modal-signin');
+    } else {
+      showToast('Sign in with Google or enter a valid API key under Settings → API Keys.', 'warning', 'Authentication Required');
+    }
   }
   if (!res.ok) {
     throw new Error((data && (data.detail || data.error)) || `Request failed (${res.status})`);
@@ -1562,7 +1581,7 @@ async function updateApiStatus() {
 // ============================================================================
 document.addEventListener('DOMContentLoaded', async () => {
   state.theme = localStorage.getItem('ishastra_theme') || 'light';
-  state.apiKey = sessionStorage.getItem('ishastra_api_key') || null;
+  sessionStorage.removeItem('ishastra_api_key');
   applyTheme();
   applyLanguage();
   initSettingsNav();
@@ -1852,8 +1871,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const key = document.getElementById('api-key-input')?.value.trim();
     if (!key) return showToast('Enter an API key', 'warning');
     state.apiKey = key;
-    sessionStorage.setItem('ishastra_api_key', key);
-    showToast('API key saved for this session', 'success');
+    showToast('API key active for this tab session', 'success');
     loadViewData(state.currentView);
   });
   document.getElementById('btn-clear-api-key')?.addEventListener('click', () => {
@@ -2012,11 +2030,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     switchView('settings');
     document.querySelector('.settings-nav-item[data-setting="api-keys"]')?.click();
   });
+  const handleGoogleSignIn = async () => {
+    try {
+      await signInWithGoogle();
+      closeModal('modal-signin');
+      showToast('Signed in successfully', 'success');
+      await updateApiStatus();
+      await loadViewData(state.currentView);
+    } catch (err) {
+      showToast(err?.message || 'Sign-in cancelled or failed', 'error', 'Google Sign-In');
+    }
+  };
+  document.getElementById('btn-google-signin')?.addEventListener('click', handleGoogleSignIn);
+  document.getElementById('btn-modal-google-signin')?.addEventListener('click', handleGoogleSignIn);
   document.getElementById('btn-logout')?.addEventListener('click', async () => {
+    await signOutUser().catch(() => {});
     await fetch('/auth/logout', { method: 'POST' }).catch(() => {});
     state.apiKey = null;
     sessionStorage.removeItem('ishastra_api_key');
-    showToast('Session cleared', 'info');
+    showToast('Signed out', 'info');
     updateApiStatus();
   });
   const userMenuTrigger = document.getElementById('user-menu-trigger');
@@ -2077,7 +2109,38 @@ document.addEventListener('DOMContentLoaded', async () => {
     btn.addEventListener('click', () => closeModal(btn.dataset.modalClose));
   });
 
+  const updateAuthChrome = (user) => {
+    const signInBtn = document.getElementById('btn-google-signin');
+    const userMenu = document.getElementById('user-menu');
+    const nameEl = document.getElementById('dropdown-user-name');
+    const emailEl = document.getElementById('dropdown-user-email');
+    if (user) {
+      if (signInBtn) signInBtn.hidden = true;
+      if (userMenu) userMenu.hidden = false;
+      if (nameEl) nameEl.textContent = user.displayName || user.email || 'Signed-in User';
+      if (emailEl) emailEl.textContent = user.email || '';
+    } else {
+      if (userMenu) userMenu.hidden = true;
+      if (signInBtn) signInBtn.hidden = !isAuthRequired();
+    }
+  };
+
+  onAuthChange(async (user) => {
+    updateAuthChrome(user);
+    await updateApiStatus();
+    if (user) {
+      closeModal('modal-signin');
+      await loadViewData(state.currentView);
+    }
+  });
+
+  await initAuth();
+  updateAuthChrome(getCurrentUser());
   await updateApiStatus();
   setInterval(updateApiStatus, 30000);
-  switchView('dashboard');
+  if (isAuthRequired() && !getCurrentUser() && !state.apiKey) {
+    openModal('modal-signin');
+  } else {
+    switchView('dashboard');
+  }
 });

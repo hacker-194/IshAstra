@@ -1,74 +1,22 @@
-# TLA+ model checking
+# Scope Gate Verification & TLA+ Models
 
-The address authorization decision is modeled in `docs/tla/JudgeAddresses.tla`
-and checked with TLC. The model covers the policy core only. It does not prove
-the Python code or the whole platform.
+`docs/tla/JudgeAddresses.tla` and `docs/tla/LeaseFencing.tla` preserve formal TLA+ safety specifications of IshAstra's default-deny host/CIDR/port authorization design. They model the policy design abstractions rather than executing the Node.js runtime directly.
 
-## What the model covers
+## Runtime Verification (`tests/*.test.js`)
 
-The scope record in `JudgeAddresses.tla` contains the same decisions the Python
-policy makes for address checks:
+In the active Node.js 22 platform, scope enforcement invariants are tested directly against `lib/scope_gate.js` and `lib/ssrf_guard.js` via `npm test`:
 
-- `inc` and `exc` host patterns
-- `nets` authorized CIDRs
-- `ports` allowed ports
-- `asns` and `countries` allowlists
-- `broad` broad-network override
-- `revoked` and `expires`
+- **Default-Deny & Empty Scope Rejection**: `tests/scope_gate.test.js`, `tests/ha_core.test.js`
+- **Exclusion Precedence (`exclude` overrides `include`)**: `tests/scope_gate.test.js`
+- **Case Normalization, Trailing Dots, IPv6 Brackets & Allowed Ports**: `tests/scope_gate.test.js`
+- **Special-Use / Metadata / Private IP SSRF Refusal**: `tests/ha_core.test.js`
+- **HTTP `403` Enforcement & Audit Logging**: `tests/api_integration.test.js`
 
-It models IPv4, IPv6, IPv4-mapped IPv6, NAT64, 6to4, and Teredo addresses.
-
-## Invariants
-
-| Invariant | Meaning | Python evidence |
-| --- | --- | --- |
-| `NarrowingInvariant` | An inherited scope never allows more than its parent. | `tests/unit/test_scope.py`, `tests/unit/test_scope_intel.py` |
-| `ExpiryInvariant` | Expired or revoked scopes deny. | `tests/unit/test_scope.py`, `tests/security/test_scope_gate_adversarial.py` |
-| `PinInvariant` | A pinned destination comes from the validated resolution set. | `tests/security/test_scope_gate_adversarial.py` |
-| `DefaultDenyInvariant` | An empty include cannot allow traffic. | `tests/unit/test_scope_gate.py` |
-| `SpecialUseInvariant` | Special-use addresses are denied unless explicitly authorized. | `tests/unit/test_scope_gate.py`, `tests/security/test_scope_gate_adversarial.py` |
-| `AuthorizedNetworkInvariant` | An authorized network address is allowed when no other check denies it. | `tests/unit/test_scope_gate.py`, `tests/security/test_scope_gate_adversarial.py` |
-
-The full mapping is in `docs/tla/invariant-test-map.md`.
-
-## Run the model check
-
-Download `tla2tools.jar` and run:
+Run the TLA+ model checker optionally with `tla2tools.jar`:
 
 ```bash
 cd docs/tla
 java -jar tla2tools.jar -config JudgeAddresses.cfg -workers auto JudgeAddresses.tla
 ```
 
-The checked-in output is `docs/tla/model-check-results.txt`: 21,458,641 states
-generated, 116,550 distinct states, no errors. That result is from 2026-11-18.
-Re-run TLC if you change the spec.
-
-## Second model: worker lease, capability tokens and egress gateway
-
-`docs/tla/LeaseFencing.tla` with `LeaseFencing.cfg` models the safety design for
-worker lease fencing epochs, job claim/reclaim/completion, capability-token
-fields and the egress gateway accept check. Checked-in result
-(`docs/tla/worker-egress-model-check-results.txt`, 2026-12-20): 3,803,303
-states generated, 325,619 distinct states, no errors, depth 12. It checks
-`GatewayOnlyCurrentLease`, `CompletionOnlyCurrentLease`,
-`NoDuplicateCompletion`, `TokenEpochNotAhead` and `DoneImpliesCompletion`.
-
-That model is safety-only. It does not check liveness/fairness, real clocks,
-etcd/Patroni consensus, PostgreSQL SQL, network partitions, token signing keys,
-revocation lists, redirects or adapter behavior.
-
-## What is outside both models
-
-TLC does not cover:
-
-- liveness, fairness, timing or real failure detectors
-- Patroni/etcd consensus and actual PostgreSQL replication
-- HTTP redirect handling
-- adapter behavior and scanner processes
-- multi-tenant API access control
-- break-glass CLI signing and key management
-
-The state counts are evidence about these bounded models, not production
-verification. Other areas rely on unit, adversarial, PostgreSQL integration and
-Patroni failover tests. No automated proof covers the whole system.
+See [Scope Gate Concepts](concepts.md) and [Testing Guide](../contributing/testing.md).

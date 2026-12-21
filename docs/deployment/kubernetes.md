@@ -1,25 +1,15 @@
-# Kubernetes deployment status
+# Kubernetes Deployment Notes
 
-Kubernetes can run the **application tier** with multiple replicas, using the
-`values-ha.yaml` overlay. The **data tier** (PostgreSQL and Redis) must have
-its own failover.
+> **Current Supported Baseline:** Single-host **Node.js 22 + PostgreSQL / Cloud SQL** (`DEPLOYMENT.md`, `examples/docker-compose.postgres.yml`, or Cloud Run with single max-instances=1 writer).
 
-The overlay sets 3 API replicas (HPA 3-12), 2 scheduler replicas with leader
-election, and 3 worker replicas, all with PodDisruptionBudgets. The API and
-worker are replica-safe: auth state and rate limits use Redis, the audit chain
-is serialized in PostgreSQL, and job leases prevent two workers from running
-one job. `helm template`, unit tests, and the PostgreSQL-backed
-`tests/integration/test_failover.py` cover this coordination.
+The manifests under `deploy/helm/ishastra/` are legacy community reference charts from earlier multi-pod experiments and **are not CI-tested or certified for active/active multi-writer clustering** on v4.0.2.
 
-The chart does **not** provide database or cache failover. The bundled
-PostgreSQL is a single primary, and the bundled Redis is replication without
-automatic failover. Use a managed PostgreSQL and Redis, or an operator, and
-point `ISHASTRA_DATABASE_URL` and `ISHASTRA_REDIS_URL` at them. No live
-Kubernetes cluster failover test or data-tier failover test runs in CI.
+## Why Single-Writer Today?
 
-See [multi-node high availability](../operations/multi-node-ha.md) for the
-topology and the verification steps.
+`server.js` maintains an in-process workspace cache hydrated lazily from PostgreSQL (`ensureDbHydrated()`) using `pg.Pool` (`max: 10`). Running multiple horizontal Node.js writer pods against one database would allow in-memory caches to diverge until distributed session/cache coordination is completed (tracked on [ROADMAP.md](../../ROADMAP.md)).
 
-For the supported single-host baseline, use the
-[single-host Compose runbook](https://github.com/hacker-194/IshAstra/blob/main/docs/quickstart/production.md). For chart
-syntax checks only, see the [Helm chart guide](helm.md).
+## Recommended Cloud Deployment
+
+- Deploy the root `Dockerfile` (`node:22-alpine`, non-root user, port `3000`) as a **single authoritative replica** (`replicas: 1`) connected to managed PostgreSQL or Cloud SQL (`SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`).
+- Terminate HTTPS TLS at your ingress controller, load balancer, or Cloud Run proxy.
+- Configure liveness on `GET /api/health` and readiness on `GET /api/ready`.

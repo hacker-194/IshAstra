@@ -1,31 +1,31 @@
 version: 2
 updates:
-  - package-ecosystem: "pip"
+  - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
       time: "04:00"
       timezone: "UTC"
-    open-pull-requests-limit: 2
+    open-pull-requests-limit: 3
     labels:
       - "dependencies"
-      - "python"
+      - "nodejs"
     commit-message:
-      prefix: "deps(pip)"
+      prefix: "deps(npm)"
     groups:
-      opentelemetry:
+      drizzle-and-pg:
         patterns:
-          - "opentelemetry-*"
+          - "drizzle-*"
+          - "pg"
+          - "@types/pg"
         update-types:
+          - "minor"
           - "patch"
-      dev-dependencies:
+      express-and-firebase:
         patterns:
-          - "pytest*"
-          - "ruff*"
-          - "mypy*"
-          - "hypothesis*"
-          - "typeguard*"
+          - "express"
+          - "firebase*"
         update-types:
           - "minor"
           - "patch"

@@ -21,7 +21,7 @@ Only the latest release line on `main` receives security updates.
 2. Describe the affected route/file, security impact, and minimal reproduction steps.
 3. Only verify issues against hosts or environments you own or have explicit permission to test.
 
-There is currently **no paid bug bounty program** or commercial SLA; maintainers triage and patch on a best-effort schedule.
+There is currently **no paid cash bug bounty program** or commercial SLA; researchers following coordinated disclosure receive safe harbor against IshAstra legal action on owned/authorized test environments and public advisory credit (unless anonymity is requested). An independent external penetration test and third-party security audit are targeted in [ROADMAP.md](ROADMAP.md) prior to enterprise GA.
 
 ### Disclosure Targets
 
@@ -35,11 +35,11 @@ There is currently **no paid bug bounty program** or commercial SLA; maintainers
 ## Security Scope
 
 **In scope:**
-- `server.js` (Express 5 API, Scope Gate, SSRF guard, auth/MFA middleware, workspace isolation)
-- `lib/` (`compliance.js`, `mfa.js`, `licensing.js`, `trust_network.js`)
+- `server.js` (Express 5 API, auth/MFA middleware, workspace isolation, SIEM export)
+- `lib/` (`scope_gate.js`, `ssrf_guard.js`, `adapters.js`, `permissions.js`, `audit_chain.js`, `rate_limit.js`, `compliance.js`, `mfa.js`, `licensing.js`, `trust_network.js`)
 - `src/` (`db/index.ts`, `db/schema.ts`, `db/store.ts`, `lib/firebase-admin.ts`)
 - `public/` (`index.html`, `app.js`, `auth.js`, XSS escaping, CSP/header expectations)
-- `Dockerfile`, `docker-compose.yml`, and `scope.example.json` handling
+- `Dockerfile`, `docker-compose.yml`, `examples/docker-compose.postgres.yml`, and `scope.example.json` handling
 
 **Out of scope:**
 - Operator infrastructure (Cloud SQL IAM, reverse proxy TLS configuration, DNS)
@@ -50,18 +50,18 @@ There is currently **no paid bug bounty program** or commercial SLA; maintainers
 
 | Control | Implementation |
 |---|---|
-| **Default-Deny Scope Gate** | `checkScopeGate()` in `server.js` validates normalized URLs, hosts (`include`/`exclude` + wildcards), and `allowed_ports` before assessment creation; out-of-scope calls return `403` and record `scope_gate_denied`. |
-| **SSRF Protection** | `validateExternalUrl()` and `runSafeHeaderProbe()` restrict webhooks and vendor probes to `http:`/`https:`, block RFC 1918, loopback, link-local (`169.254.169.254`), CGNAT, and private IPv6 ranges, resolve DNS prior to connection, and disable HTTP redirects. |
-| **Authentication & MFA** | Server-side Firebase Admin ID-token verification (`src/lib/firebase-admin.ts`), timing-safe Bearer API key matching (`ISHASTRA_API_KEY` / `/api/auth/api-keys`), and RFC 6238 TOTP MFA (`lib/mfa.js`) with `scrypt`-hashed recovery codes. Browser tokens stay in memory / on-demand Firebase calls (never `localStorage`). |
+| **Default-Deny Scope Gate** | `checkScopeGate()` in `lib/scope_gate.js` validates normalized URLs, hosts (`include`/`exclude` + wildcards), and `allowed_ports` before assessment creation; out-of-scope calls return `403` and record `scope_gate_denied`. |
+| **SSRF Protection** | `validateExternalUrl()` and `runSafeHeaderProbe()` in `lib/ssrf_guard.js` restrict webhooks and vendor probes to `http:`/`https:`, block RFC 1918, loopback, link-local (`169.254.169.254`), CGNAT, and private IPv6 ranges, resolve DNS prior to connection, and disable HTTP redirects. |
+| **Authentication, RBAC & MFA** | Server-side Firebase Admin ID-token verification (`src/lib/firebase-admin.ts`), timing-safe Bearer API key matching (`ISHASTRA_API_KEY` / `/api/auth/api-keys`), anti-escalation org role checks (`lib/permissions.js`), and RFC 6238 TOTP MFA (`lib/mfa.js`) with `scrypt`-hashed recovery codes. |
 | **SQL Safety** | Drizzle ORM parameterized queries (`src/db/store.ts`) against PostgreSQL; generic sanitized client errors so SQL details never reach callers. |
-| **Audit Integrity** | Hash-chained `audit_entries` (`prev_hash` → `chain_hash`) sealed with SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable via `/api/audit/verify`. |
+| **Audit Integrity & SIEM Export** | Hash-chained `audit_entries` (`prev_hash` → `chain_hash`) sealed with SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable via `/api/audit/verify` and streamable as NDJSON/CEF via `/api/audit/export`. |
 | **Signed Artifacts** | Purpose-separated HMAC signatures for evidence bundles (`ISHASTRA_BUNDLE_SECRET`), Trust Passports & Roll-Call attestations (`ISHASTRA_PASSPORT_SECRET`), Safe-Harbor permits (`PERMIT.*` with DB revocation list), and commercial licenses (`ISHASTRA_LICENSE_SECRET`). |
 | **Container Hardening** | Non-root `node` user in `node:22-alpine` (`Dockerfile`), read-only filesystem with dropped capabilities in `docker-compose.yml`. |
 
 ## Documented Limitations
 
 See [CLAIMS.md](CLAIMS.md) for the complete matrix:
-- **No third-party security audit or compliance certificate** (no SOC 2, ISO 27001, or PCI DSS attestation yet).
+- **No third-party security audit or compliance certificate** (no SOC 2, ISO 27001, or PCI DSS attestation yet; external pentest targeted Q2 2027).
 - **Compliance outputs are control mappings**, not regulatory sign-off.
 - **Single-writer PostgreSQL baseline**: Designed for single-host Cloud SQL / PostgreSQL rather than multi-writer distributed active/active clustering.
 - **Optional external scanner binaries**: When `nmap`, `nuclei`, `nikto`, or `sqlmap` are absent, IshAstra executes safe baseline checks and explicitly marks external adapters unavailable.

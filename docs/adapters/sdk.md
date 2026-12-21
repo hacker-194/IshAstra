@@ -1,118 +1,37 @@
-# Adapter SDK Reference
+# Adapter SDK Reference (`lib/adapters.js`)
 
-The adapter API lives in `ishastra.core.adapter_base`, `ishastra.core.findings`,
-and `ishastra.core.adapters`.
+`lib/adapters.js` provides pure, dependency-free functions used by `server.js` and tested in `tests/adapters.test.js`.
 
-```python
-from ishastra.core.adapter_base import (
-    Adapter,
-    AdapterCancelled,
-    AdapterError,
-    AdapterNotApplicable,
-    AdapterResult,
-    AdapterTimeout,
-    checked_destination,
-    validate_contract,
-)
-from ishastra.core.adapters import ADAPTERS, ADAPTER_PLUGIN_GROUP, PROFILES, select
-from ishastra.core.findings import Finding
+## Exported Constants
+
+- `ADAPTER_LIST`: Array of `{ id, name, external, requires_binary? }`.
+- `PROFILES`: Map of profile name → array of adapter IDs.
+- `PROFILE_TIME_BUDGETS`: Map of profile name → timeout budget in seconds.
+- `SLA_DAYS`: Map of finding severity (`critical`, `high`, `medium`, `low`, `info`) → remediation SLA days.
+
+## Exported Functions
+
+### `evaluateAdapterRuns(profile, options?)`
+
+Checks every adapter in `PROFILES[profile]`. When an adapter declares `requires_binary`, checks either `options.availableBins` (Set of executable names) or inspects `PATH` safely without spawning arbitrary commands.
+
+Returns:
+```js
+{
+  adapters: [{ id, status: 'completed' | 'unavailable', reason? }],
+  unavailable: ['nmap', ...],
+  partial: boolean
+}
 ```
 
-## `Adapter`
+### `synthesizeRawFindings(target, profile, headers?)`
 
-Base class for every built-in and custom adapter.
+Produces normalized raw findings based on target scheme, security headers, and profile context.
 
-| Attribute | Type | Meaning |
-| --- | --- | --- |
-| `id` | `str` | Unique adapter ID |
-| `version` | `str` | Adapter version |
-| `asset_types` | `tuple[str, ...]` | Supported asset types |
-| `requires` | `tuple[str, ...]` | External binaries required |
-| `protocols` | `tuple[str, ...]` | `tcp`, `http`, or `https` |
-| `scan_modes` | `tuple[str, ...]` | `connect` or `http` |
-| `enforcement` | `str` | `proxy`, `firewall`, or `none` |
-| `timeout` | `float` | Positive timeout in seconds |
+### `buildSarifReport(job)`
 
-Methods:
+Converts an assessment job record into a **SARIF 2.1.0** report object suitable for GitHub Code Scanning upload or offline archival.
 
-- `available() -> tuple[bool, str]`: return whether the adapter can run and a short reason.
-- `assess(target, *, timeout, cancel, context) -> AdapterResult`: run the check. `cancel` is a `threading.Event`; `context` is shared job state.
-- `contract() -> dict[str, Any]`: return the declared contract.
-- `info() -> dict[str, Any]`: return availability and contract data.
-- `net_boundary_state() -> str`: report the active network boundary, if any.
+### `buildCiSummary(job, failOn?)`
 
-## `AdapterResult`
-
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `findings` | `list[Finding]` | Normalized findings |
-| `notes` | `list[str]` | Short operational notes |
-| `partial` | `bool` | True when coverage is incomplete; the job becomes `PARTIAL` |
-
-## Exceptions
-
-| Exception | When to raise |
-| --- | --- |
-| `AdapterError` | The tool ran but could not produce a trustworthy result |
-| `AdapterTimeout` | The tool exceeded its deadline |
-| `AdapterCancelled` | The job was cancelled |
-| `AdapterNotApplicable` | The target lacks the feature the adapter checks |
-
-## Scope check
-
-`checked_destination(target)` is the single scope-gate choke point. It returns a
-pinned `Destination` or raises `AdapterError` when the scope gate refuses the
-target. Adapters must call it before every outbound connection.
-
-## `validate_contract`
-
-`validate_contract(adapter)` checks that:
-
-- `id` is a non-empty string
-- `enforcement` is one of `proxy`, `firewall`, `none`
-- `protocols` contains only `tcp`, `http`, `https`
-- `scan_modes` contains only `connect`, `http`
-- `timeout` is positive
-
-The built-in registry calls this check when it loads.
-
-## `Finding`
-
-Required fields:
-
-`asset`, `category`, `title`, `severity`, `confidence`, `detector`,
-`detector_version`, and `evidence` (a string).
-
-Common optional fields include `location`, `description`, `remediation`, `cwe`,
-`verification`, `status`, and `compliance_refs`.
-
-Allowed values:
-
-- `severity`: `critical`, `high`, `medium`, `low`, `info`
-- `confidence`: `high`, `medium`, `low`
-- `verification`: `observed`, `inferred`, `unverified`
-
-Do not put secrets in evidence. Findings are redacted and normalized before export.
-
-## Registry and profiles
-
-```python
-from ishastra.core.adapters import ADAPTERS, PROFILES, select
-
-print(sorted(ADAPTERS))
-print(PROFILES["web"])
-print([adapter.id for adapter in select("web")])
-```
-
-`ADAPTERS` contains built-in adapters and any loaded plugins. `PROFILES` maps a
-profile name to ordered adapter IDs. `select(profile)` returns the matching
-adapter instances and raises `ValueError` for an unknown profile.
-
-## Plugin loading
-
-- Entry-point group: `ADAPTER_PLUGIN_GROUP = "ishastra.adapters"`
-- Entry-point plugins load only when `ISHASTRA_ALLOW_PLUGINS=1`
-- Out-of-process plugins use executable `.py` files in the plugin directories
-- Built-in IDs cannot be replaced
-
-See [Custom Adapters](custom.md) for a complete example.
+Evaluates job findings against a CI severity threshold (`critical` | `high` | `medium` | `low` | `info`) and returns `{ passed, fail_on, counts, blocking_findings }`.

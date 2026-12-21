@@ -1,118 +1,51 @@
-# Auditor walkthrough: verify an IshAstra evidence bundle in 10 minutes
+# Auditor Walkthrough: Verify IshAstra Controls in 10 Minutes
 
-You need: the evidence zip, the trusted `jwks.json`, Python 3, and
-`verify_evidence_standalone.py`. You do **not** need IshAstra installed, a
-network connection, a database or an API key.
+This walkthrough lets an external auditor, CISO, or regulator verify IshAstra's **Scope Gate**, **20/20 compliance verifier**, **hash-chained audit ledger**, **SIEM export**, and **tamper detection** against a running local or staging instance in under 10 minutes.
 
-The verifier uses only the Python standard library. It verifies the Ed25519
-manifest signature, every member size/SHA-256, member order, optional inline
-scope signature, and that job/finding targets are inside `scope.json`.
-
-## Minute 0-2: check the files
+## Minute 0–2: Check Runtime Health & Readiness
 
 ```bash
-ls -l evidence.zip jwks.json verify_evidence_standalone.py
-sha256sum evidence.zip
+curl -fsS http://127.0.0.1:3000/api/health
+curl -fsS http://127.0.0.1:3000/api/ready
 ```
 
-Ask the engagement owner for the trusted `jwks.json` through a separate
-channel. Do not trust a key file that arrived inside the evidence zip.
+Confirm `"status": "healthy"`, `"ready": true`, `"audit_chain": true`, and `"storage": "postgresql"` (or `"memory"` in local preview mode).
 
-## Minute 2-4: run the standalone verifier
+## Minute 2–4: Verify 20/20 Compliance Citations & Brand Hygiene
 
 ```bash
-python3 verify_evidence_standalone.py \
-  --bundle evidence.zip \
-  --jwks jwks.json
+curl -fsS -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+  http://127.0.0.1:3000/api/compliance/verify
 ```
 
-Expected output:
+Expected: `"valid": true, "passed_checks": 20, "total_checks": 20` validating NTA Cyber Security Byelaw 2077 (clauses 31, 49, 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2023, regional Asian frameworks, Bikram Sambat formatting, and zero legacy brand terms.
 
-```text
-manifest signature: OK (kid=...)
-members: OK (N files matched size and SHA-256)
-scope signature: no inline signature (manifest signature covers scope.json)
-scope compliance: OK (N targets checked)
-VALID: evidence bundle is signed, unmodified, and in scope
-```
-
-For machine-readable output use `--json`. Exit code 0 means all checks passed.
-Any failure exits 1 and prints `INVALID: ...` to stderr.
-
-## Minute 4-6: inspect what was checked
+## Minute 4–6: Run the Automated Example & Verify Default-Deny Scope Gate
 
 ```bash
-python3 verify_evidence_standalone.py --bundle evidence.zip --jwks jwks.json --json
+npm run demo
 ```
 
-The JSON output reports:
+Observe that:
+1. `examples/scopes/staging-web.scope.json` is registered as active scope.
+2. Submitting an assessment for `https://unauthorized-external.example.org` is **blocked with HTTP `403`** and recorded in the audit log (`scope_gate_denied`).
+3. Submitting an authorized target (`https://staging.example.com`) completes and exports **SARIF 2.1.0**.
 
-- `manifest_signature.kid`: which trusted key signed the manifest
-- `members.files`: count of files whose size and SHA-256 match the manifest
-- `scope_signature`: whether `scope.json` has a separate inline signature
-- `scope_compliance.targets_checked`: job target plus finding/SARIF targets
-- `scope_compliance.include` and `allowed_ports`: the scope allowlist used
-
-Scope checks are offline host-pattern and port checks. They do not resolve DNS
-or prove that a scanner actually contacted only those addresses. Use the signed
-job evidence and audit entries for the observed activity record. To check a
-scope expiry against a specific engagement time, add
-`--check-expiry-at 2026-12-20T00:00:00Z`.
-
-## Minute 6-8: inspect the contents
+## Minute 6–8: Verify Tamper-Evident Audit Chain & SIEM Export
 
 ```bash
-python3 - <<'PY'
-import json, zipfile
-with zipfile.ZipFile("evidence.zip") as z:
-    print(z.namelist())
-    scope = json.loads(z.read("scope.json"))
-    print(json.dumps({k: scope.get(k) for k in ("program", "authorized_by",
-          "authorization_ref", "include", "exclude", "allowed_ports",
-          "expires_at")}, indent=2))
-    print(json.loads(z.read("manifest.json"))["files"].keys())
-    job = json.loads(z.read("job.json"))
-    print("target:", job.get("target"), "state:", job.get("state"))
-PY
+# Verify hash-chain continuity across every recorded event
+curl -fsS -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+  http://127.0.0.1:3000/api/audit/verify
+
+# Inspect SIEM NDJSON stream
+curl -fsS -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+  "http://127.0.0.1:3000/api/audit/export?format=ndjson&limit=10"
 ```
 
-`scope.json`, `job.json`, `audit.json`, `sarif.json`, `report.html` and the
-manifest are listed in the manifest; every listed member is hash-checked.
+Verify `"valid": true` and inspect `prev_hash` → `chain_hash` links in the NDJSON stream.
 
-## Minute 8-10: test one tamper case
+## Minute 8–10: Confirm What Technical Evidence Proves (and Doesn't Prove)
 
-Copy the bundle to a temporary name, change one byte in `job.json` by re-zipping
-it, and confirm the verifier fails:
-
-```bash
-cp evidence.zip /tmp/tampered.zip
-python3 - <<'PY'
-import zipfile
-with zipfile.ZipFile("/tmp/tampered.zip") as z:
-    items = [(i, z.read(i.filename)) for i in z.infolist()]
-with zipfile.ZipFile("/tmp/tampered.zip", "w", zipfile.ZIP_DEFLATED) as z:
-    for info, data in items:
-        z.writestr(info.filename, data.replace(b'"state"', b'"tampered"', 1))
-PY
-python3 verify_evidence_standalone.py --bundle /tmp/tampered.zip --jwks jwks.json
-# expected: INVALID: job.json size does not match manifest / SHA-256 ...; exit 1
-```
-
-## What this proves
-
-- The manifest was signed by a key in your trusted JWKS.
-- The bundle was not modified after signing, and no unlisted member was added.
-- The reported targets are inside the signed scope's include/exclude and port
-  rules (offline checks only).
-- If `scope.json` carries an inline signature, it verifies under the JWKS too.
-
-## What this does not prove
-
-- That the scanner had network access only to in-scope hosts.
-- That DNS did not change during the engagement (see the gate's pinned
-  destination evidence and audit entries).
-- That the findings are complete or that the scope is legally sufficient.
-- A regulator certification or audit opinion.
-
-Keep the original zip and the trusted JWKS with the engagement record. Record
-the verifier output and SHA-256 in your working papers.
+- **Proves**: Default-deny target enforcement before assessment, chronological hash-chained logs, HMAC-signed Trust Passports (`PASSPORT.*`), Safe-Harbor Permit revocations (`PERMIT.*`), and verified control crosswalks.
+- **Does not replace**: External statutory IS audits, third-party penetration tests, or formal regulatory approval ([CLAIMS.md](../../CLAIMS.md)).

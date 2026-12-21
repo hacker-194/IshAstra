@@ -1,45 +1,37 @@
 # Release Process
 
-IshAstra uses semantic versioning. The package version, Helm chart version, and Git tag must match.
+IshAstra uses semantic versioning (`X.Y.Z`). The npm manifest version, runtime constant, container tag reference, changelog, and Git tag must match.
 
-## Version locations
+## Version Locations
 
-- `pyproject.toml`: `[project].version`
-- `deploy/helm/ishastra/Chart.yaml`: `version` and `appVersion`
+- `package.json`: `"version"` (for example `"4.0.2"`)
+- `server.js`: `APP_VERSION`
+- `docker-compose.yml` & `examples/docker-compose.postgres.yml`: `ishastra:4.0.2`
+- `CHANGELOG.md`: release heading & notes
 - Git tag: `vX.Y.Z` (for example `v4.0.2`)
 
-## Pre-release checks
+## Pre-Release Verification
 
 ```bash
-make readiness
-mkdocs build --strict
-python -m build
+npm run lint
+npm run build
+npm test
+docker compose -f examples/docker-compose.postgres.yml config --quiet
 ```
 
-Run `make readiness` with `ISHASTRA_TEST_PG_DSN` set to include PostgreSQL tests.
+## Automated GitHub Release Workflow (`.github/workflows/release.yml`)
 
-## Release workflow
+Pushing a version tag matching `v*` triggers `.github/workflows/release.yml`, which:
 
-Pushing a version tag starts `.github/workflows/release.yml`. The workflow:
+1. Verifies the Git tag (`vX.Y.Z`) matches `"version"` in `package.json`.
+2. Installs dependencies on Node.js 22 and runs `npm run lint`, `npm run build`, and `npm test`.
+3. Generates a reproducible source tarball (`ishastra-vX.Y.Z.tar.gz`) and `SHA256SUMS`.
+4. Publishes a GitHub Release with release notes from `CHANGELOG.md` and attached verification checksums.
 
-1. Checks that the tag matches `pyproject.toml`.
-2. Installs pinned dependencies and runs `pytest -q`.
-3. Builds the sdist and wheel.
-4. Installs the wheel in a clean virtual environment and checks `ishastra --version` and the proof version.
-5. Generates an SPDX SBOM with `scripts/generate_sbom.py`.
-6. Writes `SHA256SUMS` and signs it with Sigstore cosign.
-7. Creates build provenance attestation and uploads the artifacts.
-8. Creates or updates the GitHub release.
-9. Publishes the wheel and sdist to PyPI through trusted publishing when the
-   repository variable `PYPI_PUBLISH` is set to `true`.
-
-PyPI publishing needs a one-time trusted publisher setup at PyPI for repository
-`hacker-194/IshAstra`, workflow `release.yml`, and environment `pypi`. After
-that setup, set the repository variable `PYPI_PUBLISH=true`.
-
-## Creating a release
+## Tagging a Release
 
 ```bash
-git tag v4.0.2
+# Ensure CHANGELOG.md and package.json are updated and committed with DCO sign-off
+git tag -s v4.0.2 -m "Release v4.0.2"
 git push origin v4.0.2
 ```

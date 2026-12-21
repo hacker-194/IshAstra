@@ -1,95 +1,54 @@
-# Alert Webhooks
+# Alert Webhooks & SIEM Streaming
 
-IshAstra delivers redacted alert payloads to HTTPS endpoints. Webhooks are
-outbound notifications from the monitor; they are not a public event bus and
-there is no inbound webhook delivery route.
+IshAstra supports **SSRF-protected outbound webhook delivery** for alerts/integrations as well as **pull-based SIEM audit streaming** (`NDJSON` and `CEF`).
 
-## Register a sink
+## Outbound Webhook & Integration URL Requirements
 
-```http
-POST /api/alerts/webhook
-Authorization: Bearer $ADMIN_KEY
-Content-Type: application/json
-```
+Any operator-supplied URL (Jira, GitHub, GitLab, Slack, or alert webhook) passes through `validateExternalUrl()` (`lib/ssrf_guard.js`):
 
-```json
-{
-  "name": "ops",
-  "url": "https://ops.example.com/ishastra-alerts"
+- Must use `http:` or `https:` (prefer `https:` in production).
+- Embeds no URL userinfo (`user:pass@host`) or control characters.
+- Resolves DNS prior to outbound fetch and rejects loopback, RFC 1918 private networks, carrier-grade NAT (`100.64.0.0/10`), IPv6 ULA/link-local, numeric IP tricks, and cloud metadata IPs (`169.254.169.254`).
+- Disables HTTP redirects (`redirect: 'manual'`).
+
+## Verifying Signed Outbound Webhooks in Node.js
+
+When signing outbound payloads with an HMAC secret (`ISHASTRA_WEBHOOK_SECRET`), receivers verify `X-Ishastra-Signature: sha256=<hex>` against raw request bytes using constant-time equality:
+
+```js
+import crypto from 'node:crypto';
+import express from 'express';
+
+function verifyWebhookSignature(rawBodyBuffer, headerValue, secret) {
+  const expected = `sha256=${crypto.createHmac('sha256', secret).update(rawBodyBuffer).digest('hex')}`;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(String(headerValue || ''));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+
+const app = express();
+app.post('/ishastra-alerts', express.raw({ type: 'application/json' }), (req, res) => {
+  const sig = req.header('X-Ishastra-Signature');
+  if (!verifyWebhookSignature(req.body, sig, process.env.ISHASTRA_WEBHOOK_SECRET)) {
+    return res.status(401).json({ detail: 'Invalid signature' });
+  }
+  const event = JSON.parse(req.body.toString('utf-8'));
+  return res.json({ received: true, event: event.event || 'alert' });
+});
 ```
 
-`name` is 1–64 characters matching `^[A-Za-z0-9_.-]+$`; `url` is up to 2048
-characters.
+## SIEM Telemetry Export (`GET /api/audit/export`)
 
-### URL requirements
+In addition to push webhooks, security teams can ingest hash-chained audit events directly into **Splunk, Elastic, QRadar, or Wazuh**:
 
-A sink URL is refused unless it:
+```bash
+# Newline-delimited JSON (NDJSON)
+curl -fsS "http://127.0.0.1:3000/api/audit/export?format=ndjson&limit=500" \
+  -H "Authorization: Bearer $ISHASTRA_API_KEY" > audit.ndjson
 
-- uses `https`;
-- embeds no credentials (userinfo or sensitive query parameters);
-- resolves to a public address (private, loopback and other special-use
-  addresses are rejected).
-
-The resolved address is pinned for delivery, so a later DNS change cannot
-redirect alerts to a different host.
-
-## Monitor status and configuration
-
-| Route | Description |
-|-------|-------------|
-| `GET /api/monitor/status` | Running state and configured sinks |
-| `POST /api/monitor/configure` | Update monitoring configuration |
-
-## Signature verification
-
-When `ISHASTRA_WEBHOOK_SECRET` is set, every delivery carries:
-
-```
-X-Ishastra-Signature: sha256=<hex digest>
-X-Ishastra-Signature-Alg: HMAC-SHA256
+# ArcSight Common Event Format (CEF)
+curl -fsS "http://127.0.0.1:3000/api/audit/export?format=cef&limit=500" \
+  -H "Authorization: Bearer $ISHASTRA_API_KEY" > audit.cef
 ```
 
-The digest is `HMAC-SHA256(secret, raw request body)`. Verify against the raw
-bytes before parsing JSON, and compare in constant time:
-
-```python
-import hashlib
-import hmac
-
-
-def verify(body: bytes, signature_header: str, secret: str) -> bool:
-    expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature_header)
-```
-
-```python
-from fastapi import FastAPI, HTTPException, Request
-
-app = FastAPI()
-
-
-@app.post("/ishastra-alerts")
-async def receive(request: Request):
-    body = await request.body()
-    header = request.headers.get("X-Ishastra-Signature", "")
-    if not verify(body, header, settings.ISHASTRA_WEBHOOK_SECRET):
-        raise HTTPException(status_code=401, detail="invalid signature")
-    alert = await request.json()
-    return {"status": "ok"}
-```
-
-## Delivery behavior
-
-- Payloads are JSON and pass through the redaction filter before sending.
-- A delivery is successful when the receiver returns a status below `400`.
-- Failed deliveries are retried; outcomes are recorded in the metrics
-  (`delivered`, `failed`, `refused`).
-- Receivers should treat delivery as at-least-once and deduplicate on the alert
-  content they need.
-
-## Related
-
-- [Authentication](authentication.md)
-- [Assessments API](assessments.md)
-- [Monitoring](../deployment/monitoring.md)
+Operators can also download the NDJSON stream directly from the **Audit Log** view inside the IshAstra web console.

@@ -1,38 +1,33 @@
-# Schema migrations
+# Schema & Database Migrations
 
-IshAstra keeps its schema migrations in the application (`MIGRATIONS` and
-`MIGRATIONS_PG`) instead of depending on Alembic. Run `ishastra migrate` with a
-DDL-capable role; the long-running API and workers need no schema privileges
-and do not execute DDL.
+IshAstra manages its PostgreSQL schema in TypeScript using **Drizzle ORM** (`src/db/schema.ts` and `src/db/drizzle.config.ts`).
 
-## How the schema is versioned
+## Core Tables (`src/db/schema.ts`)
 
-- `settings('schema_version')` holds the schema version for the active
-  database (`store.schema_version()` reads it).
-- `ishastra migrate` applies every missing migration up to the current version
-  (34) and is idempotent, so a fresh database and an existing one go through the
-  same path. Run it once with the database owner, then start the service with a
-  non-owner role.
-- Row Level Security has its own version marker (`RLS_SCHEMA_VERSION` in
-  `core/pg_rls.py`); it is re-applied when the stored marker differs.
-- `ishastra backup --verify` reports the schema version and table list of a
-  backup file, which is the supported way to check a backup before restoring.
+| Table | Purpose |
+|---|---|
+| `users` | Authenticated operator accounts (`uid`, `email`, `display_name`, `role`, timestamps) |
+| `workspace_state` | Singleton JSONB configuration (`platform_settings`, `mfa_state`, `compliance_reports`, `active_scope`) |
+| `workspace_records` | Tenant collections keyed by `(collection, record_id)` |
+| `audit_entries` | Immutable hash-chained audit ledger (`seq`, `entry_id`, `prev_hash`, `chain_hash`, JSONB `payload`) |
+| `revoked_permit_ids` | Persistent Safe-Harbor permit kill-switch revocation IDs |
 
-## Upgrading a deployment
+## Pushing Schema Changes
 
-1. Take a verified backup (`ishastra backup --out ./backups`).
-2. Run `ishastra migrate` with the owner DSN. A failure stops before the new
-   version serves rather than half-migrating the database.
-3. Check `ishastra backup --verify` on the live database path and confirm the
-   schema version advanced.
+Configure PostgreSQL credentials (`SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD`) and push schema changes before booting updated code:
 
-## What this does not do
+```bash
+# 1. Take a pre-upgrade custom-format PostgreSQL backup
+pg_dump -h "$SQL_HOST" -U "$SQL_ADMIN_USER" -d "$SQL_DB_NAME" -Fc -f ishastra-pre-upgrade.dump
 
-- It does not rewrite or backfill existing rows. Destructive changes require a
-  written migration note and a restore from backup if they go wrong.
-- It does not diff a schema against the code. The test suite exercises schema
-  creation against a fresh database, which is the guard we rely on.
+# 2. Push Drizzle schema updates
+npx drizzle-kit push --config=src/db/drizzle.config.ts --force
 
-If a future change needs ordered, reversible migrations with data backfills,
-Alembic can be introduced then — with a baseline stamped at the current
-`schema_version`, so existing deployments are not re-created.
+# 3. Verify readiness & audit integrity after startup
+curl -fsS http://127.0.0.1:3000/api/ready
+```
+
+## Notes
+
+- All queries in `src/db/store.ts` are parameterized Drizzle operations (`pg.Pool` max 10).
+- When `SQL_*` environment variables are blank, IshAstra starts cleanly in in-memory local preview mode without touching a database.

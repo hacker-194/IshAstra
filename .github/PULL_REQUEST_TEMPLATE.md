@@ -1,6 +1,6 @@
 ## Description
 
-<!-- Describe your changes -->
+<!-- Describe what this change does and why -->
 
 ## Type of Change
 
@@ -11,44 +11,38 @@
 - [ ] Refactoring
 - [ ] Performance improvement
 - [ ] Test improvement
-- [ ] CI/CD change
+- [ ] CI/CD or release workflow change
 
 ## Component(s) Affected
 
-- [ ] Scope Gate (`src/ishastra/core/scope.py`)
-- [ ] API (`src/ishastra/api/`)
-- [ ] Adapters (`src/ishastra/core/adapters.py`)
-- [ ] Workers (`src/ishastra/core/worker.py`)
-- [ ] Scheduler (`src/ishastra/core/scheduler.py`)
-- [ ] CLI (`src/ishastra/cli.py`)
-- [ ] Helm Chart (`deploy/helm/ishastra/`)
-- [ ] Documentation (`docs/`)
-- [ ] Tests (`tests/`)
-- [ ] Kubernetes/Deployment (`deploy/`)
-- [ ] Other: _____
+- [ ] API & Scope Gate (`server.js`, `scope.example.json`)
+- [ ] Assessment Adapters & SARIF (`lib/adapters.js`)
+- [ ] RBAC & Tenant Permissions (`lib/permissions.js`)
+- [ ] Compliance Engine (`lib/compliance.js`)
+- [ ] Security Modules (`lib/mfa.js`, `lib/audit_chain.js`, `lib/ssrf_guard.js`, `lib/rate_limit.js`, `lib/licensing.js`, `lib/trust_network.js`)
+- [ ] PostgreSQL Schema & Store (`src/db/`, `src/lib/firebase-admin.ts`)
+- [ ] Bilingual SPA Frontend (`public/`)
+- [ ] Runnable Examples (`examples/`)
+- [ ] Automated Tests (`tests/`)
+- [ ] Documentation (`docs/`, root `*.md`)
+- [ ] Containers & Workflows (`Dockerfile`, `docker-compose.yml`, `.github/`)
 
-## Testing
+## Verification
 
-- [ ] Unit tests pass (`pytest tests/unit/`)
-- [ ] Integration tests pass (`pytest tests/integration/`)
-- [ ] Manual testing done (describe):
-- [ ] New tests added for changes
+- [ ] `npm run lint` passes
+- [ ] `npm run build` passes
+- [ ] `npm test` passes (`node --test tests/*.test.js`)
+- [ ] If API or example behavior changed, `npm run demo` passes
+- [ ] Manual browser check done for UI changes (EN & नेपाली, light & dark, desktop & mobile)
 
 ## Checklist
 
-- [ ] Code follows project style (ruff, mypy pass)
-- [ ] Self-reviewed the code
-- [ ] Comments added for complex logic
-- [ ] Documentation updated if needed
 - [ ] Commits signed off for the DCO (`git commit -s`)
-- [ ] No secrets or credentials committed
-- [ ] CHANGELOG.md updated (if user-facing)
-- [ ] Migration script added (if DB schema changed)
-- [ ] Security review considered (scope gate, auth, redaction, secrets)
-
-## Screenshots/Logs (if applicable)
-
-<!-- Add screenshots or relevant logs -->
+- [ ] No secrets, `.env` files, or credentials committed
+- [ ] Dynamic HTML strings in `public/app.js` pass through `escapeHtml()`
+- [ ] Zero disallowed browser dialog calls (`window.alert`, `window.confirm`, `window.prompt`, `window.open`)
+- [ ] `CHANGELOG.md` and `CLAIMS.md` / `docs/` updated if user-facing behavior changed
+- [ ] Security review considered (Scope Gate default-deny, SSRF guard, RBAC bounds, redaction)
 
 ## Related Issues
 

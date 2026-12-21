@@ -1,80 +1,38 @@
-# Runbook: high Scope Gate denial rate
+# Runbook: Scope Gate Denials
 
-**Alert:** high rate of `ishastra_scope_gate_decisions_total{decision="blocked"}`
-**Severity:** Warning
-**Owner:** Platform
+Triggered when `POST /api/assess` returns HTTP `403` and logs `scope_gate_denied` to `audit_entries`.
 
-## Symptoms
-
-- Assessments fail with `out_of_scope`, `resolution_failed`,
-  `policy_unavailable`, or `roe_violation`.
-- The API returns HTTP 422 for a target.
-- `ishastra_scope_gate_decisions_total{decision="blocked"}` rises.
-
-## Investigate
-
-### 1. Check the decision metric by reason
+## 1. Inspect the Active Scope & Recent Denials
 
 ```bash
-kubectl exec -n ishastra-system deploy/ishastra-api -- \
-  curl -fsS -H "Authorization: Bearer $ISHASTRA_API_KEY" \
-  localhost:8000/api/metrics | grep ishastra_scope_gate_decisions_total
-```
-
-The metric labels are `decision`, `reason`, and `tenant`.
-
-### 2. Check the active scope
-
-```bash
+# View active scope allowlist/exclusions
 curl -fsS -H "Authorization: Bearer $ISHASTRA_API_KEY" \
-  http://localhost:8000/api/scope
+  http://127.0.0.1:3000/api/scope
+
+# Stream recent scope_gate_denied audit events
+curl -fsS -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+  "http://127.0.0.1:3000/api/audit/export?format=ndjson&limit=50" \
+  | grep scope_gate_denied
 ```
 
-The response shows the policy the caller is judged against. If
-`configured` is false, add or repair a scope and restart the API.
-
-### 3. Test one target with the real gate
+## 2. Test a Specific Target Safely
 
 ```bash
-python - <<'PY'
-from pathlib import Path
-from ishastra.security.authorization.scope import ScopeGate, load
-
-scope = load("scope.json")
-if scope is None:
-    raise SystemExit("scope.json not found")
-result = ScopeGate.validate_outbound("https://target.example.com/", scope)
-print(result.allowed, result.denial_code, result.reason)
-PY
+curl -fsS -X POST http://127.0.0.1:3000/api/scope/check \
+  -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"target": "https://staging.example.com/"}'
 ```
 
-### 4. Check logs and worker state
+## Common Causes & Fixes
 
-```bash
-kubectl logs -n ishastra-system -l app=ishastra-api --tail=500 | grep -i "scope\|denied" | head -40
-kubectl logs -n ishastra-system -l app=ishastra-worker --tail=500 | grep -i "denied" | head -40
-```
+| Reason Message | Cause | Resolution |
+|---|---|---|
+| `Target host ... is outside authorized scope include list` | Hostname missing from `include`, or apex domain supplied where only `*.domain` wildcard exists | Add exact host or wildcard to `include` only after written authorization |
+| `Target host ... is explicitly excluded by ...` | Matches `exclude` entry (exclusions override `include`) | Keep excluded if sensitive (e.g. prod/payments) or update scope document |
+| `Port ... is not in allowed_ports` | Non-standard destination port not listed in `allowed_ports` | Add port only if explicitly approved |
+| `Unsupported protocol` | Target uses `ftp://`, `file://`, etc. | Use `http://` or `https://` |
 
-## Common causes
+## Verify
 
-| Denial | Cause | Fix |
-| --- | --- | --- |
-| `out_of_scope` mentions host or include/exclude | Host not in `include`, or blocked by `exclude` | Correct the scope file and restart |
-| `out_of_scope` mentions address or network | Resolved IP is outside `authorized_networks` or is special-use | Authorize the narrow CIDR if intended |
-| `out_of_scope` mentions port | Port not in `allowed_ports` | Add the port only if authorized |
-| `out_of_scope` mentions ASN or country | Address is not in `allowed_asns` / `allowed_countries` | Check intel data and allowlists |
-| `policy_unavailable` | Missing ASN/country lookup, or `ISHASTRA_SCOPE_JIT_URL` failed | Provision `ISHASTRA_SCOPE_INTEL_FILE` or repair the JIT service |
-| `resolution_failed` | DNS timeout or no answer | Check DNS and resolver capacity |
-| `roe_violation` | Current UTC time is outside `testing_hours` | Run inside the authorized window |
-| Scope load fails with a signature or JWKS error | Scope file was changed after signing, or the JWKS does not match | Re-sign the scope and publish the correct `ISHASTRA_SCOPE_JWKS` file |
-
-## Escalation
-
-1. Platform on-call.
-2. Security owner if a production assessment is blocked or scope is wrong.
-
-## Related
-
-- [Scope Gate concepts](../scope-gate/concepts.md)
-- [Scope Gate configuration](../scope-gate/configuration.md)
-- [Monitoring](../deployment/monitoring.md)
+Run `npm test` (`tests/scope_gate.test.js`) before shipping any custom edits to `lib/scope_gate.js`.

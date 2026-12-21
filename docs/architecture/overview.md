@@ -1,64 +1,28 @@
-# Architecture overview
+# Architecture Overview
 
-IshAstra accepts authorized assessment jobs, checks targets against configured
-scope, runs selected adapters, and stores findings and audit records. The
-instance's `/openapi.json` is the authoritative API schema.
+IshAstra (`4.0.2`) is built on **Node.js 22**, **Express 5**, **Drizzle ORM + PostgreSQL**, and **Firebase Admin Authentication**, with a bilingual **English / नेपाली (`इशअस्त्र`)** frontend (`public/`).
 
 ```text
-Client
-  │ Bearer API key
+Browser SPA / CI Client
+  │ Firebase ID Token or Bearer API Key (+ optional X-MFA-Code)
   ▼
-FastAPI ──► job queue ──► worker
-                              │
-                              ├──► Scope Gate ──► built-in / external adapters ──► target
-                              │
-                              └──► findings, audit chain, evidence
-                                         │
-                                         ▼
-                                   SQLite or PostgreSQL
+Express 5 API (server.js :3000)
+  ├──► Auth & RBAC Guard (src/lib/firebase-admin.ts, lib/permissions.js, lib/mfa.js)
+  ├──► Default-Deny Scope Gate (lib/scope_gate.js) ──► Adapters & SARIF (lib/adapters.js)
+  ├──► SSRF Guard (lib/ssrf_guard.js) ──► Safe Probes & Webhooks
+  ├──► Compliance & Trust Network (lib/compliance.js, lib/trust_network.js, lib/licensing.js)
+  └──► Hash-Chained Audit Log (lib/audit_chain.js) ──► SIEM Export (NDJSON / CEF)
+                                          │
+                                          ▼
+                       PostgreSQL / Cloud SQL (src/db/*)
+                       (or In-Memory Preview Fallback)
 ```
 
 ## Components
 
-- **API:** FastAPI routes use the `/api` prefix. Authentication uses API keys;
-  optional OIDC/SAML browser sessions require operator configuration.
-- **Job execution:** the API and worker use the configured queue. The
-  `inprocess`, `sqlite`, and `postgres` modes have distinct durability and
-  deployment characteristics; `redis-streams` and `k8s-jobs` are not HA
-  guarantees. See [job architecture](jobs.md).
-- **Scope Gate:** scope documents constrain targets and ports, resolve and pin
-  destinations, and default-deny invalid or out-of-scope requests. Review the
-  [Scope Gate guide](../scope-gate/concepts.md).
-- **Adapters:** built-in checks and selected external tools produce normalized
-  findings. A run can be partial or unavailable; inspect coverage before
-  interpreting an empty result.
-- **Audit and evidence:** application audit records are hash chained; evidence
-  bundles can be signed and verified offline. Key custody and external
-  retention remain operator responsibilities.
-- **Persistence:** SQLite is for local use and supervised single-process
-  pilots. The documented PostgreSQL production baseline is a single-host
-  Compose deployment. An experimental Patroni profile adds automatic failover
-  on one Docker host and passed a local leader-kill test; it is not a
-  production multi-host guarantee.
+- **REST API (`server.js`)**: Security headers, sanitized `X-Request-ID`, clean stack-free JSON errors, rate limiting (`lib/rate_limit.js`), signed evidence generation, and graceful shutdown.
+- **Scope Gate (`lib/scope_gate.js`)**: Default-deny URL, host wildcard/exclusion, and `allowed_ports` checks before assessments run (`403` + audited `scope_gate_denied` on violations).
+- **Persistence (`src/db/`)**: Drizzle ORM parameterized store backed by PostgreSQL (`users`, `workspace_state`, `workspace_records`, `audit_entries`, `revoked_permit_ids`), falling back cleanly to in-memory preview storage if `SQL_*` vars are unset.
+- **Audit & SIEM (`lib/audit_chain.js`)**: Canonical JSON hash-chained entries verifiable via `GET /api/audit/verify` and streamable as NDJSON or CEF via `GET /api/audit/export`.
 
-## Egress and workload boundaries
-
-The egress gateway validates capability tokens when a client supplies them.
-Production queue workers issue a short-lived, job-bound token for each
-assessment. The supported Compose deployment blocks direct target egress from
-the API and queue process, so remote traffic leaves only through the gateway.
-Assessment tools are not isolated in per-assessment containers. Other deployment
-topologies require independently verified egress controls and trusted
-workloads.
-
-The repository does not provide a production multi-host Kubernetes topology,
-production-certified PostgreSQL failover, or an availability SLA. See
-[production deployment](../quickstart/production.md) and
-[known limitations](../operations/limitations.md).
-
-## Further reading
-
-- [Root architecture reference](https://github.com/hacker-194/IshAstra/blob/main/ARCHITECTURE.md)
-- [Assessments API](../api/assessments.md)
-- [PostgreSQL Compose deployment](https://github.com/hacker-194/IshAstra/blob/main/docs/quickstart/production.md)
-- [Claims and verification status](https://github.com/hacker-194/IshAstra/blob/main/CLAIMS.md)
+See [ARCHITECTURE.md](../../ARCHITECTURE.md) and [CLAIMS.md](../../CLAIMS.md) for the complete module table and verification boundaries.

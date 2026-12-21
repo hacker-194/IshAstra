@@ -1,83 +1,46 @@
 # Testing Guide
 
-IshAstra uses pytest. The test suite covers unit, integration, security, and end-to-end paths.
+IshAstra uses Node.js's built-in test runner (`node --test`) for unit, security, and HTTP integration testing with zero extra test framework dependencies.
 
-## Test layout
-
-- `tests/unit/`: fast tests with no external services
-- `tests/integration/`: database, queue, Kubernetes, and adapter integration tests
-- `tests/security/`: scope, authorization, redaction, and adversarial tests
-- `tests/e2e/`: API checks against a running server
-- `tests/conftest.py`: shared fixtures
-
-## Running tests
+## Running the Test Suite
 
 ```bash
-# Full suite without coverage (matches the fast CI path)
-python -m pytest -q --no-cov
+# Run all unit + HTTP integration suites
+npm test
 
-# Full suite with coverage (60% minimum)
-python -m pytest
+# Run syntax + TypeScript checks + test build
+npm run lint
+npm run build
 
-# One directory or file
-python -m pytest tests/unit/ -q --no-cov
-python -m pytest tests/unit/test_adapters.py -q --no-cov
-
-# One test
-python -m pytest tests/unit/test_repository_consistency.py -q --no-cov
+# Run the live example walkthrough against a running server
+npm run demo
 ```
 
-Useful commands from the Makefile:
+## Test Coverage Breakdown (`tests/`)
 
-- `make test`: full suite with coverage
-- `make test-unit`: unit tests with verbose output
-- `make readiness`: lint, format check, type check, tests, PostgreSQL suites when configured, Bandit, pip-audit, and the security gate
+| File | Coverage |
+|---|---|
+| `tests/ha_core.test.js` | Core Scope Gate wildcards/ports, SSRF DNS/metadata blocking, canonical JSON PostgreSQL audit chain tamper detection, sliding-window rate limiter, `20/20` compliance verifier, Trust Passport & Roll-Call HMAC verification |
+| `tests/scope_gate.test.js` | Case-insensitive hostnames, trailing dot normalization, IPv6 bracket hosts, unsupported protocol/port denial, `exclude` precedence over wildcards, `loadScopeFromFile()` validation and fail-closed missing files |
+| `tests/adapters.test.js` | `PROFILES` / `PROFILE_TIME_BUDGETS` registry integrity, honest reporting when external scanner binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) are absent, `synthesizeRawFindings()` branches, SARIF 2.1.0 & CI gate threshold outputs |
+| `tests/permissions_security.test.js` | RBAC rank hierarchy, anti-escalation role rules, plan tier gating, tenant ownership isolation, RFC 6238 TOTP & single-use `scrypt` recovery codes, offline HMAC license tamper detection, SIEM NDJSON/CEF escaping |
+| `tests/api_integration.test.js` | Spawns live `tsx server.js` and verifies unauthenticated `401` enforcement, out-of-scope `403`, `/api/assess` SARIF + CI summary, `/api/audit/export` (`ndjson` and `cef`), `/api/audit/verify`, and RBAC `403` escalation blocking |
 
-## Test markers
+## End-to-End CI Smoke Verification
 
-Markers are declared in `pyproject.toml`: `unit`, `integration`, `e2e`, `slow`,
-`auth`, `scope`, `external`, `asyncio`, and `k8s`. Use `-m <marker>` to select a
-group.
+CI (`.github/workflows/ci.yml`) additionally executes a full HTTP smoke test against a live server checking security headers, sanitized `X-Request-ID`, clean JSON `400` error formatting, Trust Passport creation/privacy/probe SSRF blocking, emergency roll-call dossier signing, Safe-Harbor permit kill-switch revocation, and atomic workspace reset.
 
-## PostgreSQL tests
+## Writing New Tests
 
-PostgreSQL suites skip unless `ISHASTRA_TEST_PG_DSN` is set:
+```js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluateAdapterRuns, buildSarifReport } from '../lib/adapters.js';
 
-```bash
-export ISHASTRA_TEST_PG_DSN=postgresql://postgres:postgres@127.0.0.1:5432/ishastra_test
-python -m pytest tests/test_rls.py tests/integration/test_pg_queue.py \
-  tests/integration/test_pg_job_transitions.py \
-  tests/integration/test_verifier_read_only.py -q --no-cov
+test('example adapter evaluation records coverage honestly', () => {
+  const result = evaluateAdapterRuns('quick-evidence', { availableBins: new Set() });
+  assert.equal(result.partial, false);
+  const sarif = buildSarifReport({ id: 'job_demo', findings: [] });
+  assert.equal(sarif.version, '2.1.0');
+});
 ```
-
-## End-to-end API tests
-
-Start the API server, then run the E2E tests with `ISHASTRA_E2E_BASE_URL`:
-
-```bash
-ISHASTRA_E2E_BASE_URL=http://127.0.0.1:18000 python -m pytest tests/e2e/ -m e2e -q --no-cov
-```
-
-The Compose stack has its own smoke check:
-
-```bash
-ISHASTRA_API_KEY=your-key python scripts/compose_e2e.py --base-url http://127.0.0.1
-```
-
-## Example test
-
-```python
-from ishastra.core.adapter_base import validate_contract
-from ishastra.core.adapters import ADAPTERS
-
-
-def test_built_in_adapters_have_valid_contracts() -> None:
-    for adapter in ADAPTERS.values():
-        validate_contract(adapter)
-```
-
-## Coverage and quality checks
-
-- Coverage omits optional operator, Kubernetes, plugin, and integration modules; see `[tool.coverage.run]` in `pyproject.toml`.
-- Ruff and mypy settings live in `pyproject.toml`.
-- CI runs Python 3.12, 3.13, and 3.14.

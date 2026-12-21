@@ -12,18 +12,25 @@
 - **Compliance & Localization**: Bilingual English / नेपाली (`इशअस्त्र`) UI, Bikram Sambat dates, source-aligned NTA Cyber Security Byelaw 2077 (clauses 31, 49, 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2023, and 7 regional Asian frameworks with automated `20/20` accuracy verification (`GET /api/compliance/verify`).
 - **Workspace Reset & Complete UI Actions**: Added `POST /api/workspace/reset` to atomically clear PostgreSQL/in-memory state and restore the clean sample ecosystem, fixed in-place organization editing (`PATCH /api/v2/orgs/:orgId`), and wired all interactive controls with clean accessible modals.
 
+- **Modular Core Libraries (`lib/adapters.js`, `lib/permissions.js`)**: Extracted assessment profile/SARIF/CI builders and RBAC/plan-tier/tenant-access checks from `server.js` into testable pure modules.
+- **Unit & HTTP Integration Test Suites (`tests/*.test.js`)**: Added `node:test` coverage across Scope Gate normalization & exclusions, adapter availability & SARIF/CI summary generation, RBAC privilege-escalation prevention, RFC 6238 TOTP MFA recovery burn, offline license verification, SIEM formatting, and live Express HTTP integration flows (`npm test`).
+- **SIEM Audit Log Export (`GET /api/audit/export`, `lib/audit_chain.js`)**: Added NDJSON and CEF telemetry export endpoints and an **Export SIEM (NDJSON)** button in the Audit Log UI.
+- **Runnable Examples & Two-Service Compose (`examples/`)**: Added annotated scope documents (`staging-web`, `nepal-bfsi`), assessment profiles, a standalone PostgreSQL + IshAstra Docker Compose file (`examples/docker-compose.postgres.yml`), and an end-to-end walkthrough (`npm run demo`).
+- **Tagged Release Automation (`.github/workflows/release.yml`)**: Added tag-triggered (`v*`) GitHub Release workflow validating `package.json` version alignment, lint/build/tests, source archive packaging, and `SHA256SUMS`.
+
 ### Fixed (2026-12-21)
 
 - Fixed `[DB] Hydration failed: Assignment to constant variable.` in `ensureDbHydrated()` by updating `activeScope` via `Object.assign()` instead of reassigning a `const` binding.
 - Fixed monotonic `auditSeq` initialization during PostgreSQL audit chain hydration and eliminated an async DB clear/seed race condition in `POST /api/workspace/reset`.
 - Imported `dotenv/config` at startup in `server.js` so `.env` files work out of the box on standalone and Docker deployments.
-- Replaced legacy Python/Helm/MkDocs GitHub Actions workflows with Node.js 22 CI, CodeQL JavaScript/TypeScript analysis, Hadolint, Docker Compose validation, and Trivy security scanning.
+- Replaced legacy Python/Helm/MkDocs GitHub Actions workflows and templates (`dependabot.yml`, `PULL_REQUEST_TEMPLATE.md`, `GOOD_FIRST_ISSUES.md`) with Node.js 22 CI, CodeQL JavaScript/TypeScript analysis, Hadolint, Docker Compose validation, and Trivy security scanning.
+- Fixed `[hidden]` collapse rules and desktop/mobile header layout polish across English and नेपाली (`इशअस्त्र`) themes.
 
 ### Changed (2026-12-21)
 
 - Migrated container runtime and package scripts to Node.js 22 (`tsx server.js`) and `node:22-alpine` non-root `Dockerfile`.
-- Hardened `server.js` with `Permissions-Policy`, `Cross-Origin-Opener-Policy`, sanitized `X-Request-ID`, `Cache-Control: no-store` on API routes, static asset caching (`ETag`, `max-age=3600`), clean stack-free JSON errors, and graceful `SIGTERM`/`SIGINT` shutdown.
-- Updated root documentation (`README.md`, `CLAIMS.md`, `ARCHITECTURE.md`, `DEPLOYMENT.md`, `SECURITY.md`, `CONTRIBUTING.md`, `ROADMAP.md`, `SUPPORT.md`, `GOVERNANCE.md`, `THIRD_PARTY_NOTICES.md`, `CODEOWNERS`) and primary `docs/` pages to accurately describe the active Node.js 22 + PostgreSQL + Firebase runtime.
+- Hardened `server.js` with `Permissions-Policy`, `Cross-Origin-Opener-Policy`, sanitized `X-Request-ID`, `Cache-Control: no-store` on API routes, static asset caching (`ETag`, `max-age=3600`), clean stack-free JSON errors, `tenant_id` scoping on admin-minted API keys, and graceful `SIGTERM`/`SIGINT` shutdown.
+- Updated root documentation (`README.md`, `CLAIMS.md`, `ARCHITECTURE.md`, `DEPLOYMENT.md`, `SECURITY.md`, `CONTRIBUTING.md`, `ROADMAP.md`, `SUPPORT.md`, `GOVERNANCE.md`, `THIRD_PARTY_NOTICES.md`, `CODEOWNERS`) and `docs/` pages to describe a single Node.js 22 + PostgreSQL + Firebase workflow with zero conflicting Python setup instructions.
 
 ## 4.0.2 - 2026-12-18
 

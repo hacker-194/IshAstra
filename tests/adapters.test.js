@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  ADAPTER_LIST,
+  PROFILE_TIME_BUDGETS,
+  PROFILES,
+  buildCiSummary,
+  buildSarifReport,
+  evaluateAdapterRuns,
+  synthesizeRawFindings,
+} from '../lib/adapters.js';
+
+test('Every declared profile maps strictly to registered adapters with explicit time budgets', () => {
+  const registered = new Set(ADAPTER_LIST.map((a) => a.id));
+  for (const [profile, adapters] of Object.entries(PROFILES)) {
+    assert.ok(Array.isArray(adapters) && adapters.length > 0, `Profile ${profile} must include adapters`);
+    assert.ok(Number(PROFILE_TIME_BUDGETS[profile]) > 0, `Profile ${profile} must define positive time_budget_s`);
+    for (const adapterId of adapters) {
+      assert.ok(registered.has(adapterId), `Profile ${profile} references unknown adapter ${adapterId}`);
+    }
+  }
+});
+
+test('evaluateAdapterRuns reports unavailable external binaries honestly and never fakes clean runs', () => {
+  const quick = evaluateAdapterRuns('quick-evidence');
+  assert.equal(quick.okCount, 2);
+  assert.equal(quick.totalCount, 2);
+  assert.equal(quick.hasUnavailable, false);
+
+  const deep = evaluateAdapterRuns('web-full');
+  assert.equal(deep.hasUnavailable, true);
+  assert.ok(deep.okCount < deep.totalCount);
+  const nuclei = deep.runs.find((r) => r.adapter === 'nuclei');
+  assert.equal(nuclei?.state, 'unavailable');
+  assert.equal(nuclei?.elapsed_ms, 0);
+
+  assert.throws(() => evaluateAdapterRuns('does-not-exist'), /Unknown assessment profile/);
+});
+
+test('synthesizeRawFindings generates accurate findings for insecure HTTP, missing headers, full headers, mobile, and cloud-config', () => {
+  const insecureProbe = {
+    mode: 'live_checked',
+    target: 'http://portal.example.com',
+    https_ok: false,
+    status_code: 200,
+    headers_score: 0,
+    headers: {},
+  };
+  const insecureFindings = synthesizeRawFindings({
+    target: 'http://portal.example.com',
+    profile: 'quick-evidence',
+    probeResult: insecureProbe,
+  });
+  assert.ok(insecureFindings.some((f) => f.severity === 'high' && f.cwe === 'CWE-319'));
+  assert.ok(insecureFindings.some((f) => f.title.includes('Content-Security-Policy')));
+
+  const hardenedProbe = {
+    mode: 'live_checked',
+    target: 'https://portal.example.com',
+    https_ok: true,
+    status_code: 200,
+    headers_score: 100,
+    headers: {
+      strict_transport_security: 'max-age=31536000',
+      content_security_policy: "default-src 'self'",
+      x_frame_options: 'DENY',
+      x_content_type_options: 'nosniff',
+      referrer_policy: 'strict-origin-when-cross-origin',
+    },
+  };
+  const cleanBaseline = synthesizeRawFindings({
+    target: 'https://portal.example.com',
+    profile: 'quick-evidence',
+    probeResult: hardenedProbe,
+  });
+  assert.equal(cleanBaseline.length, 1);
+  assert.equal(cleanBaseline[0].severity, 'info');
+
+  const mobileFindings = synthesizeRawFindings({ target: 'https://app.example.com', profile: 'mobile' });
+  assert.ok(mobileFindings.some((f) => f.category === 'mobile' && f.cwe === 'CWE-295'));
+
+  const cloudFindings = synthesizeRawFindings({
+    target: 'https://cloud.example.com',
+    profile: 'cloud-config',
+    residencyRegion: 'nepal-onprem',
+  });
+  assert.ok(cloudFindings.some((f) => f.category === 'residency' && f.evidence.includes('nepal-onprem')));
+});
+
+test('SARIF 2.1.0 builder and CI gate summary align with finding severity levels', () => {
+  const job = {
+    id: 'job_test123',
+    target: 'https://app.example.com',
+    profile: 'api',
+    sarif_url: '/api/assess/job_test123/sarif',
+    findings: [
+      { title: 'TLS Weak Cipher', severity: 'high', cwe: 'CWE-326', evidence: 'TLS 1.0 accepted' },
+      { title: 'Missing CSP', severity: 'medium', cwe: 'CWE-693', evidence: 'Header absent' },
+    ],
+  };
+
+  const sarif = buildSarifReport(job, '4.0.2');
+  assert.equal(sarif.version, '2.1.0');
+  assert.equal(sarif.runs[0].tool.driver.name, 'IshAstra');
+  assert.equal(sarif.runs[0].results.length, 2);
+  assert.equal(sarif.runs[0].results[0].level, 'error');
+  assert.equal(sarif.runs[0].results[1].level, 'warning');
+
+  const failSummary = buildCiSummary(job);
+  assert.equal(failSummary.ci_gate, 'fail');
+  assert.equal(failSummary.counts.high, 1);
+
+  const passSummary = buildCiSummary({ ...job, findings: [job.findings[1]] });
+  assert.equal(passSummary.ci_gate, 'pass');
+});

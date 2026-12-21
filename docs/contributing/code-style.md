@@ -1,66 +1,35 @@
 # Code Style Guide
 
-IshAstra is Python 3.12+ only. Use `ruff` for formatting and linting and `mypy` for type checks.
+IshAstra targets **Node.js 22+ ESM** (`"type": "module"` in `package.json`) for the backend/domain modules and **TypeScript** (`src/db/`, `src/lib/`), paired with vanilla ES modules and Swiss-security design tokens on the frontend (`public/`).
 
-## Tools
+## Verification Commands
 
 ```bash
-ruff format src tests scripts
-ruff check src tests scripts
-mypy src/ishastra
+npm run lint
+npm run build
+npm test
 ```
 
-Configuration lives in `pyproject.toml`:
+## Backend & Domain Modules (`server.js`, `lib/*.js`, `src/**/*.ts`)
 
-- line length: 110
-- target version: Python 3.12
-- lint rules: E, F, W, I, UP, B, SIM, C4, PIE, RET
-- mypy: Python 3.12, missing imports ignored, unused ignores warned
+- Keep modules small, pure, and testable without starting an HTTP listener (`lib/adapters.js`, `lib/permissions.js`, `lib/scope_gate.js`).
+- Validate every untrusted input at route boundaries and fail closed on scope, SSRF, RBAC, and signature checks.
+- Return sanitized JSON errors (`{ detail, code }`) without raw stack traces or database internals.
+- Use parameterized Drizzle ORM queries (`src/db/store.ts`) — never concatenate raw SQL.
+- Avoid blocking calls on request hot paths and pass explicit timeouts on external HTTP requests (`AbortSignal.timeout()`).
 
-## General rules
+## Frontend SPA (`public/`)
 
-- Keep changes focused and small.
-- Add type hints to public functions and methods.
-- Write clear docstrings for public classes and functions.
-- Add a test for behavior changes.
-- Do not add a new dependency when the standard library or an existing dependency is enough.
+- **Zero unsafe browser dialogs**: Never call `window.alert`, `window.confirm`, `window.prompt`, or `window.open`; render accessible inline UI or modals instead.
+- **XSS safety**: Escape every user- or backend-sourced string rendered into HTML templates using `escapeHtml()`.
+- **Design tokens & layout**: Keep colors, spacing, and typography inside `public/design-tokens.css` and `public/styles.css` rather than inline styles, and update both `I18N.ui.en` and `I18N.ui.ne` when adding UI strings.
+- **Token hygiene**: Never store Firebase ID tokens or API keys in `localStorage` or `sessionStorage`.
 
-## Naming
+## Naming & Conventions
 
-| Item | Style | Example |
-| --- | --- | --- |
-| Classes | PascalCase | `ScopeGate` |
-| Functions and methods | snake_case | `checked_destination` |
-| Constants | UPPER_SNAKE_CASE | `ADAPTER_PLUGIN_GROUP` |
-| Private helpers | Leading underscore | `_load_plugin_adapters` |
-| Type variables | PascalCase suffix | `ModelT` |
-
-## Imports
-
-Order imports as standard library, third-party, then local package imports. Ruff's import sorting enforces this.
-
-```python
-from __future__ import annotations
-
-import threading
-from typing import Any
-
-from ishastra.core.adapter_base import Adapter, AdapterResult
-from ishastra.core.findings import Finding
-```
-
-## Async code
-
-Use async functions for I/O in the API and clients. Keep blocking tool calls off the event loop; adapters use `threading.Event` for cancellation and run synchronously inside worker threads.
-
-## Errors and validation
-
-- Fail closed on scope, authentication, and egress checks.
-- Raise specific exceptions instead of returning silent failures.
-- Include actionable messages in errors.
-- Validate external input at trust boundaries.
-
-## Documentation
-
-- Update docs when behavior or configuration changes.
-- Keep examples runnable and aligned with the current API.
+| Item | Convention | Example |
+|---|---|---|
+| Files / Modules | `snake_case` in `lib/`, `kebab-case` in `src/lib/` | `lib/scope_gate.js` |
+| Functions & variables | `camelCase` | `checkScopeGate`, `buildSarifReport` |
+| Constants | `UPPER_SNAKE_CASE` | `ADAPTER_LIST`, `ORG_ROLE_RANK` |
+| Test files | `*.test.js` in `tests/` using `node:test` | `tests/scope_gate.test.js` |

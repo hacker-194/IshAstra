@@ -9,7 +9,7 @@
   <title>IshAstra — Security Assessment Platform</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
 </head>
@@ -22,23 +22,23 @@
       <!-- Brand -->
       <div class="header-brand" aria-label="IshAstra">
         <a href="/" class="brand-link" aria-label="IshAstra home">
-          <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true" width="32" height="32">
-            <rect width="32" height="32" rx="8" fill="currentColor"/>
-            <path d="M8 16L14 22L24 10" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true" width="26" height="26">
+            <rect width="28" height="28" rx="6" fill="currentColor"/>
+            <path d="M8.5 14.5L12.5 18.5L20 10" stroke="var(--action-primary-text)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <span class="brand-name">IshAstra</span>
         </a>
-        <span class="brand-badge" aria-label="Version 4.0.2">v4.0.2</span>
+        <span class="brand-tagline" data-i18n="tagline">Authorized Assurance</span>
       </div>
 
       <!-- Global Actions -->
       <div class="header-actions">
         <!-- Language Toggle (EN / नेपाली) -->
-        <button class="btn btn-ghost btn-sm" id="lang-toggle" type="button" aria-label="Switch language" title="English / नेपाली">नेपाली</button>
+        <button class="btn btn-ghost btn-sm lang-switch-btn" id="lang-toggle" type="button" aria-label="Switch language" title="English / नेपाली">नेपाली</button>
 
         <!-- Theme Toggle -->
         <button class="icon-btn" id="theme-toggle" aria-label="Switch to dark mode" title="Toggle theme">
-          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="18" height="18">
             <circle cx="12" cy="12" r="5"/>
             <line x1="12" y1="1" x2="12" y2="3"/>
             <line x1="12" y1="21" x2="12" y2="23"/>
@@ -49,26 +49,20 @@
             <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
             <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
           </svg>
-          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="18" height="18">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
           </svg>
         </button>
 
-        <!-- API Key Status -->
-        <div class="api-status" id="api-status" aria-live="polite">
-          <span class="status-indicator" data-status="unknown"></span>
-          <span class="status-text" id="api-status-text">Checking...</span>
-        </div>
-
         <!-- Google Sign-In Button (shown when signed out) -->
-        <button class="btn btn-primary btn-sm" id="btn-google-signin" type="button" hidden>
+        <button class="btn btn-primary btn-sm" id="btn-google-signin" type="button" data-i18n="signInBtn" hidden>
           Sign in with Google
         </button>
 
         <!-- User Menu (shown when signed in) -->
         <div class="user-menu" id="user-menu" hidden>
           <button class="icon-btn user-avatar" id="user-menu-trigger" aria-expanded="false" aria-haspopup="true" aria-label="User menu">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="18" height="18">
               <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
               <circle cx="12" cy="7" r="4"/>
             </svg>
@@ -114,7 +108,7 @@
       <nav class="sidebar-nav">
         <ul class="nav-list" role="list">
           <li class="nav-section">
-            <span class="nav-section-label">Workspace</span>
+            <span class="nav-section-label" data-i18n="navSecWorkspace">Workspace</span>
           </li>
           <li>
             <button class="nav-item active" data-view="dashboard" aria-current="page">
@@ -181,7 +175,7 @@
           </li>
 
           <li class="nav-section">
-            <span class="nav-section-label">Configuration</span>
+            <span class="nav-section-label" data-i18n="navSecConfiguration">Configuration</span>
           </li>
           <li>
             <button class="nav-item" data-view="policies">
@@ -229,7 +223,7 @@
           </li>
 
           <li class="nav-section">
-            <span class="nav-section-label">Compliance</span>
+            <span class="nav-section-label" data-i18n="navSecCompliance">Compliance</span>
           </li>
           <li>
             <button class="nav-item" data-view="audit">
@@ -286,7 +280,7 @@
           </li>
 
           <li class="nav-section">
-            <span class="nav-section-label">Settings</span>
+            <span class="nav-section-label" data-i18n="navSecSettings">Settings</span>
           </li>
           <li>
             <button class="nav-item" data-view="settings">
@@ -301,9 +295,9 @@
 
         <!-- Sidebar Footer: System Status -->
         <div class="sidebar-footer">
-          <div class="system-status">
-            <span class="status-dot" data-status="healthy"></span>
-            <span class="status-text">API Connected</span>
+          <div class="system-status" id="api-status" aria-live="polite">
+            <span class="status-indicator" data-status="unknown"></span>
+            <span class="status-text" id="api-status-text">Checking...</span>
           </div>
           <div class="version-info" id="version-info">v4.0.2</div>
         </div>
@@ -318,16 +312,23 @@
       <!-- Mobile Header -->
       <header class="mobile-header" role="banner">
         <button class="icon-btn" id="mobile-menu-btn" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="22" height="22">
             <line x1="3" y1="6" x2="21" y2="6"/>
             <line x1="3" y1="12" x2="21" y2="12"/>
             <line x1="3" y1="18" x2="21" y2="18"/>
           </svg>
         </button>
-        <h1 class="mobile-title" id="mobile-view-title">Dashboard</h1>
+        <a href="/" class="mobile-brand" aria-label="IshAstra home">
+          <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true" width="22" height="22">
+            <rect width="28" height="28" rx="6" fill="currentColor"/>
+            <path d="M8.5 14.5L12.5 18.5L20 10" stroke="var(--action-primary-text)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="brand-name mobile-brand-name">IshAstra</span>
+        </a>
         <div class="mobile-actions">
+          <button class="btn btn-ghost btn-sm lang-switch-btn" id="mobile-lang-toggle" type="button" aria-label="Switch language">नेपाली</button>
           <button class="icon-btn" id="mobile-theme-toggle" aria-label="Toggle theme">
-            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="18" height="18">
               <circle cx="12" cy="12" r="5"/>
               <line x1="12" y1="1" x2="12" y2="3"/>
               <line x1="12" y1="21" x2="12" y2="23"/>
@@ -338,7 +339,7 @@
               <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
               <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
             </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="18" height="18">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
             </svg>
           </button>
@@ -365,63 +366,47 @@
       <!-- Dashboard View -->
       <section class="view-panel active" id="view-dashboard" aria-labelledby="page-title">
         <div class="dashboard-grid">
-          <!-- KPI Cards -->
+          <!-- Inline Sign-In Prompt (non-blocking arrival experience when unauthenticated) -->
+          <div class="auth-banner" id="auth-banner" hidden>
+            <div class="auth-banner-copy">
+              <div class="auth-banner-title" data-i18n="authBannerTitle">Connect your workspace</div>
+              <p class="auth-banner-desc" data-i18n="authBannerDesc">Sign in with Google to inspect Cloud SQL audit chains, compliance packs, Trust Passports, and run scope-gated checks.</p>
+            </div>
+            <div class="inline-actions">
+              <button class="btn btn-primary btn-sm" id="btn-banner-signin" type="button" data-i18n="signInBtn">Sign in with Google</button>
+              <button class="btn btn-secondary btn-sm" id="btn-banner-apikey" type="button" data-i18n="apiKeyShortcut">Use API Key</button>
+            </div>
+          </div>
+
+          <!-- Unified Metric Ledger Strip -->
           <div class="kpi-row" role="region" aria-label="Key metrics">
             <article class="kpi-card" data-kpi="assessments">
               <div class="kpi-header">
-                <span class="kpi-label">Assessments</span>
-                <span class="kpi-tag tag-neutral">Total Runs</span>
+                <span class="kpi-label" data-i18n="kpiAssessments">Assessments</span>
               </div>
               <div class="kpi-value" id="kpi-assessments">0</div>
-              <div class="kpi-trend">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                  <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>
-                  <polyline points="17 6 23 6 23 12"/>
-                </svg>
-                <span id="kpi-assessments-trend">—</span>
-              </div>
+              <div class="kpi-trend" id="kpi-assessments-trend">—</div>
             </article>
             <article class="kpi-card" data-kpi="findings">
               <div class="kpi-header">
-                <span class="kpi-label">Findings</span>
-                <span class="kpi-tag tag-warning">Open</span>
+                <span class="kpi-label" data-i18n="kpiFindings">Open Findings</span>
               </div>
               <div class="kpi-value" id="kpi-findings">0</div>
-              <div class="kpi-trend">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                  <polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/>
-                  <polyline points="17 18 23 18 23 12"/>
-                </svg>
-                <span id="kpi-findings-trend">—</span>
-              </div>
+              <div class="kpi-trend" id="kpi-findings-trend">—</div>
             </article>
             <article class="kpi-card" data-kpi="targets">
               <div class="kpi-header">
-                <span class="kpi-label">Targets</span>
-                <span class="kpi-tag tag-neutral">Tracked</span>
+                <span class="kpi-label" data-i18n="kpiTargets">Tracked Targets</span>
               </div>
               <div class="kpi-value" id="kpi-targets">0</div>
-              <div class="kpi-trend">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                  <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>
-                  <polyline points="17 6 23 6 23 12"/>
-                </svg>
-                <span id="kpi-targets-trend">—</span>
-              </div>
+              <div class="kpi-trend" id="kpi-targets-trend">—</div>
             </article>
             <article class="kpi-card" data-kpi="compliance">
               <div class="kpi-header">
-                <span class="kpi-label">Compliance</span>
-                <span class="kpi-tag tag-success">Score</span>
+                <span class="kpi-label" data-i18n="kpiCompliance">Compliance Score</span>
               </div>
               <div class="kpi-value" id="kpi-compliance">—</div>
-              <div class="kpi-trend">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                  <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>
-                  <polyline points="17 6 23 6 23 12"/>
-                </svg>
-                <span id="kpi-compliance-trend">—</span>
-              </div>
+              <div class="kpi-trend" id="kpi-compliance-trend">—</div>
             </article>
           </div>
 
@@ -430,14 +415,14 @@
             <div class="card-body trust-callout">
               <div class="trust-callout-copy">
                 <div class="trust-callout-head">
-                  <h2 class="card-title" id="trust-network-callout-title">Supply-Chain Trust Passport &amp; 6-Hour Emergency Roll-Call</h2>
-                  <span class="badge severity-high" id="dash-rollcall-badge">Active Roll-Call</span>
+                  <h2 class="card-title" id="trust-network-callout-title" data-i18n="calloutTitle">Supply-Chain Trust Passport &amp; 6-Hour Emergency Roll-Call</h2>
+                  <span class="inline-meta-tag" id="dash-rollcall-badge" data-i18n="slaBadge">6h SLA Readiness</span>
                 </div>
-                <p class="card-subtitle" id="dash-rollcall-summary">Built for shared data-center outages, zero-day CVEs, and CERT-In / NRB / NTA response SLAs.</p>
+                <p class="card-subtitle" id="dash-rollcall-summary" data-i18n="calloutDesc">Built for shared data-center outages, zero-day CVEs, and CERT-In / NRB / NTA response SLAs.</p>
               </div>
               <div class="inline-actions">
-                <button class="btn btn-primary btn-sm" id="btn-dash-open-passports" type="button">Open Trust Board</button>
-                <button class="btn btn-secondary btn-sm" id="btn-dash-open-permits" type="button">Issue Testing Permit</button>
+                <button class="btn btn-primary btn-sm" id="btn-dash-open-passports" type="button" data-i18n="openTrustBoard">Open Trust Board</button>
+                <button class="btn btn-secondary btn-sm" id="btn-dash-open-permits" type="button" data-i18n="issuePermit">Issue Testing Permit</button>
               </div>
             </div>
           </section>
@@ -446,59 +431,67 @@
           <div class="dashboard-main-row">
             <section class="card card-quick-actions" aria-labelledby="quick-actions-title">
               <header class="card-header">
-                <h2 class="card-title" id="quick-actions-title">Quick Actions</h2>
+                <h2 class="card-title" id="quick-actions-title" data-i18n="quickActionsTitle">Quick Actions</h2>
               </header>
-              <div class="card-body">
-                <div class="action-grid">
-                  <button class="action-card" data-action="new-assessment">
-                    <div class="action-icon">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
+              <div class="card-body p-0">
+                <div class="action-list">
+                  <button class="action-row" data-action="new-assessment">
+                    <span class="action-row-icon">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
                         <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
                       </svg>
+                    </span>
+                    <div class="action-row-copy">
+                      <h3 data-i18n="actNewAssessment">New Assessment</h3>
+                      <p data-i18n="actNewAssessmentDesc">Run a scope-gated security check with time budget</p>
                     </div>
-                    <div class="action-content">
-                      <h3>New Assessment</h3>
-                      <p>Run a DAST scan against an authorized target</p>
-                    </div>
+                    <svg class="action-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
+                      <polyline points="9 18 15 12 9 6"/>
+                    </svg>
                   </button>
-                  <button class="action-card" data-action="new-policy">
-                    <div class="action-icon">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
+                  <button class="action-row" data-action="new-policy">
+                    <span class="action-row-icon">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
                         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                         <polyline points="14 2 14 8 20 8"/>
                       </svg>
+                    </span>
+                    <div class="action-row-copy">
+                      <h3 data-i18n="actCreatePolicy">Create Policy</h3>
+                      <p data-i18n="actCreatePolicyDesc">Define assessment scope and port constraints</p>
                     </div>
-                    <div class="action-content">
-                      <h3>Create Policy</h3>
-                      <p>Define assessment scope and rules</p>
-                    </div>
+                    <svg class="action-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
+                      <polyline points="9 18 15 12 9 6"/>
+                    </svg>
                   </button>
-                  <button class="action-card" data-action="new-scope">
-                    <div class="action-icon">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
-                        <rect x="2" y="3" width="20" height="14" rx="2"/>
-                        <line x1="8" y1="21" x2="16" y2="21"/>
-                        <line x1="12" y1="17" x2="12" y2="21"/>
+                  <button class="action-row" data-action="new-scope">
+                    <span class="action-row-icon">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
                       </svg>
+                    </span>
+                    <div class="action-row-copy">
+                      <h3 data-i18n="actDefineScope">Define Scope</h3>
+                      <p data-i18n="actDefineScopeDesc">Register written authorization and verify Scope Gate</p>
                     </div>
-                    <div class="action-content">
-                      <h3>Define Scope</h3>
-                      <p>Set authorized targets and network ranges</p>
-                    </div>
+                    <svg class="action-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
+                      <polyline points="9 18 15 12 9 6"/>
+                    </svg>
                   </button>
-                  <button class="action-card" data-action="new-tenant">
-                    <div class="action-icon">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
+                  <button class="action-row" data-action="new-tenant">
+                    <span class="action-row-icon">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
                         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
                         <circle cx="9" cy="7" r="4"/>
-                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
-                        <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
                       </svg>
+                    </span>
+                    <div class="action-row-copy">
+                      <h3 data-i18n="actAddTenant">Add Tenant</h3>
+                      <p data-i18n="actAddTenantDesc">Onboard an isolated organization workspace</p>
                     </div>
-                    <div class="action-content">
-                      <h3>Add Tenant</h3>
-                      <p>Onboard a new organization or team</p>
-                    </div>
+                    <svg class="action-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
+                      <polyline points="9 18 15 12 9 6"/>
+                    </svg>
                   </button>
                 </div>
               </div>
@@ -506,20 +499,15 @@
 
             <section class="card card-recent-activity" aria-labelledby="recent-activity-title">
               <header class="card-header">
-                <h2 class="card-title" id="recent-activity-title">Recent Activity</h2>
-                <button class="btn btn-ghost btn-sm" id="btn-view-all-activity">View all</button>
+                <h2 class="card-title" id="recent-activity-title" data-i18n="recentActivityTitle">Recent Activity</h2>
+                <button class="btn btn-ghost btn-sm" id="btn-view-all-activity" data-i18n="viewAll">View all</button>
               </header>
-              <div class="card-body">
+              <div class="card-body p-0">
                 <div class="activity-list" id="activity-list">
                   <div class="empty-state">
-                    <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="48" height="48">
-                      <circle cx="12" cy="12" r="10"/>
-                      <line x1="12" y1="8" x2="12" y2="12"/>
-                      <line x1="12" y1="16" x2="12.01" y2="16"/>
-                    </svg>
-                    <h3>No activity yet</h3>
-                    <p>Run your first assessment to see activity here</p>
-                    <button class="btn btn-primary" data-action="new-assessment">Run Assessment</button>
+                    <h3 data-i18n="noActivityYet">No activity yet</h3>
+                    <p data-i18n="noActivityDesc">Run an assessment or sign in to inspect recent audit activity.</p>
+                    <button class="btn btn-secondary btn-sm" data-action="new-assessment" data-i18n="runAssessmentBtn">Run Assessment</button>
                   </div>
                 </div>
               </div>
@@ -529,17 +517,17 @@
           <!-- Finding Trends Chart -->
           <section class="card card-trends" aria-labelledby="trends-title">
             <header class="card-header">
-              <h2 class="card-title" id="trends-title">Finding Trends (30 days)</h2>
+              <h2 class="card-title" id="trends-title" data-i18n="trendsTitle">Finding Trends</h2>
               <div class="card-header-actions">
                 <select class="select" id="trends-period" aria-label="Time period">
-                  <option value="7d">Last 7 days</option>
-                  <option value="30d" selected>Last 30 days</option>
-                  <option value="90d">Last 90 days</option>
+                  <option value="7d" data-i18n="period7d">Last 7 days</option>
+                  <option value="30d" selected data-i18n="period30d">Last 30 days</option>
+                  <option value="90d" data-i18n="period90d">Last 90 days</option>
                 </select>
               </div>
             </header>
             <div class="card-body">
-              <div class="chart-container" role="img" aria-label="Finding trends chart showing critical, high, medium, low findings over time">
+              <div class="chart-container" role="img" aria-label="Finding trends chart over time">
                 <div id="trends-chart"></div>
                 <div class="chart-legend" id="chart-legend" role="list" aria-label="Chart series legend"></div>
               </div>
@@ -549,8 +537,8 @@
           <!-- Honest Trust & Verification Matrix -->
           <section class="card" aria-labelledby="trust-matrix-title">
             <header class="card-header">
-              <h2 class="card-title" id="trust-matrix-title">Trust &amp; Verification Transparency — What IshAstra Proves vs. Does Not Prove</h2>
-              <span class="badge tag-info" id="trust-region-badge">nepal-onprem</span>
+              <h2 class="card-title" id="trust-matrix-title" data-i18n="trustMatrixTitle">Verification Guarantees &amp; Scope Boundaries</h2>
+              <span class="badge tag-neutral mono-xs" id="trust-region-badge">nepal-onprem</span>
             </header>
             <div class="card-body" id="dashboard-trust-panel">
               <p class="card-subtitle">Loading verification matrix…</p>
@@ -816,8 +804,8 @@
       <section class="view-panel" id="view-scopes" aria-labelledby="page-title" hidden>
         <div class="view-toolbar">
           <div class="toolbar-filters">
-            <span class="badge tag-neutral" id="scope-status-badge">CHECKING</span>
-            <span id="scope-source" class="card-subtitle" style="margin-left: var(--space-2);"></span>
+            <span class="badge tag-neutral" id="scope-status-badge">Checking</span>
+            <span id="scope-source" class="card-subtitle"></span>
           </div>
           <div class="toolbar-actions">
             <button class="btn btn-primary" id="btn-upload-scope" type="button">Edit / Update Scope</button>
@@ -840,11 +828,11 @@
             </header>
             <div class="card-body">
               <p class="card-subtitle">Test any URL against the default-deny Scope Gate before running an assessment.</p>
-              <div style="display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; margin-top: var(--space-3);">
-                <input type="url" class="input" id="scope-test-url" placeholder="https://api.example.com/health" style="flex: 1; min-width: 260px;">
+              <div class="inline-actions section-gap-sm">
+                <input type="url" class="input inline-field-grow" id="scope-test-url" placeholder="https://api.example.com/health">
                 <button class="btn btn-secondary" id="btn-test-scope" type="button">Check Scope Gate</button>
               </div>
-              <div id="scope-test-result" style="margin-top: var(--space-3);"></div>
+              <div id="scope-test-result" class="section-gap-sm"></div>
             </div>
           </div>
 
@@ -1074,6 +1062,7 @@
           </div>
           <div class="toolbar-actions">
             <button class="btn btn-secondary" id="btn-verify-audit" type="button">Verify Chain</button>
+            <button class="btn btn-secondary" id="btn-export-siem" type="button">Export SIEM (NDJSON)</button>
             <button class="btn btn-secondary" id="btn-export-audit" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -1144,7 +1133,7 @@
               <span class="badge tag-neutral" id="evidence-status-badge">READY</span>
             </header>
             <div class="card-body">
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); align-items: end;">
+              <div class="form-grid-auto-end">
                 <div class="form-group">
                   <label for="evidence-framework" class="form-label">Framework Pack</label>
                   <select class="select" id="evidence-framework">
@@ -1215,8 +1204,8 @@
             </header>
             <div class="card-body">
               <p class="card-subtitle">Load or paste a signed bundle JSON to verify its HMAC manifest signature and SHA-256 member digests. Modify any single character to test tamper rejection.</p>
-              <textarea class="textarea textarea-mono" id="evidence-verify-input" rows="6" placeholder='{"manifest": ..., "members": ..., "signature": "..."}'></textarea>
-              <div style="margin-top: var(--space-3); display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap;">
+              <textarea class="textarea textarea-mono section-gap-sm" id="evidence-verify-input" rows="6" placeholder='{"manifest": ..., "members": ..., "signature": "..."}'></textarea>
+              <div class="inline-actions section-gap-sm">
                 <button class="btn btn-primary" id="btn-verify-bundle" type="button">Verify Integrity</button>
                 <span id="evidence-verify-result"></span>
               </div>
@@ -1234,7 +1223,7 @@
               <span class="badge tag-info" id="ptaas-credits-badge">Retest Credits: 5</span>
             </header>
             <div class="card-body">
-              <form id="ptaas-form" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); align-items: end;">
+              <form id="ptaas-form" class="form-grid-auto-end">
                 <div class="form-group">
                   <label for="ptaas-target" class="form-label required">Target / Scope</label>
                   <input type="text" class="input" id="ptaas-target" placeholder="https://api.example.com" required>
@@ -1287,7 +1276,7 @@
               <h2 class="card-title">Commercial Plans (Nepal NPR &amp; Asia USD Hypotheses)</h2>
             </header>
             <div class="card-body">
-              <div id="plans-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-4);"></div>
+              <div id="plans-grid" class="plans-grid"></div>
             </div>
           </div>
 
@@ -1296,7 +1285,7 @@
               <h2 class="card-title">Offline License Key Issuance &amp; Verification</h2>
             </header>
             <div class="card-body">
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); align-items: end;">
+              <div class="form-grid-auto-end">
                 <div class="form-group">
                   <label for="lic-org" class="form-label">Organization</label>
                   <input type="text" class="input" id="lic-org" placeholder="Himalayan Bank Ltd.">
@@ -1314,13 +1303,13 @@
                   <button class="btn btn-primary" id="btn-issue-license" type="button">Issue Signed Key</button>
                 </div>
               </div>
-              <div class="form-group" style="margin-top: var(--space-4);">
+              <div class="form-group section-gap-md">
                 <label for="lic-verify-input" class="form-label">Verify Offline License Key</label>
-                <div style="display: flex; gap: var(--space-3); flex-wrap: wrap;">
-                  <input type="text" class="input input-mono" id="lic-verify-input" placeholder="ISHA.payload.signature" style="flex: 1; min-width: 260px;">
+                <div class="inline-actions">
+                  <input type="text" class="input input-mono inline-field-grow" id="lic-verify-input" placeholder="ISHA.payload.signature">
                   <button class="btn btn-secondary" id="btn-verify-license" type="button">Verify Key</button>
                 </div>
-                <div id="lic-verify-result" style="margin-top: var(--space-2);"></div>
+                <div id="lic-verify-result" class="section-gap-xs"></div>
               </div>
             </div>
           </div>
@@ -1330,7 +1319,7 @@
               <h2 class="card-title">Checkout Request (Nepal Payments &amp; Global)</h2>
             </header>
             <div class="card-body">
-              <form id="order-form" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); align-items: end;">
+              <form id="order-form" class="form-grid-auto-end">
                 <div class="form-group">
                   <label for="order-org" class="form-label required">Organization</label>
                   <input type="text" class="input" id="order-org" placeholder="Everest Fintech" required>
@@ -1361,7 +1350,7 @@
                   <button class="btn btn-primary" type="submit">Request Invoice</button>
                 </div>
               </form>
-              <div id="orders-list" style="margin-top: var(--space-4);"></div>
+              <div id="orders-list" class="section-gap-md"></div>
             </div>
           </div>
 
@@ -1370,7 +1359,7 @@
               <h2 class="card-title">White-Label Partner Portal (Licensed Local Firms)</h2>
             </header>
             <div class="card-body">
-              <form id="partner-form" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); align-items: end;">
+              <form id="partner-form" class="form-grid-auto-end">
                 <div class="form-group">
                   <label for="partner-name" class="form-label required">Partner Firm</label>
                   <input type="text" class="input" id="partner-name" placeholder="Kathmandu Cyber Audit Pvt. Ltd." required>
@@ -1400,7 +1389,7 @@
                   <button class="btn btn-primary" type="submit">Add Partner</button>
                 </div>
               </form>
-              <div class="table-wrapper" style="margin-top: var(--space-4);">
+              <div class="table-wrapper section-gap-md">
                 <table class="data-table">
                   <thead>
                     <tr><th>Firm</th><th>Report Brand</th><th>Country</th><th>Local Licence</th><th>Seats</th><th>Actions</th></tr>
@@ -1420,24 +1409,24 @@
         <div class="dashboard-grid">
           <div class="kpi-row" role="region" aria-label="Trust Passport metrics">
             <article class="kpi-card">
-              <div class="kpi-header"><span class="kpi-label">Verified Passports</span><span class="kpi-tag tag-success">≥70</span></div>
+              <div class="kpi-header"><span class="kpi-label">Verified Passports</span></div>
               <div class="kpi-value" id="pst-kpi-verified">0</div>
-              <div class="kpi-trend"><span id="pst-kpi-total">0 total vendors</span></div>
+              <div class="kpi-trend" id="pst-kpi-total">0 total vendors</div>
             </article>
             <article class="kpi-card">
-              <div class="kpi-header"><span class="kpi-label">Avg Due-Care Score</span><span class="kpi-tag tag-neutral">/ 100</span></div>
+              <div class="kpi-header"><span class="kpi-label">Avg Due-Care Score</span></div>
               <div class="kpi-value" id="pst-kpi-avg">0</div>
-              <div class="kpi-trend"><span id="pst-kpi-action">0 action required</span></div>
+              <div class="kpi-trend" id="pst-kpi-action">0 action required</div>
             </article>
             <article class="kpi-card">
-              <div class="kpi-header"><span class="kpi-label">Open Roll-Calls</span><span class="kpi-tag tag-warning">6h SLA</span></div>
+              <div class="kpi-header"><span class="kpi-label">Open Roll-Calls</span></div>
               <div class="kpi-value" id="rc-kpi-open">0</div>
-              <div class="kpi-trend"><span>Emergency readiness</span></div>
+              <div class="kpi-trend">6h SLA emergency readiness</div>
             </article>
             <article class="kpi-card">
-              <div class="kpi-header"><span class="kpi-label">Vendors Pending</span><span class="kpi-tag tag-warning">Unattested</span></div>
+              <div class="kpi-header"><span class="kpi-label">Vendors Pending</span></div>
               <div class="kpi-value" id="rc-kpi-pending">0</div>
-              <div class="kpi-trend"><span id="rc-kpi-exposed">0 exposed</span></div>
+              <div class="kpi-trend" id="rc-kpi-exposed">0 exposed</div>
             </article>
           </div>
 
@@ -1773,45 +1762,26 @@
               </div>
 
               <!-- Manual API Key Entry (Bootstrap) -->
-              <div class="card" id="manual-api-key-card" style="margin-top: var(--space-6);">
+              <div class="card section-gap-lg" id="manual-api-key-card">
                 <div class="card-header">
                   <h3 class="card-title">Manual API Key Entry</h3>
                 </div>
                 <div class="card-body">
                   <p class="card-subtitle">If you have an existing API key (from CLI or another deployment), enter it here to authenticate this session.</p>
-                  <div class="form-group" style="display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: flex-end;">
-                    <div style="flex: 1; min-width: 280px;">
+                  <div class="inline-actions section-gap-sm">
+                    <div class="inline-field-grow">
                       <label for="api-key-input" class="form-label">API Key</label>
                       <input type="password" class="input" id="api-key-input" placeholder="ishastra_..." autocomplete="off" aria-describedby="api-key-help">
                       <span class="form-hint" id="api-key-help">Paste your full API key (starts with <code>ishastra_</code>). Stored in session only.</span>
                     </div>
-                    <button class="btn btn-primary" id="btn-save-api-key" style="height: fit-content;">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
-                        <polyline points="17 21 17 13 7 13 7 21"/>
-                        <polyline points="7 3 7 8 15 8"/>
-                      </svg>
-                      <span>Save Key</span>
-                    </button>
-                    <button class="btn btn-ghost" id="btn-clear-api-key" style="height: fit-content;">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                        <line x1="18" y1="6" x2="6" y2="18"/>
-                        <line x1="6" y1="6" x2="18" y2="18"/>
-                      </svg>
-                      <span>Clear</span>
-                    </button>
+                    <button class="btn btn-primary" id="btn-save-api-key" type="button">Save Key</button>
+                    <button class="btn btn-ghost" id="btn-clear-api-key" type="button">Clear</button>
                   </div>
                 </div>
               </div>
 
               <div class="form-actions">
-                <button class="btn btn-primary" id="btn-create-api-key">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                    <line x1="12" y1="5" x2="12" y2="19"/>
-                    <line x1="5" y1="12" x2="19" y2="12"/>
-                  </svg>
-                  <span>Create API Key</span>
-                </button>
+                <button class="btn btn-primary" id="btn-create-api-key" type="button">Create API Key</button>
               </div>
             </div>
 
@@ -1819,7 +1789,7 @@
             <div class="settings-panel" id="setting-integrations" role="tabpanel" aria-labelledby="integrations-title" hidden>
               <h2 id="integrations-title" class="settings-panel-title">Native Integrations &amp; HMAC Webhooks</h2>
               <p class="settings-panel-desc">Configure Jira, GitHub Issues, GitLab Issues, Slack, and signed webhooks. All URLs are validated to block private/loopback SSRF targets.</p>
-              <div id="integrations-list" style="display: grid; gap: var(--space-4); margin-top: var(--space-4);"></div>
+              <div id="integrations-list" class="stack-grid section-gap-md"></div>
             </div>
 
             <!-- Notifications Settings -->
@@ -1870,61 +1840,63 @@
             <!-- Security Settings -->
             <div class="settings-panel" id="setting-security" role="tabpanel" aria-labelledby="security-title" hidden>
               <h2 id="security-title" class="settings-panel-title">Security &amp; Multi-Factor Authentication (TOTP)</h2>
-              <div class="card" style="margin-bottom: var(--space-4);">
-                <div class="card-body">
-                  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-3);">
-                    <div>
-                      <h3 class="card-title">Built-in TOTP MFA (RFC 6238)</h3>
-                      <p class="card-subtitle">Compatible with Google Authenticator, Authy, and 1Password.</p>
+              <div class="stack-grid">
+                <div class="card">
+                  <div class="card-body">
+                    <div class="rollcall-header">
+                      <div>
+                        <h3 class="card-title">Built-in TOTP MFA (RFC 6238)</h3>
+                        <p class="card-subtitle">Compatible with Google Authenticator, Authy, and 1Password.</p>
+                      </div>
+                      <span class="badge tag-neutral" id="mfa-status-badge">Not enabled</span>
                     </div>
-                    <span class="badge tag-neutral" id="mfa-status-badge">NOT ENABLED</span>
-                  </div>
-                  <div style="margin-top: var(--space-4); display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center;">
-                    <button class="btn btn-primary" id="btn-mfa-setup" type="button">Setup TOTP MFA</button>
-                    <input type="text" class="input input-mono" id="mfa-disable-code" placeholder="TOTP / recovery code" hidden style="max-width: 190px;">
-                    <button class="btn btn-danger" id="btn-mfa-disable" type="button" hidden>Disable MFA</button>
-                  </div>
-                  <div id="mfa-setup-box" hidden style="margin-top: var(--space-4); padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-md);">
-                    <p><strong>Secret Key (Base32):</strong> <code id="mfa-secret-text"></code></p>
-                    <p class="form-hint" style="word-break: break-all;"><strong>OTPAuth URI:</strong> <code id="mfa-uri-text"></code></p>
-                    <div style="display: flex; gap: var(--space-3); align-items: center; margin-top: var(--space-3); flex-wrap: wrap;">
-                      <input type="text" class="input input-mono" id="mfa-enable-code" placeholder="123456" maxlength="6" style="max-width: 140px;">
-                      <button class="btn btn-primary" id="btn-mfa-enable" type="button">Verify &amp; Enable MFA</button>
+                    <div class="inline-actions section-gap-md">
+                      <button class="btn btn-primary" id="btn-mfa-setup" type="button">Setup TOTP MFA</button>
+                      <input type="text" class="input input-mono inline-code-input" id="mfa-disable-code" placeholder="TOTP / recovery code" hidden>
+                      <button class="btn btn-danger" id="btn-mfa-disable" type="button" hidden>Disable MFA</button>
                     </div>
-                  </div>
-                  <div id="mfa-recovery-box" hidden style="margin-top: var(--space-4); padding: var(--space-4); border: 1px solid var(--color-warning); border-radius: var(--radius-md);">
-                    <p><strong>Save your one-time recovery codes now:</strong></p>
-                    <pre id="mfa-recovery-codes" style="margin-top: var(--space-2); font-family: var(--font-mono); font-size: var(--text-sm);"></pre>
+                    <div id="mfa-setup-box" class="mfa-box" hidden>
+                      <p><strong>Secret Key (Base32):</strong> <code id="mfa-secret-text"></code></p>
+                      <p class="form-hint word-break-all"><strong>OTPAuth URI:</strong> <code id="mfa-uri-text"></code></p>
+                      <div class="inline-actions section-gap-sm">
+                        <input type="text" class="input input-mono inline-code-input" id="mfa-enable-code" placeholder="123456" maxlength="6">
+                        <button class="btn btn-primary" id="btn-mfa-enable" type="button">Verify &amp; Enable MFA</button>
+                      </div>
+                    </div>
+                    <div id="mfa-recovery-box" class="mfa-box mfa-box-warning" hidden>
+                      <p><strong>Save your one-time recovery codes now:</strong></p>
+                      <pre id="mfa-recovery-codes" class="code-block-pre"></pre>
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div class="card" style="margin-bottom: var(--space-4);">
-                <div class="card-body">
-                  <h3 class="card-title">Session Management</h3>
-                  <div class="form-group">
-                    <label for="setting-session-timeout" class="form-label">Session Timeout (minutes)</label>
-                    <input type="number" class="input" id="setting-session-timeout" value="60" min="15" max="480">
-                  </div>
-                  <div class="form-group">
-                    <label class="form-label">
-                      <input type="checkbox" id="setting-require-mfa"> Require MFA for sensitive actions
-                    </label>
+                <div class="card">
+                  <div class="card-body">
+                    <h3 class="card-title">Session Management</h3>
+                    <div class="form-group section-gap-sm">
+                      <label for="setting-session-timeout" class="form-label">Session Timeout (minutes)</label>
+                      <input type="number" class="input" id="setting-session-timeout" value="60" min="15" max="480">
+                    </div>
+                    <div class="form-group">
+                      <label class="form-label">
+                        <input type="checkbox" id="setting-require-mfa"> Require MFA for sensitive actions
+                      </label>
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div class="card">
-                <div class="card-body">
-                  <h3 class="card-title">Data Retention</h3>
-                  <div class="form-group">
-                    <label for="setting-retention-days" class="form-label">Assessment Data Retention (days)</label>
-                    <input type="number" class="input" id="setting-retention-days" value="365" min="30" max="2555">
-                  </div>
-                  <div class="form-group">
-                    <label for="setting-audit-retention" class="form-label">Audit Log Retention (days)</label>
-                    <input type="number" class="input" id="setting-audit-retention" value="2555" min="365" max="3650">
-                  </div>
-                  <div class="form-actions">
-                    <button class="btn btn-primary" id="btn-save-security-settings" type="button">Save Security Policy</button>
+                <div class="card">
+                  <div class="card-body">
+                    <h3 class="card-title">Data Retention</h3>
+                    <div class="form-group section-gap-sm">
+                      <label for="setting-retention-days" class="form-label">Assessment Data Retention (days)</label>
+                      <input type="number" class="input" id="setting-retention-days" value="365" min="30" max="2555">
+                    </div>
+                    <div class="form-group">
+                      <label for="setting-audit-retention" class="form-label">Audit Log Retention (days)</label>
+                      <input type="number" class="input" id="setting-audit-retention" value="2555" min="365" max="3650">
+                    </div>
+                    <div class="form-actions">
+                      <button class="btn btn-primary" id="btn-save-security-settings" type="button">Save Security Policy</button>
+                    </div>
                   </div>
                 </div>
               </div>

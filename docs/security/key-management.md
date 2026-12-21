@@ -1,91 +1,26 @@
-# Scope and evidence key management
+# Scope, Evidence & Artifact Key Management
 
-IshAstra uses Ed25519 signatures for signed scope documents and evidence
-bundles. This page states who signs, how keys are stored and rotated, and what
-an independent verifier needs. It describes the shipped CLI and offline
-verifier, not a hosted key service.
+IshAstra uses purpose-separated **HMAC-SHA256** secrets for signing audit chains, evidence bundles, Trust Passports, Emergency Roll-Call dossiers, Safe-Harbor permits, and commercial licenses, plus **Firebase Admin SDK** for Google Sign-In ID-token verification.
 
-## Who signs
+## Signing Secrets Matrix
 
-- **Scope documents** are signed by the authorizer named in `authorized_by`.
-  The operator creates the Ed25519 keypair with `ishastra scope-keygen`, keeps
-  the private key off the server, and publishes only the public JWKS consumed
-  through `ISHASTRA_SCOPE_JWKS`. A signed scope proves what the named signer
-  declared; it does not prove target ownership or legal authorization.
-- **Break-glass scopes** require two distinct approver keys present in the
-  configured JWKS (`ishastra scope-breakglass`). The emergency scope is capped
-  at four hours and is recorded in audit data.
-- **Evidence bundles** are signed by the operator running `ishastra bundle`
-  with the `--key` and `--kid` they choose. The bundle signature covers the
-  manifest; the manifest pins every member by SHA-256 and size. This proves
-  integrity and signer identity for the exported evidence, not that the scan
-  was complete or correct.
-- **Audit-chain entries** use the separate HMAC key from
-  `ISHASTRA_AUDIT_HMAC_KEY`; that key is a server secret and is not a public
-  verification key. Do not reuse signing keys for this purpose.
+| Environment Variable | Purpose | Module |
+|---|---|---|
+| `ISHASTRA_API_KEY` | Primary operator Bearer token for REST API & CI automation | `server.js` |
+| `ISHASTRA_AUDIT_HMAC_KEY` | Seals `audit_entries` (`prev_hash` → `chain_hash`) in canonical JSON | `lib/audit_chain.js` |
+| `ISHASTRA_BUNDLE_SECRET` | Signs exported evidence bundles verified via `POST /api/evidence/verify` | `server.js` |
+| `ISHASTRA_PASSPORT_SECRET` | Signs `PASSPORT.*`, `ATTEST.*`, `PERMIT.*`, and regulator dossiers | `lib/trust_network.js` |
+| `ISHASTRA_LICENSE_SECRET` | Signs commercial offline `ISHA.*` license keys | `lib/licensing.js` |
 
-## Key custody
+## Production Key Custody
 
-- Never commit private keys, passphrases, or real JWKS private material to
-  the repository. `ishastra scope-wizard --sign` creates a local signing key
-  under `config/`; treat it as real signing material, store it securely and
-  do not reuse a local development key for production engagements.
-- Keep signing private keys in a secret manager or an owner-only file
-  (`0600`) on the signing system. The server needs only the public JWKS and
-  never needs the signing private key.
-- Use separate keys per environment and, where practical, per signer. Keep
-  the signing key out of worker hosts and the API process.
-- Back up the public verification key set with the evidence it verifies.
-  Losing a public key after deleting it makes old bundles fail verification.
+- Generate distinct 32-byte keys (`openssl rand -hex 32`) per environment and never reuse one secret across purposes.
+- Store keys in your cloud Secret Manager or `0600` `.env` file outside Git.
+- In `NODE_ENV=production`, `server.js` logs a startup warning if signing secrets are omitted and fall back to ephemeral runtime keys (ephemeral keys invalidate tokens across restarts).
 
-## Rotation and revocation
+## Verification & Rotation
 
-1. Add a new public key with a new `kid` to the existing JWKS **before**
-   signing new documents. `ishastra scope-key-rotate --kid <new> --key <pem>
-   --jwks scope-jwks.json` creates a new owner-only private key and keeps the
-   old public keys in the JWKS.
-2. Sign new scope documents and evidence bundles with the new `kid`. Deploy
-   the updated public JWKS to every API/worker/verifier that validates them.
-3. Keep old public keys available for at least
-   `ISHASTRA_SCOPE_MAX_AGE_SECONDS` (default `86400`) and for as long as
-   archived bundles must remain verifiable. Remove an old public key only
-   after its scopes have expired or been re-issued and old bundles have been
-   archived with their verification key set.
-4. To revoke a compromised key, remove it from the JWKS immediately, rotate
-   to a new key, and reissue affected scopes and bundles. Existing scopes
-   signed by the removed key fail verification; evidence tied to them should
-   be reviewed and re-signed or preserved with an incident record. Revoked or
-   expired scope documents are refused by the gate.
-
-## What a third-party verifier needs
-
-An offline verifier needs:
-
-- the evidence bundle zip;
-- the JWKS JSON containing the signing public key with the matching `kid`;
-- optionally, the original scope document if separate scope validation is
-  required.
-
-With IshAstra installed:
-
-```bash
-ishastra bundle --verify evidence.zip --jwks jwks.json
-```
-
-Without an IshAstra install (Python standard library only):
-
-```bash
-python3 scripts/verify_evidence_standalone.py --bundle evidence.zip --jwks jwks.json
-```
-
-Verification needs no network, database, API key, or server. It checks the
-manifest signature, member SHA-256 hashes and sizes, and member order, and
-rejects edited, added, removed, reordered, or duplicate members and a
-signature swapped from another bundle. The bundle also embeds recorded tool
-executions, gate decisions, and limit events in `job.json`. The
-standalone script's scope check is offline host/port matching; it does not
-resolve DNS or prove scanner behavior. No verifier can prove that a signer was
-authorized to test a target or that a scanner produced complete results.
-
-See [Threat model](../security/threat-model.md) for the trust boundaries and
-[Security review](../security-review.md) for the outbound-path audit.
+- Verify evidence bundle integrity and detect member or signature tampering via `POST /api/evidence/verify`.
+- Verify Trust Passports (`POST /api/passports/verify`), Safe-Harbor Permits (`POST /api/permits/verify`), and the full audit hash chain (`GET /api/audit/verify`).
+- Safe-Harbor permits support immediate kill-switch revocation (`POST /api/permits/:id/revoke`), persisted in `revoked_permit_ids`.
+- Archive exported evidence bundles alongside the corresponding verification record whenever intentionally rotating signing keys.

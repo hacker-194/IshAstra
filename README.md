@@ -35,17 +35,20 @@ It is **not** independently audited or certified (no SOC 2, ISO 27001, or PCI DS
 
 ### Core Capabilities
 
-- **Default-Deny Scope Gate (`server.js`, `scope.example.json`)**: Every assessment request is validated against explicit include/exclude hosts, wildcard patterns, and `allowed_ports` before execution; out-of-scope requests return HTTP `403` and log a hash-chained `scope_gate_denied` entry.
+- **Default-Deny Scope Gate (`server.js`, `lib/scope_gate.js`, `scope.example.json`)**: Every assessment request is validated against explicit include/exclude hosts, wildcard patterns, and `allowed_ports` before execution; out-of-scope requests return HTTP `403` and log a hash-chained `scope_gate_denied` entry.
 - **Persistent PostgreSQL Backend (`src/db/*`)**: Stores users, workspace state, tenant records (assessments, findings, Trust Passports, roll-calls, permits, organizations, teams, orders, licenses), tamper-evident audit chains, and revoked permit IDs via Drizzle ORM. Automatically falls back to clean in-memory preview storage if `SQL_*` variables are unset.
 - **Authentication & RFC 6238 TOTP MFA (`src/lib/firebase-admin.ts`, `public/auth.js`, `lib/mfa.js`)**: Supports Firebase Google Sign-In ID tokens, Bearer API keys (`ISHASTRA_API_KEY` or issued tenant keys), and pure-Node RFC 6238 TOTP 2FA with `scrypt`-hashed recovery codes.
+- **SIEM Audit Streaming (`lib/audit_chain.js`, `GET /api/audit/export`)**: Hash-chained audit log (`prev_hash` → `chain_hash`) exportable directly as NDJSON or CEF for Splunk, Elastic, QRadar, or Wazuh ingestion alongside tamper verification (`GET /api/audit/verify`).
 - **Compliance & Audit Evidence Packs (`lib/compliance.js`)**: Source-aligned mappings for **NTA Cyber Security Byelaw 2077 (clauses 31, 49, 53–56)**, **NRB CRG 2023 (§§141, 145–147, 155–156, 159)**, **NCSP 2023 (2080 BS)**, and **7 regional Asian frameworks** (MAS TRM, BNM RMiT, OJK/SEOJK 29/2022, BSP M-2024-029, BOT SorKorChor 5/2566, India RBI/CERT-In/SEBI CSCRF/DPDP, Vietnam Law 116/2025 & Decree 332/2026), with Bikram Sambat dates and an automated `20/20` accuracy verifier (`GET /api/compliance/verify`).
 - **Trust Passport (`PASSPORT.*`) & 6-Hour Emergency Roll-Call (`ATTEST.*`) (`lib/trust_network.js`)**: Shareable signed vendor readiness cards (0–100 due-care score), privacy-safe public badges (`/api/public/passport/:id`), SSRF-protected live HTTP security header probes, emergency CVE roll-call coordination, and signed SHA-256 + HMAC regulator dossier exports.
 - **Safe-Harbor Digital Testing Permits (`PERMIT.*`)**: Time-boxed, HMAC-signed researcher authorization tokens with instant kill-switch revocation persisted in PostgreSQL.
 - **PTaaS Validation, White-Label Partners & Commercial Tiers (`lib/licensing.js`)**: Human reviewer validation queue with retest credits, white-label partner portal, offline HMAC license keys, and Nepal/Asia tier records (`NPR` / `USD`).
 
-## Quick start
+## Quick start (Node.js 22)
 
-### 1. Configure environment & database
+### 1. Configure & install
+
+Requires **Node.js 22+** (single unified JavaScript/TypeScript runtime — no Python virtualenv needed).
 
 ```bash
 cp .env.example .env
@@ -62,15 +65,22 @@ npx drizzle-kit push --config=src/db/drizzle.config.ts --force
 
 > **Preview Fallback**: If `SQL_*` database variables and `ISHASTRA_API_KEY` are left blank, the server runs in single-user local preview mode with in-memory storage and clearly marks seeded demo Trust Passport and roll-call entries as **Sample**.
 
-### 2. Verify & start
+### 2. Verify, start & run the example walkthrough
 
 ```bash
 npm run lint
 npm run build
+npm test
 npm start
 ```
 
-Open `http://localhost:3000`. Use `npm run dev` during local development (`tsx server.js`).
+Open `http://localhost:3000` (use `npm run dev` during active local development). In another terminal, run the annotated API walkthrough:
+
+```bash
+npm run demo
+```
+
+See [examples/](examples/README.md) for annotated scope JSON files (`staging-web`, `nepal-bfsi`), assessment profiles, and a self-contained two-service PostgreSQL + IshAstra Docker Compose stack (`examples/docker-compose.postgres.yml`).
 
 ### Docker
 
@@ -79,10 +89,10 @@ docker build -t ishastra:4.0.2 .
 docker run -p 3000:3000 --env-file .env ishastra:4.0.2
 ```
 
-Or validate and run with Docker Compose:
+Or validate and run the two-service PostgreSQL + IshAstra stack:
 
 ```bash
-docker compose up -d --build
+docker compose -f examples/docker-compose.postgres.yml up -d --build
 curl -fsS http://localhost:3000/api/health
 ```
 
@@ -95,45 +105,48 @@ flowchart TB
 
     API --> AUTH["Auth & Tenant Guard<br/>Firebase Admin SDK · API Keys · TOTP MFA"]
     AUTH --> GATE["Default-Deny Scope Gate<br/>Include/Exclude · Wildcards · Ports"]
-    GATE --> MOD["Domain Modules (lib/)<br/>Compliance · Licensing · Trust Network"]
+    GATE --> MOD["Domain Modules (lib/)<br/>Adapters · Permissions · Compliance · Licensing · Trust"]
     API --> SSRF["SSRF Guard<br/>Public HTTP(S) Only · DNS/Private IP Block"]
 
     MOD --> DB["Drizzle ORM (src/db/)<br/>PostgreSQL / Cloud SQL<br/>(or In-Memory Preview Fallback)"]
-    GATE --> AUD["Hash-Chained Audit Log<br/>HMAC-SHA256 · audit_entries"]
+    GATE --> AUD["Hash-Chained Audit Log<br/>HMAC-SHA256 · SIEM NDJSON/CEF Export"]
 ```
 
 ### Key Repository Files
 
 | Path | Role |
 |---|---|
-| `server.js` | Express 5 REST API, Scope Gate, SSRF guard, MFA & auth middleware, signed evidence & dossiers |
+| `server.js` | Express 5 REST API, Scope Gate enforcement, auth/MFA middleware, signed evidence & dossiers |
+| `lib/scope_gate.js`, `lib/ssrf_guard.js` | Normalized host/wildcard/port Scope Gate and DNS-pinning SSRF guard |
+| `lib/adapters.js`, `lib/permissions.js` | Assessment profiles, SARIF 2.1.0 & CI summary builders, and RBAC/plan tier hierarchy helpers |
 | `lib/compliance.js` | Nepal (NTA Byelaw 2077, NRB CRG 2023, NCSP 2023) & 7 Asian frameworks + `20/20` verifier |
-| `lib/mfa.js` | RFC 6238 TOTP MFA and `scrypt`-hashed recovery codes |
-| `lib/licensing.js` | Commercial NPR/USD plans, offline HMAC licenses, and payment order workflow |
-| `lib/trust_network.js` | Trust Passports (`PASSPORT.*`), Roll-Calls (`ATTEST.*`), Safe-Harbor Permits (`PERMIT.*`) |
-| `src/db/schema.ts` | Drizzle PostgreSQL schema (`users`, `workspace_state`, `workspace_records`, `audit_entries`, `revoked_permit_ids`) |
-| `src/db/index.ts`, `src/db/store.ts` | Lazy `pg.Pool` connection and parameterized persistence helpers |
+| `lib/mfa.js`, `lib/rate_limit.js` | RFC 6238 TOTP MFA, `scrypt` recovery codes, and sliding-window rate limiter |
+| `lib/audit_chain.js` | Canonical JSON hash-chained audit trail + SIEM NDJSON/CEF formatters |
+| `lib/licensing.js`, `lib/trust_network.js` | Commercial NPR/USD plans, offline HMAC licenses, Trust Passports (`PASSPORT.*`), Roll-Calls (`ATTEST.*`), Permits (`PERMIT.*`) |
+| `src/db/schema.ts`, `src/db/store.ts` | Drizzle PostgreSQL schema & parameterized persistence helpers |
 | `src/lib/firebase-admin.ts` | Firebase Admin token verification & client configuration loader |
 | `public/index.html`, `public/app.js`, `public/auth.js` | Bilingual Swiss-security SPA and popup Google Sign-In client |
-| `scope.example.json` | Sample authorization scope definition |
+| `examples/`, `tests/` | Annotated scopes, profiles, PostgreSQL Compose demo, `npm run demo`, and `node --test` suites |
 
 ## Verification & Quality Gates
 
 CI (`.github/workflows/`) validates:
 
-- **Lint & Syntax Hygiene (`ci.yml`)**: `npm run lint`, `npm run build`, tracked-secret refusal, zero legacy brand leaks or disallowed browser dialogs (`window.alert` / `window.open`).
+- **Lint, Build & Test Suite (`ci.yml`)**: `npm run lint`, `npm run build`, `npm test` (`tests/ha_core.test.js`, `tests/scope_gate.test.js`, `tests/adapters.test.js`, `tests/permissions_security.test.js`, `tests/api_integration.test.js`), tracked-secret refusal, zero legacy brand leaks or disallowed browser dialogs.
 - **End-to-End API Smoke Suite (`ci.yml`)**: Boots `tsx server.js` and verifies security headers, sanitized `X-Request-ID`, clean JSON `400` errors, `20/20` compliance checks, Trust Passport issue/privacy/tamper-rejection, SSRF metadata IP blocking (`169.254.169.254`), emergency roll-call dossier signing, Safe-Harbor Permit kill-switch revocation, workspace reset, and audit chain verification.
-- **Container & Security Scans (`security-scan.yml`, `docker-security.yml`, `codeql.yml`)**: CodeQL JavaScript/TypeScript analysis, `npm audit`, TruffleHog secret scan, dependency license checks, Hadolint, `docker compose config`, and Trivy container image scanning.
+- **Container, Release & Security Scans (`security-scan.yml`, `docker-security.yml`, `codeql.yml`, `release.yml`)**: CodeQL JavaScript/TypeScript analysis, `npm audit`, TruffleHog secret scan, dependency license checks, Hadolint, `docker compose config`, Trivy container scanning, and tagged `v*` GitHub Release packaging with `SHA256SUMS`.
 
 ## Documentation
 
 | Guide | Description |
 |---|---|
 | [Claims & Verification](CLAIMS.md) | What IshAstra proves vs. external certifications & merchant steps |
+| [Examples & Quickstart Demo](examples/README.md) | Sample scopes, assessment profiles, Compose stack, and `npm run demo` |
 | [Architecture](ARCHITECTURE.md) | Active Node.js 22 / Express 5 / PostgreSQL / Firebase architecture |
 | [Deployment Guide](DEPLOYMENT.md) | Environment setup, Drizzle PostgreSQL push, Docker, backups, and go-live checks |
-| [Security Policy](SECURITY.md) | Vulnerability disclosure, security controls, and operator checklist |
-| [Contributing](CONTRIBUTING.md) | Local dev workflow, DCO sign-off, coding & security standards |
+| [Security Policy](SECURITY.md) | Vulnerability disclosure, audit & bounty status, controls, and operator checklist |
+| [Contributing & Good First Issues](CONTRIBUTING.md) | Local dev workflow, tests, DCO sign-off, and [.github/GOOD_FIRST_ISSUES.md](.github/GOOD_FIRST_ISSUES.md) |
+| [Governance](GOVERNANCE.md) | Project decision-making, maintainer path, and release process |
 | [Roadmap](ROADMAP.md) | Delivered v4.0.2 milestones and upcoming 2027 goals |
 | [Docs Index](docs/index.md) | Extended platform and compliance guides |
 

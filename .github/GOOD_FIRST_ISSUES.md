@@ -1,101 +1,61 @@
-# Good first issues
+# Good First Issues
 
-Ten self-contained tasks, each under a day, each with an observable acceptance
-criterion. Copy one into a GitHub issue (title + body) when the repository is
-public. None of them require understanding the whole platform.
+Self-contained starter tasks for new contributors, each scoped under a day with clear acceptance criteria and local verification via `npm test`. See [CONTRIBUTING.md](../CONTRIBUTING.md) and [GOVERNANCE.md](../GOVERNANCE.md) before opening a pull request.
 
 ---
 
-### 1. Machine-readable output for bundle verification
+### 1. Webhook Signing Example & Integration Test
 
-`ishastra bundle --verify` prints one human-readable line, which makes it
-awkward in CI. Add `--json` that prints the verified manifest (job id, file
-count, `created_at`, key id) as a single JSON object, and document the exit
-codes.
+`docs/api/webhooks.md` documents the `X-Ishastra-Signature` HMAC-SHA256 verification flow in Node.js, but there is no standalone verification example under `examples/scripts/`.
 
-- Files: `src/ishastra/cli.py` (`_run_bundle`), `tests/unit/test_bundle.py`
-- Done when: a test asserts the JSON keys on a valid bundle and that a tampered
-  bundle still exits non-zero with no JSON on stdout.
+- **Files:** new `examples/scripts/verify-webhook.mjs`, `examples/README.md`
+- **Done when:** running the script verifies a sample webhook payload against `X-Ishastra-Signature`, rejects a tampered body with exit code `1`, and is covered by a `node:test` case.
 
-### 2. Teams payload next to the Slack blocks
+### 2. Splunk / Elastic SIEM Mapping Preset
 
-`notify_job_finished` builds `text` + `blocks` for Slack, which other receivers
-ignore. Add a `MessageCard`-style `sections` array for Microsoft Teams in the
-same body, following the same pattern.
+`GET /api/audit/export` emits NDJSON and CEF audit streams. Add a documented Elastic Common Schema (ECS) mapping template under `examples/siem/`.
 
-- Files: `src/ishastra/monitor.py`, `tests/unit/test_job_notifications.py`
-- Done when: the payload keeps the existing fields untouched and the test
-  asserts the Teams section renders target, job, verdict and finding count.
+- **Files:** `examples/siem/ecs-mapping.json`, `examples/README.md`
+- **Done when:** fields emitted by `formatAuditAsNdjson()` (`timestamp`, `event`, `actor`, `target`, `chain_hash`) map cleanly in the JSON index template and pass JSON syntax checks.
 
-### 3. Pre-commit configuration
+### 3. Additional Scope Gate Edge-Case Unit Tests
 
-There is no `.pre-commit-config.yaml`, so contributors discover formatting rules
-only after CI fails.
+Expand `tests/scope_gate.test.js` to cover CIDR IPv4 ranges combined with wildcard exclusions and multi-port authorization lists.
 
-- Files: new `.pre-commit-config.yaml`
-- Done when: `pre-commit run --all-files` passes locally and pins ruff and mypy
-  to the same versions CI uses.
+- **Files:** `tests/scope_gate.test.js`
+- **Done when:** `npm test` verifies CIDR host matching, `exclude` precedence over wildcard includes, and rejected non-integer ports.
 
-### 4. Devcontainer
+### 4. Nepali Translation Parity Check in `npm run lint`
 
-Make "clone and run the tests" one click without installing Python 3.12 or the
-scanner binaries.
+Ensure every key in `I18N.ui.en` inside `public/app.js` also exists in `I18N.ui.ne` so the bilingual switcher never falls back unexpectedly.
 
-- Files: new `.devcontainer/devcontainer.json`
-- Done when: the container builds from the repo `Dockerfile`, runs `pytest -q`
-  out of the box, and the README dev section links to it.
+- **Files:** `package.json` or `tests/i18n.test.js`
+- **Done when:** `npm test` asserts 100% key parity between `I18N.ui.en` and `I18N.ui.ne`.
 
-### 5. Replace placeholder docs metadata
+### 5. Devcontainer for One-Click Node.js 22 + PostgreSQL Setup
 
-`mkdocs.yml` ships a placeholder analytics id (`G-XXXXXXXXXX`) and social links
-that may not exist. Either wire real values or remove them, so the published
-site does not look abandoned.
+Provide a `.devcontainer/devcontainer.json` so contributors can open the workspace with Node.js 22 and PostgreSQL ready.
 
-- Files: `mkdocs.yml`
-- Done when: `mkdocs build --strict` passes and no placeholder strings remain.
+- **Files:** new `.devcontainer/devcontainer.json`
+- **Done when:** opening the workspace installs dependencies cleanly and runs `npm test` out of the box.
 
-### 6. Property test: inheritance can only narrow
+### 6. Custom Dark-Mode High-Contrast Token Check
 
-`Scope.inherited_from` intersects includes and unions exclusions, so it must
-never widen an authorization. That invariant is asserted only by example tests.
+Audit `public/design-tokens.css` contrast ratios for muted badge and secondary border tokens in `[data-theme="dark"]` against WCAG AA (`>= 4.5:1`).
 
-- Files: `tests/unit/test_scope*.py` (hypothesis is already a dev dependency)
-- Done when: a property test generates scopes and asserts every destination
-  allowed by the child is also allowed by the parent.
+- **Files:** `public/design-tokens.css`
+- **Done when:** all badge text/background pairs meet AA contrast without altering the Obsidian Dark surface palette.
 
-### 7. Document verification exit codes
+### 7. Additional Regional Example Scopes
 
-Operators scripting against the CLI need to distinguish "invalid signature" from
-"member tampered" from "key unknown" without parsing prose.
+Expand `examples/scopes/` with annotated sample scopes for Singapore MAS TRM and India RBI/CERT-In engagements.
 
-- Files: `docs/api/*`, `src/ishastra/cli.py` help text
-- Done when: each `BundleError` path maps to a documented exit code and a test
-  covers at least two of them.
+- **Files:** new `examples/scopes/mas-trm.scope.json`, `examples/README.md`
+- **Done when:** `loadScopeFromFile()` validates each example scope in `tests/scope_gate.test.js`.
 
-### 8. `make docs`
+### 8. License Expiration Helper Test Coverage
 
-The Makefile builds and tests the code but not the documentation, so a broken
-nav is only discovered in CI.
+Add explicit edge-case unit assertions for clock skew and plan capability flags (`ptaas_workflow`, `asia_compliance_packs`) in `tests/permissions_security.test.js`.
 
-- Files: `Makefile`
-- Done when: `make docs` builds the site with the same command as
-  `.github/workflows/docs.yml`.
-
-### 9. Minimal third-party adapter example
-
-The plugin entry-point contract is documented but there is no runnable example
-package.
-
-- Files: `examples/adapter-hello/` (add `pyproject.toml` and `README.md` around the existing module)
-- Done when: installing it into a demo venv makes the adapter appear in
-  `/api/adapters`, and the README shows the exact install and run commands.
-
-### 10. Helm resources for the real free tier
-
-Oracle halved the Always Free Arm allowance to 2 OCPU / 12 GB, but the chart's
-default requests still assume the old 4 OCPU / 24 GB shape.
-
-- Files: `deploy/helm/ishastra/values.yaml`
-- Done when: the default requests fit one 2 OCPU / 12 GB node and
-  `helm template` renders with the documented `docs/deployment/free-tier.md`
-  sizing.
+- **Files:** `tests/permissions_security.test.js`
+- **Done when:** `npm test` covers every plan tier in `COMMERCIAL_PLANS` without regressions.

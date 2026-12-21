@@ -68,8 +68,47 @@ const I18N = {
       settings: ['Settings', 'Residency, TOTP MFA, native integrations & API keys'],
     },
     connected: 'API Connected',
-    authNeeded: 'API Key Required',
+    authNeeded: 'Sign in required',
     offline: 'API Unreachable',
+    ui: {
+      tagline: 'Authorized Assurance',
+      navSecWorkspace: 'Workspace',
+      navSecConfiguration: 'Configuration',
+      navSecCompliance: 'Compliance',
+      navSecSettings: 'Settings',
+      authBannerTitle: 'Connect your workspace',
+      authBannerDesc: 'Sign in with Google to inspect Cloud SQL audit chains, compliance packs, Trust Passports, and run scope-gated checks.',
+      signInBtn: 'Sign in with Google',
+      apiKeyShortcut: 'Use API Key',
+      kpiAssessments: 'Assessments',
+      kpiFindings: 'Open Findings',
+      kpiTargets: 'Tracked Targets',
+      kpiCompliance: 'Compliance Score',
+      calloutTitle: 'Supply-Chain Trust Passport & 6-Hour Emergency Roll-Call',
+      slaBadge: '6h SLA Readiness',
+      calloutDesc: 'Built for shared data-center outages, zero-day CVEs, and CERT-In / NRB / NTA response SLAs.',
+      openTrustBoard: 'Open Trust Board',
+      issuePermit: 'Issue Testing Permit',
+      quickActionsTitle: 'Quick Actions',
+      actNewAssessment: 'New Assessment',
+      actNewAssessmentDesc: 'Run a scope-gated security check with time budget',
+      actCreatePolicy: 'Create Policy',
+      actCreatePolicyDesc: 'Define assessment scope and port constraints',
+      actDefineScope: 'Define Scope',
+      actDefineScopeDesc: 'Register written authorization and verify Scope Gate',
+      actAddTenant: 'Add Tenant',
+      actAddTenantDesc: 'Onboard an isolated organization workspace',
+      recentActivityTitle: 'Recent Activity',
+      viewAll: 'View all',
+      noActivityYet: 'No activity yet',
+      noActivityDesc: 'Run an assessment or sign in to inspect recent audit activity.',
+      runAssessmentBtn: 'Run Assessment',
+      trendsTitle: 'Finding Trends',
+      period7d: 'Last 7 days',
+      period30d: 'Last 30 days',
+      period90d: 'Last 90 days',
+      trustMatrixTitle: 'Verification Guarantees & Scope Boundaries',
+    },
   },
   ne: {
     brand: 'इशअस्त्र',
@@ -111,13 +150,56 @@ const I18N = {
       settings: ['सेटिङहरू', 'डाटा रेजिडेन्सी, TOTP MFA, एकीकरण र API कुञ्जी'],
     },
     connected: 'API जडित',
-    authNeeded: 'API कुञ्जी आवश्यक',
+    authNeeded: 'लग-इन आवश्यक',
     offline: 'API उपलब्ध छैन',
+    ui: {
+      tagline: 'अधिकृत सुरक्षा प्लेटफर्म',
+      navSecWorkspace: 'कार्यक्षेत्र',
+      navSecConfiguration: 'संरचना',
+      navSecCompliance: 'अनुपालन',
+      navSecSettings: 'सेटिङहरू',
+      authBannerTitle: 'तपाईंको कार्यक्षेत्र जडान गर्नुहोस्',
+      authBannerDesc: 'Cloud SQL अडिट चेन, अनुपालन प्रमाण बन्डल, ट्रस्ट पासपोर्ट र सुरक्षित परीक्षण सञ्चालन गर्न Google बाट साइन इन गर्नुहोस्।',
+      signInBtn: 'Google बाट साइन इन गर्नुहोस्',
+      apiKeyShortcut: 'API कुञ्जी प्रयोग गर्नुहोस्',
+      kpiAssessments: 'मूल्याङ्कनहरू',
+      kpiFindings: 'खुला जोखिमहरू',
+      kpiTargets: 'निगरानी लक्ष्यहरू',
+      kpiCompliance: 'अनुपालन स्कोर',
+      calloutTitle: 'आपूर्ति शृङ्खला ट्रस्ट पासपोर्ट र ६-घण्टे आपतकालीन रोल-कल',
+      slaBadge: '६-घण्टे SLA तयारी',
+      calloutDesc: 'साझा डाटा-सेन्टर समस्या, zero-day CVE र CERT-In / NRB / NTA समयसीमा अनुपालनका लागि निर्मित।',
+      openTrustBoard: 'ट्रस्ट बोर्ड खोल्नुहोस्',
+      issuePermit: 'परीक्षण अनुमति जारी गर्नुहोस्',
+      quickActionsTitle: 'द्रुत कार्यहरू',
+      actNewAssessment: 'नयाँ मूल्याङ्कन',
+      actNewAssessmentDesc: 'समय सीमासहित अधिकृत लक्ष्यमा सुरक्षित जाँच चलाउनुहोस्',
+      actCreatePolicy: 'नीति सिर्जना गर्नुहोस्',
+      actCreatePolicyDesc: 'मूल्याङ्कन दायरा र पोर्ट नियम परिभाषित गर्नुहोस्',
+      actDefineScope: 'दायरा परिभाषित गर्नुहोस्',
+      actDefineScopeDesc: 'लिखित अनुमति दर्ता गरी Scope Gate परीक्षण गर्नुहोस्',
+      actAddTenant: 'टेनेन्ट थप्नुहोस्',
+      actAddTenantDesc: 'नयाँ संस्था कार्यक्षेत्र सुरु गर्नुहोस्',
+      recentActivityTitle: 'हालका गतिविधिहरू',
+      viewAll: 'सबै हेर्नुहोस्',
+      noActivityYet: 'अहिलेसम्म गतिविधि छैन',
+      noActivityDesc: 'अडिट गतिविधि हेर्न साइन इन गर्नुहोस् वा पहिलो मूल्याङ्कन चलाउनुहोस्।',
+      runAssessmentBtn: 'मूल्याङ्कन सुरु गर्नुहोस्',
+      trendsTitle: 'जोखिम प्रवृत्ति',
+      period7d: 'पछिल्लो ७ दिन',
+      period30d: 'पछिल्लो ३० दिन',
+      period90d: 'पछिल्लो ९० दिन',
+      trustMatrixTitle: 'प्रमाणीकरण ग्यारेन्टी र दायरा सीमाहरू',
+    },
   },
 };
 
 function t() {
   return I18N[state.lang] || I18N.en;
+}
+
+function isSignedOutGate() {
+  return isAuthRequired() && !getCurrentUser() && !state.apiKey;
 }
 
 // ============================================================================
@@ -151,8 +233,8 @@ async function apiFetch(url, options = {}) {
   });
   const res = await fetch(url, { ...options, headers });
   const data = await res.json().catch(() => null);
-  if (res.status === 401) {
-    if (isAuthRequired() && !getCurrentUser() && !state.apiKey) {
+  if (res.status === 401 && !options.silentAuth) {
+    if (isSignedOutGate()) {
       openModal('modal-signin');
     } else {
       showToast('Sign in with Google or enter a valid API key under Settings → API Keys.', 'warning', 'Authentication Required');
@@ -212,6 +294,7 @@ function showToast(message, type = 'info', title = null) {
   toast.className = `toast toast-${type}`;
   toast.setAttribute('role', 'alert');
   toast.innerHTML = `
+    <span class="toast-dot" aria-hidden="true"></span>
     <div class="toast-content">
       ${title ? `<div class="toast-title">${escapeHtml(title)}</div>` : ''}
       <div class="toast-message">${escapeHtml(message)}</div>
@@ -272,16 +355,24 @@ function applyTheme() {
 
 function applyLanguage() {
   const dict = t();
-  const brandEl = document.querySelector('.brand-name');
-  if (brandEl) brandEl.textContent = dict.brand;
+  document.querySelectorAll('.brand-name').forEach((el) => { el.textContent = dict.brand; });
   const langBtn = document.getElementById('lang-toggle');
   if (langBtn) langBtn.textContent = dict.langSwitch;
+  const mobileLangBtn = document.getElementById('mobile-lang-toggle');
+  if (mobileLangBtn) mobileLangBtn.textContent = dict.langSwitch;
   document.documentElement.setAttribute('lang', state.lang === 'ne' ? 'ne' : 'en');
   document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
     const label = btn.querySelector('.nav-label');
     if (label && dict.nav[btn.dataset.view]) label.textContent = dict.nav[btn.dataset.view];
   });
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.dataset.i18n;
+    if (dict.ui && dict.ui[key]) el.textContent = dict.ui[key];
+  });
   updatePageHeader(state.currentView);
+  if (isSignedOutGate() && state.currentView === 'dashboard') {
+    renderSignedOutDashboardPreview();
+  }
 }
 
 function toggleLanguage() {
@@ -299,7 +390,6 @@ function updatePageHeader(viewId) {
   const pair = t().pages[viewId] || t().pages.dashboard;
   setElementText('page-title', pair[0]);
   setElementText('page-description', pair[1]);
-  setElementText('mobile-view-title', pair[0]);
 }
 
 function switchView(viewId) {
@@ -321,6 +411,19 @@ function switchView(viewId) {
 }
 
 async function loadViewData(viewId) {
+  if (isSignedOutGate() && viewId !== 'dashboard') {
+    if (viewId === 'settings') {
+      renderApiKeys([]);
+      return;
+    }
+    showToast(
+      state.lang === 'ne'
+        ? 'प्रत्यक्ष कार्यक्षेत्र रेकर्ड हेर्न Google बाट साइन इन गर्नुहोस् वा API कुञ्जी प्रयोग गर्नुहोस्।'
+        : 'Sign in with Google or enter an API key in Settings to view live workspace records.',
+      'info'
+    );
+    return;
+  }
   try {
     switch (viewId) {
       case 'dashboard': await loadDashboard(); break;
@@ -348,7 +451,103 @@ async function loadViewData(viewId) {
 // ============================================================================
 // DASHBOARD
 // ============================================================================
+function renderSignedOutDashboardPreview() {
+  const banner = document.getElementById('auth-banner');
+  if (banner) banner.hidden = false;
+  const isNe = state.lang === 'ne';
+  setElementText('kpi-assessments', '0');
+  setElementText('kpi-assessments-trend', isNe ? 'साइन इन आवश्यक' : 'Sign in to view runs');
+  setElementText('kpi-findings', '0');
+  setElementText('kpi-findings-trend', isNe ? 'रिटेस्ट क्रेडिट सक्रिय' : 'Retest credits active');
+  setElementText('kpi-targets', '0');
+  setElementText('kpi-targets-trend', isNe ? 'नेपाल अन-प्रिम' : 'nepal-onprem');
+  setElementText('kpi-compliance', '—');
+  setElementText('kpi-compliance-trend', 'NTA · NRB · NCSP');
+  renderTrendsSvg([
+    { bucket: isNe ? 'दिन १' : 'Day 1', observations: 0 },
+    { bucket: isNe ? 'दिन १५' : 'Day 15', observations: 0 },
+    { bucket: isNe ? 'आज' : 'Today', observations: 0 },
+  ]);
+  const trustEl = document.getElementById('dashboard-trust-panel');
+  if (trustEl) {
+    renderTrustMatrixContent(trustEl, {
+      proves: [
+        'Default-deny Scope Gate blocks unauthorized hosts and private/loopback SSRF ranges.',
+        'Tamper-evident SHA-256 hash-chained audit trail with PostgreSQL advisory lock serialization.',
+        'HMAC-SHA256 signed evidence packs, offline Trust Passports, and time-boxed Safe-Harbor Permits.',
+      ],
+      does_not_prove: [
+        'Does not replace independent manual penetration testing for regulated sign-offs.',
+        'Outbound live header checks require explicit authorization and non-airgapped egress.',
+        'Zero-day business logic vulnerabilities require human validation in PTaaS Reviews.',
+      ],
+    });
+  }
+}
+
+function renderTrustMatrixContent(el, data) {
+  el.innerHTML = `
+    <div class="trust-matrix-grid">
+      <div>
+        <h3 class="trust-col-title proves">What IshAstra Proves</h3>
+        <ul class="trust-list">
+          ${(data.proves || []).map((p) => `<li><span class="trust-list-marker" aria-hidden="true">✓</span><span>${escapeHtml(p)}</span></li>`).join('')}
+        </ul>
+      </div>
+      <div>
+        <h3 class="trust-col-title limits">Scope Boundaries</h3>
+        <ul class="trust-list">
+          ${(data.does_not_prove || []).map((p) => `<li><span class="trust-list-marker" aria-hidden="true">–</span><span>${escapeHtml(p)}</span></li>`).join('')}
+        </ul>
+      </div>
+    </div>
+  `;
+}
+
+function renderTrendsSvg(buckets) {
+  const container = document.getElementById('trends-chart');
+  if (!container || !buckets.length) return;
+  const max = Math.max(1, ...buckets.map((b) => b.observations || 0));
+  const width = Math.max(container.clientWidth || 640, 320);
+  const height = 210;
+  const pad = { top: 18, right: 16, bottom: 30, left: 36 };
+  const cw = width - pad.left - pad.right;
+  const ch = height - pad.top - pad.bottom;
+  const x = (i) => pad.left + (buckets.length === 1 ? cw / 2 : (i / (buckets.length - 1)) * cw);
+  const y = (v) => pad.top + ch - (v / max) * ch;
+  const pts = buckets.map((b, i) => `${x(i).toFixed(1)},${y(b.observations || 0).toFixed(1)}`).join(' ');
+  const areaPts = `${x(0).toFixed(1)},${(pad.top + ch).toFixed(1)} ${pts} ${x(buckets.length - 1).toFixed(1)},${(pad.top + ch).toFixed(1)}`;
+  const midVal = Math.round(max / 2);
+  container.innerHTML = `
+    <svg width="100%" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Finding trend">
+      <defs>
+        <linearGradient id="trend-area-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--brand-gold)" stop-opacity="0.18"/>
+          <stop offset="100%" stop-color="var(--brand-gold)" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <line x1="${pad.left}" y1="${pad.top}" x2="${width - pad.right}" y2="${pad.top}" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
+      <line x1="${pad.left}" y1="${pad.top + ch / 2}" x2="${width - pad.right}" y2="${pad.top + ch / 2}" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
+      <line x1="${pad.left}" y1="${pad.top + ch}" x2="${width - pad.right}" y2="${pad.top + ch}" stroke="var(--border-medium)" />
+      <polygon points="${areaPts}" fill="url(#trend-area-grad)" />
+      <polyline points="${pts}" fill="none" stroke="var(--brand-gold)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+      ${buckets.length <= 32 ? buckets.map((b, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(b.observations || 0).toFixed(1)}" r="2.5" fill="var(--bg-surface)" stroke="var(--brand-gold)" stroke-width="1.5" />`).join('') : ''}
+      <text x="${pad.left - 8}" y="${pad.top + 4}" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${max}</text>
+      <text x="${pad.left - 8}" y="${pad.top + ch / 2 + 4}" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${midVal}</text>
+      <text x="${pad.left - 8}" y="${pad.top + ch + 3}" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">0</text>
+      <text x="${pad.left}" y="${height - 8}" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${escapeHtml(buckets[0].bucket)}</text>
+      <text x="${width - pad.right}" y="${height - 8}" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${escapeHtml(buckets[buckets.length - 1].bucket)}</text>
+    </svg>
+  `;
+}
+
 async function loadDashboard() {
+  if (isSignedOutGate()) {
+    renderSignedOutDashboardPreview();
+    return;
+  }
+  const banner = document.getElementById('auth-banner');
+  if (banner) banner.hidden = true;
   await Promise.all([loadDashboardKPIs(), loadRecentActivity(), loadTrendsChart(), loadTrustPanel()]);
 }
 
@@ -372,9 +571,8 @@ async function loadDashboardKPIs() {
   const dashRcBadge = document.getElementById('dash-rollcall-badge');
   if (dashRcBadge) {
     dashRcBadge.textContent = data.active_rollcalls > 0
-      ? `${data.active_rollcalls} Active Roll-Call (${pendingRc} pending)`
-      : `${data.passports_verified || 0}/${data.passports_total || 0} Passports Verified`;
-    dashRcBadge.className = `badge ${pendingRc > 0 ? 'severity-high' : 'severity-low'}`;
+      ? `${data.active_rollcalls} active roll-call · ${pendingRc} pending`
+      : `${data.passports_verified || 0}/${data.passports_total || 0} passports verified`;
   }
   setElementText(
     'dash-rollcall-summary',
@@ -385,7 +583,7 @@ async function loadDashboardKPIs() {
 async function loadRecentActivity() {
   const container = document.getElementById('activity-list');
   if (!container) return;
-  const data = await apiFetch('/api/audit?limit=8');
+  const data = await apiFetch('/api/audit?limit=6');
   if (!data.audit_logs?.length) {
     container.innerHTML = '<div class="empty-state"><p>No activity yet.</p></div>';
     return;
@@ -409,50 +607,14 @@ async function loadTrendsChart() {
   const period = document.getElementById('trends-period')?.value || '30d';
   const days = period === '7d' ? 7 : period === '90d' ? 90 : 30;
   const data = await apiFetch(`/api/findings/trends?days=${days}`);
-  const buckets = data.buckets || [];
-  if (!buckets.length) return;
-  const max = Math.max(1, ...buckets.map((b) => b.observations || 0));
-  const width = container.clientWidth || 640;
-  const height = 220;
-  const pad = { top: 18, right: 20, bottom: 32, left: 40 };
-  const cw = width - pad.left - pad.right;
-  const ch = height - pad.top - pad.bottom;
-  const x = (i) => pad.left + (buckets.length === 1 ? cw / 2 : (i / (buckets.length - 1)) * cw);
-  const y = (v) => pad.top + ch - (v / max) * ch;
-  const pts = buckets.map((b, i) => `${x(i)},${y(b.observations || 0)}`).join(' ');
-  container.innerHTML = `
-    <svg width="100%" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Finding trend">
-      <line x1="${pad.left}" y1="${pad.top + ch}" x2="${width - pad.right}" y2="${pad.top + ch}" stroke="var(--border-subtle)" />
-      <line x1="${pad.left}" y1="${pad.top}" x2="${pad.left}" y2="${pad.top + ch}" stroke="var(--border-subtle)" />
-      <polyline points="${pts}" fill="none" stroke="var(--color-primary, #0f766e)" stroke-width="2" />
-      <text x="${pad.left - 8}" y="${pad.top + 4}" text-anchor="end" font-size="11" fill="var(--text-tertiary)">${max}</text>
-      <text x="${pad.left - 8}" y="${pad.top + ch}" text-anchor="end" font-size="11" fill="var(--text-tertiary)">0</text>
-      <text x="${pad.left}" y="${height - 10}" font-size="11" fill="var(--text-tertiary)">${escapeHtml(buckets[0].bucket)}</text>
-      <text x="${width - pad.right}" y="${height - 10}" text-anchor="end" font-size="11" fill="var(--text-tertiary)">${escapeHtml(buckets[buckets.length - 1].bucket)}</text>
-    </svg>
-  `;
+  renderTrendsSvg(data.buckets || []);
 }
 
 async function loadTrustPanel() {
   const el = document.getElementById('dashboard-trust-panel');
   if (!el) return;
   const data = await apiFetch('/api/trust');
-  el.innerHTML = `
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-4);">
-      <div>
-        <h3 style="margin-bottom: var(--space-2); color: var(--color-success, #059669);">What IshAstra Proves</h3>
-        <ul style="padding-left: 1.2rem; display: grid; gap: 0.35rem; font-size: var(--text-sm);">
-          ${data.proves.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}
-        </ul>
-      </div>
-      <div>
-        <h3 style="margin-bottom: var(--space-2); color: var(--color-warning, #b45309);">What IshAstra Does NOT Prove Yet</h3>
-        <ul style="padding-left: 1.2rem; display: grid; gap: 0.35rem; font-size: var(--text-sm);">
-          ${data.does_not_prove.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}
-        </ul>
-      </div>
-    </div>
-  `;
+  renderTrustMatrixContent(el, data);
 }
 
 // ============================================================================
@@ -490,6 +652,10 @@ async function loadAssessments() {
 }
 
 async function openAssessmentModal() {
+  if (isSignedOutGate()) {
+    openModal('modal-signin');
+    return;
+  }
   const sel = document.getElementById('assess-policy');
   if (sel) {
     const data = await apiFetch('/api/policies').catch(() => ({ items: [] }));
@@ -523,17 +689,17 @@ async function openAssessmentDetail(jobId) {
   const job = await apiFetch(`/api/assess/${encodeURIComponent(jobId)}`);
   container.innerHTML = `
     <p><strong>Target:</strong> <code>${escapeHtml(job.target)}</code> · <strong>Profile:</strong> ${escapeHtml(job.profile)} (${job.time_budget_s}s budget)</p>
-    <p style="margin-top: var(--space-2);"><strong>Verdict:</strong> ${escapeHtml(job.verdict)}</p>
-    <p style="margin-top: var(--space-2);"><strong>BS Date:</strong> ${escapeHtml(job.bs_date || '--')} · <strong>Residency:</strong> ${escapeHtml(job.residency_region || '--')}</p>
-    <h3 style="margin-top: var(--space-4);">Adapter Checks (${job.coverage?.ok || 0}/${job.coverage?.total || 0})</h3>
-    <ul style="padding-left: 1.2rem; margin-top: var(--space-2); font-size: var(--text-sm);">
+    <p class="section-gap-xs"><strong>Verdict:</strong> ${escapeHtml(job.verdict)}</p>
+    <p class="section-gap-xs"><strong>BS Date:</strong> ${escapeHtml(job.bs_date || '--')} · <strong>Residency:</strong> ${escapeHtml(job.residency_region || '--')}</p>
+    <h3 class="section-gap-md">Adapter Checks (${job.coverage?.ok || 0}/${job.coverage?.total || 0})</h3>
+    <ul class="detail-list">
       ${(job.coverage?.adapters || []).map((a) => `<li><strong>${escapeHtml(a.adapter)}</strong>: ${escapeHtml(a.state.toUpperCase())} (${a.elapsed_ms}ms) — ${escapeHtml(a.detail)}</li>`).join('')}
     </ul>
-    <div style="margin-top: var(--space-4); display: flex; gap: var(--space-3); flex-wrap: wrap;">
+    <div class="inline-actions section-gap-md">
       <button class="btn btn-secondary btn-sm" id="btn-dl-sarif">Download SARIF</button>
       <button class="btn btn-secondary btn-sm" id="btn-dl-ci">View CI Summary</button>
     </div>
-    <pre id="ci-summary-pre" hidden style="margin-top: var(--space-3); font-size: var(--text-xs); background: var(--bg-hover); padding: var(--space-3); border-radius: var(--radius-sm); overflow: auto;"></pre>
+    <pre id="ci-summary-pre" class="ci-summary-pre" hidden></pre>
   `;
   container.querySelector('#btn-dl-sarif')?.addEventListener('click', async () => {
     const sarif = await apiFetch(`/api/assess/${encodeURIComponent(job.id)}/sarif`);
@@ -695,6 +861,10 @@ async function loadPolicies() {
 }
 
 async function openPolicyModal() {
+  if (isSignedOutGate()) {
+    openModal('modal-signin');
+    return;
+  }
   const sel = document.getElementById('policy-tenant');
   if (sel) {
     const data = await apiFetch('/api/tenants').catch(() => ({ items: [] }));
@@ -736,17 +906,17 @@ async function loadScopes() {
     return;
   }
   if (badge) { badge.textContent = 'AUTHORIZED'; badge.className = 'badge severity-low'; }
-  const chips = (arr) => (arr || []).length ? arr.map((h) => `<span class="badge tag-neutral" style="margin-right: 0.35rem;">${escapeHtml(h)}</span>`).join('') : '<span class="card-subtitle">none</span>';
+  const chips = (arr) => (arr || []).length ? arr.map((h) => `<span class="badge tag-neutral">${escapeHtml(h)}</span>`).join(' ') : '<span class="card-subtitle">none</span>';
   container.innerHTML = `
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4);">
-      <div><strong>Program:</strong><div>${escapeHtml(data.program)}</div></div>
-      <div><strong>Authorized By:</strong><div>${escapeHtml(data.authorized_by)}</div></div>
-      <div><strong>Reference:</strong><div><code>${escapeHtml(data.authorization_ref)}</code></div></div>
-      <div><strong>Residency:</strong><div><code>${escapeHtml(data.residency_region)}</code></div></div>
+    <div class="scope-meta-grid">
+      <div><div class="scope-meta-label">Program</div><div class="scope-meta-value">${escapeHtml(data.program)}</div></div>
+      <div><div class="scope-meta-label">Authorized By</div><div class="scope-meta-value">${escapeHtml(data.authorized_by)}</div></div>
+      <div><div class="scope-meta-label">Reference</div><div class="scope-meta-value"><code>${escapeHtml(data.authorization_ref)}</code></div></div>
+      <div><div class="scope-meta-label">Residency</div><div class="scope-meta-value"><code>${escapeHtml(data.residency_region)}</code></div></div>
     </div>
-    <p style="margin-bottom: var(--space-2);"><strong>In Scope:</strong> ${chips(data.include)}</p>
-    <p style="margin-bottom: var(--space-2);"><strong>Excluded:</strong> ${chips(data.exclude)}</p>
-    <p><strong>Allowed Ports:</strong> <code>${escapeHtml((data.allowed_ports || []).join(', '))}</code></p>
+    <p class="section-gap-xs"><strong>In Scope:</strong> ${chips(data.include)}</p>
+    <p class="section-gap-xs"><strong>Excluded:</strong> ${chips(data.exclude)}</p>
+    <p class="section-gap-xs"><strong>Allowed Ports:</strong> <code>${escapeHtml((data.allowed_ports || []).join(', '))}</code></p>
   `;
   const prog = document.getElementById('scope-program');
   if (prog) {
@@ -883,7 +1053,7 @@ async function loadAudit() {
       <td><span class="badge ${String(item.event || '').includes('denied') ? 'severity-high' : 'tag-info'}">${escapeHtml(item.event)}</span></td>
       <td>${escapeHtml(item.actor || item.tenant_id || 'system')}</td>
       <td><code>${escapeHtml(item.target || '--')}</code></td>
-      <td style="font-family: var(--font-mono); font-size: var(--text-xs); max-width: 320px; word-break: break-all;">${escapeHtml(item.reason || item.profile || item.status || '')}</td>
+      <td class="audit-detail-cell">${escapeHtml(item.reason || item.profile || item.status || '')}</td>
       <td><code>${escapeHtml(String(item.chain_hash || '').slice(0, 12))}…</code></td>
     </tr>
   `).join('');
@@ -900,10 +1070,10 @@ async function loadCompliance() {
   const frameworks = data.frameworks || [];
   container.innerHTML = `
     <div class="kpi-row">
-      <article class="kpi-card"><div class="kpi-header"><span class="kpi-label">Frameworks</span></div><div class="kpi-value">${data.frameworks_count}</div><div class="kpi-trend">${data.accuracy_verified ? 'Accuracy Verified ✓' : 'Check warnings'}</div></article>
+      <article class="kpi-card"><div class="kpi-header"><span class="kpi-label">Frameworks</span></div><div class="kpi-value">${data.frameworks_count}</div><div class="kpi-trend">${data.accuracy_verified ? 'Accuracy verified' : 'Check warnings'}</div></article>
       <article class="kpi-card"><div class="kpi-header"><span class="kpi-label">Controls</span></div><div class="kpi-value">${data.controls_count}</div><div class="kpi-trend">${escapeHtml(state.lang === 'ne' ? data.bs_date_ne : data.bs_date_en)}</div></article>
-      <article class="kpi-card"><div class="kpi-header"><span class="kpi-label">Passing</span></div><div class="kpi-value">${data.passing_count}</div></article>
-      <article class="kpi-card"><div class="kpi-header"><span class="kpi-label">Failing / Pending</span></div><div class="kpi-value">${data.failing_count} / ${data.pending_count || 0}</div></article>
+      <article class="kpi-card"><div class="kpi-header"><span class="kpi-label">Passing</span></div><div class="kpi-value">${data.passing_count}</div><div class="kpi-trend">Verified checks</div></article>
+      <article class="kpi-card"><div class="kpi-header"><span class="kpi-label">Failing / Pending</span></div><div class="kpi-value">${data.failing_count} / ${data.pending_count || 0}</div><div class="kpi-trend">Requires attention</div></article>
     </div>
     ${frameworks.map((fw) => `
       <section class="card">
@@ -912,14 +1082,14 @@ async function loadCompliance() {
             <h2 class="card-title">${escapeHtml(state.lang === 'ne' ? fw.name_ne : fw.name)} <span class="badge tag-neutral">${escapeHtml(fw.jurisdiction)}</span></h2>
             <p class="card-subtitle">${escapeHtml(fw.version)} · ${escapeHtml(fw.cadence)}</p>
           </div>
-          <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
+          <div class="inline-actions">
             <span class="badge ${fw.coverage >= 70 ? 'severity-low' : 'severity-medium'}">${fw.coverage}%</span>
             <button class="btn btn-secondary btn-sm" data-export-fw="${escapeHtml(fw.id)}">Export Evidence Pack</button>
           </div>
         </header>
         <div class="card-body">
-          <p class="card-subtitle" style="margin-bottom: var(--space-2);"><strong>Regulator / Licensing Note:</strong> ${escapeHtml(fw.provider_licensing)}</p>
-          <div class="table-wrapper">
+          <p class="card-subtitle section-gap-xs"><strong>Regulator / Licensing Note:</strong> ${escapeHtml(fw.provider_licensing)}</p>
+          <div class="table-wrapper section-gap-sm">
             <table class="data-table">
               <thead><tr><th>Clause</th><th>Control</th><th>Frequency</th><th>Status</th><th>Rationale</th></tr></thead>
               <tbody>
@@ -1051,7 +1221,7 @@ async function loadPtaas() {
       <td><span class="badge ${r.status === 'verified' ? 'severity-low' : 'tag-neutral'}">${escapeHtml(r.status)}</span></td>
       <td>${escapeHtml(r.exploitability_notes || 'Pending manual validation')}</td>
       <td><code>${r.attestation_hash ? escapeHtml(r.attestation_hash.slice(0, 14)) + '…' : '—'}</code></td>
-      <td style="display: flex; gap: 0.25rem; flex-wrap: wrap;">
+      <td class="cell-actions">
         <button class="btn btn-secondary btn-sm" data-rev-status="verified" data-rev-id="${escapeHtml(r.id)}">Sign Off</button>
         <button class="btn btn-ghost btn-sm" data-rev-status="retest_requested" data-rev-id="${escapeHtml(r.id)}">Retest</button>
       </td>
@@ -1084,11 +1254,11 @@ async function loadPartnersAndPlans() {
   const grid = document.getElementById('plans-grid');
   if (grid) {
     grid.innerHTML = (plansData.plans || []).map((p) => `
-      <article class="card" style="padding: var(--space-4);">
-        <h3 style="margin-bottom: var(--space-1);">${escapeHtml(state.lang === 'ne' ? p.name_ne : p.name)}</h3>
-        <div class="card-subtitle" style="margin-bottom: var(--space-2);">${escapeHtml(state.lang === 'ne' ? p.price_display_ne : p.price_display_en)}</div>
-        <p style="font-size: var(--text-xs); margin-bottom: var(--space-2); color: var(--text-tertiary);">${escapeHtml(p.target_buyer)}</p>
-        <ul style="padding-left: 1.1rem; font-size: var(--text-xs); display: grid; gap: 0.25rem;">
+      <article class="plan-card">
+        <h3>${escapeHtml(state.lang === 'ne' ? p.name_ne : p.name)}</h3>
+        <div class="plan-price">${escapeHtml(state.lang === 'ne' ? p.price_display_ne : p.price_display_en)}</div>
+        <p class="plan-buyer">${escapeHtml(p.target_buyer)}</p>
+        <ul class="plan-features">
           ${(p.features || []).map((ft) => `<li>${escapeHtml(ft)}</li>`).join('')}
         </ul>
       </article>
@@ -1098,7 +1268,7 @@ async function loadPartnersAndPlans() {
   if (ordersEl) {
     const orders = ordersData.items || [];
     ordersEl.innerHTML = orders.length
-      ? orders.map((o) => `<div style="padding: 0.5rem 0; border-top: 1px solid var(--border-subtle); font-size: var(--text-sm);"><code>${escapeHtml(o.id)}</code> · <strong>${escapeHtml(o.org_name)}</strong> — ${escapeHtml(o.plan_name)} (${escapeHtml(o.amount_display)} via ${escapeHtml(o.payment_label)}) <span class="badge tag-neutral">${escapeHtml(o.status)}</span></div>`).join('')
+      ? orders.map((o) => `<div class="order-row"><div><code>${escapeHtml(o.id)}</code> · <strong>${escapeHtml(o.org_name)}</strong> — ${escapeHtml(o.plan_name)} (${escapeHtml(o.amount_display)} via ${escapeHtml(o.payment_label)})</div><span class="badge tag-neutral">${escapeHtml(o.status)}</span></div>`).join('')
       : '<p class="card-subtitle">No invoice requests yet.</p>';
   }
   const tbody = document.getElementById('partners-tbody');
@@ -1447,6 +1617,10 @@ function initSettingsNav() {
 }
 
 async function loadSettings() {
+  if (isSignedOutGate()) {
+    renderApiKeys([]);
+    return;
+  }
   const [settings, keysData, intData, mfaData] = await Promise.all([
     apiFetch('/api/settings'),
     apiFetch('/api/auth/api-keys'),
@@ -1499,26 +1673,28 @@ function renderIntegrations(items) {
   const container = document.getElementById('integrations-list');
   if (!container) return;
   container.innerHTML = items.map((it) => `
-    <div class="card" style="padding: var(--space-4);">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-3);">
-        <div>
-          <h3>${escapeHtml(it.name)}</h3>
-          <span class="card-subtitle">${it.secret_configured ? 'Secret stored securely on server' : 'No secret configured'}</span>
+    <div class="card">
+      <div class="card-body">
+        <div class="rollcall-header">
+          <div>
+            <h3 class="card-title">${escapeHtml(it.name)}</h3>
+            <span class="card-subtitle">${it.secret_configured ? 'Secret stored securely on server' : 'No secret configured'}</span>
+          </div>
+          <span class="badge ${it.enabled ? 'severity-low' : 'tag-neutral'}">${it.enabled ? 'Enabled' : 'Disabled'}</span>
         </div>
-        <span class="badge ${it.enabled ? 'severity-low' : 'tag-neutral'}">${it.enabled ? 'ENABLED' : 'DISABLED'}</span>
-      </div>
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3); align-items: end;">
-        <div class="form-group">
-          <label class="form-label">Endpoint URL (SSRF-checked)</label>
-          <input type="url" class="input" data-int-url="${escapeHtml(it.id)}" value="${escapeHtml(it.url || '')}" placeholder="https://hooks.example.com/...">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Signing Secret / Token</label>
-          <input type="password" class="input" data-int-secret="${escapeHtml(it.id)}" placeholder="${it.secret_configured ? '•••••••• (unchanged)' : 'Enter secret'}">
-        </div>
-        <div style="display: flex; gap: var(--space-2);">
-          <button class="btn btn-primary btn-sm" type="button" data-int-save="${escapeHtml(it.id)}">Save</button>
-          <button class="btn btn-secondary btn-sm" type="button" data-int-test="${escapeHtml(it.id)}">Test</button>
+        <div class="form-grid-auto-end section-gap-sm">
+          <div class="form-group">
+            <label class="form-label">Endpoint URL (SSRF-checked)</label>
+            <input type="url" class="input" data-int-url="${escapeHtml(it.id)}" value="${escapeHtml(it.url || '')}" placeholder="https://hooks.example.com/...">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Signing Secret / Token</label>
+            <input type="password" class="input" data-int-secret="${escapeHtml(it.id)}" placeholder="${it.secret_configured ? '•••••••• (unchanged)' : 'Enter secret'}">
+          </div>
+          <div class="inline-actions">
+            <button class="btn btn-primary btn-sm" type="button" data-int-save="${escapeHtml(it.id)}">Save</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-int-test="${escapeHtml(it.id)}">Test</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1605,6 +1781,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     state.theme = state.theme === 'light' ? 'dark' : 'light';
     applyTheme();
   });
+  document.getElementById('mobile-lang-toggle')?.addEventListener('click', toggleLanguage);
   document.getElementById('lang-toggle')?.addEventListener('click', toggleLanguage);
 
   // Quick actions
@@ -1720,6 +1897,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     const data = await apiFetch('/api/audit?limit=500');
     downloadJsonFile(`ishastra-audit-${Date.now()}.json`, data);
     showToast('Audit log exported', 'success');
+  });
+  document.getElementById('btn-export-siem')?.addEventListener('click', async () => {
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/audit/export?format=ndjson', { headers });
+    if (!res.ok) return showToast('SIEM export failed', 'error');
+    const text = await res.text();
+    const blob = new Blob([text], { type: 'application/x-ndjson' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ishastra-audit-${Date.now()}.ndjson`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('SIEM NDJSON log exported', 'success');
   });
 
   // Compliance
@@ -1871,14 +2062,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     const key = document.getElementById('api-key-input')?.value.trim();
     if (!key) return showToast('Enter an API key', 'warning');
     state.apiKey = key;
+    const banner = document.getElementById('auth-banner');
+    if (banner) banner.hidden = isSignedOutGate();
     showToast('API key active for this tab session', 'success');
+    updateApiStatus();
     loadViewData(state.currentView);
   });
   document.getElementById('btn-clear-api-key')?.addEventListener('click', () => {
     state.apiKey = null;
     sessionStorage.removeItem('ishastra_api_key');
     if (document.getElementById('api-key-input')) document.getElementById('api-key-input').value = '';
+    const banner = document.getElementById('auth-banner');
+    if (banner) banner.hidden = !isSignedOutGate();
     showToast('API key cleared', 'info');
+    updateApiStatus();
   });
   document.getElementById('btn-create-api-key')?.addEventListener('click', () => openModal('modal-api-key'));
   document.getElementById('btn-confirm-api-key')?.addEventListener('click', async (e) => {
@@ -2028,7 +2225,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   document.getElementById('btn-api-keys')?.addEventListener('click', () => {
     switchView('settings');
-    document.querySelector('.settings-nav-item[data-setting="api-keys"]')?.click();
+    document.querySelector('.settings-nav-item[data-setting="api"]')?.click();
+  });
+  document.getElementById('btn-banner-apikey')?.addEventListener('click', () => {
+    switchView('settings');
+    document.querySelector('.settings-nav-item[data-setting="api"]')?.click();
   });
   const handleGoogleSignIn = async () => {
     try {
@@ -2042,6 +2243,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   };
   document.getElementById('btn-google-signin')?.addEventListener('click', handleGoogleSignIn);
+  document.getElementById('btn-banner-signin')?.addEventListener('click', handleGoogleSignIn);
   document.getElementById('btn-modal-google-signin')?.addEventListener('click', handleGoogleSignIn);
   document.getElementById('btn-logout')?.addEventListener('click', async () => {
     await signOutUser().catch(() => {});
@@ -2112,16 +2314,19 @@ document.addEventListener('DOMContentLoaded', async () => {
   const updateAuthChrome = (user) => {
     const signInBtn = document.getElementById('btn-google-signin');
     const userMenu = document.getElementById('user-menu');
+    const authBanner = document.getElementById('auth-banner');
     const nameEl = document.getElementById('dropdown-user-name');
     const emailEl = document.getElementById('dropdown-user-email');
     if (user) {
       if (signInBtn) signInBtn.hidden = true;
       if (userMenu) userMenu.hidden = false;
+      if (authBanner) authBanner.hidden = true;
       if (nameEl) nameEl.textContent = user.displayName || user.email || 'Signed-in User';
       if (emailEl) emailEl.textContent = user.email || '';
     } else {
       if (userMenu) userMenu.hidden = true;
       if (signInBtn) signInBtn.hidden = !isAuthRequired();
+      if (authBanner) authBanner.hidden = !isSignedOutGate();
     }
   };
 
@@ -2131,15 +2336,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (user) {
       closeModal('modal-signin');
       await loadViewData(state.currentView);
+    } else if (state.currentView === 'dashboard' && isSignedOutGate()) {
+      renderSignedOutDashboardPreview();
     }
   });
 
   await Promise.all([initAuth(), updateApiStatus()]);
   updateAuthChrome(getCurrentUser());
   setInterval(updateApiStatus, 30000);
-  if (isAuthRequired() && !getCurrentUser() && !state.apiKey) {
-    openModal('modal-signin');
-  } else {
-    switchView('dashboard');
-  }
+  switchView('dashboard');
 });

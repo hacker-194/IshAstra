@@ -1,78 +1,65 @@
 # Development Guide
 
-This guide covers local setup, common commands, and the repository layout for contributors.
+This guide covers local setup, common commands, and the repository layout for contributors working on the **Node.js 22** codebase.
 
 ## Prerequisites
 
-- Python 3.12 or newer
-- Git
-- Docker and Docker Compose (only for the single-host stack)
-- Kubernetes and Helm (only for cluster deployment work)
+- **Node.js 22** (or 20+) and `npm`
+- **Git**
+- **PostgreSQL 15+** or Google Cloud SQL (optional — local preview mode runs in memory when `SQL_*` vars are unset)
+- **Docker and Docker Compose** (optional — see `examples/docker-compose.postgres.yml` or root `docker-compose.yml`)
 
-The project uses Python for the API, workers, and adapters.
-
-## Local setup
+## Local Setup
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -c constraints.txt -e ".[dev,otel]"
-ishastra --version
+cp .env.example .env
+npm install
+npm run lint
+npm test
+npm run dev
 ```
 
-Useful optional extras:
+Open `http://127.0.0.1:3000`. Leave `SQL_*` and `ISHASTRA_API_KEY` empty in `.env` for zero-database local preview mode, or populate PostgreSQL credentials and push the schema:
 
-- `postgres`: async PostgreSQL support
-- `k8s-jobs`: Kubernetes Jobs queue support
-- `test`: test tools
-- `benchmark`: Locust load tests
-- `dr`: disaster recovery helpers
-- `vault`, `slsa`: optional integrations
+```bash
+npx drizzle-kit push --config=src/db/drizzle.config.ts --force
+npm run dev
+```
 
-## Common commands
+## Common Commands
 
 | Task | Command |
-| --- | --- |
-| Create a signed scope | `ishastra scope-wizard --output scope.json --sign` |
-| Run the API server | `ishastra serve --host 127.0.0.1 --port 8000` |
-| Run the egress gateway | `ishastra worker gateway` |
-| Run tests | `python -m pytest -q --no-cov` |
-| Run tests with coverage | `python -m pytest` |
-| Lint | `ruff check src tests scripts` |
-| Format check | `ruff format --check src tests scripts` |
-| Type check | `mypy src/ishastra` |
-| Local readiness checks | `make readiness` |
-| Build docs | `mkdocs build --strict` |
+|---|---|
+| Start dev server (`tsx`) | `npm run dev` |
+| Start production server | `npm start` |
+| Run unit & API integration tests | `npm test` |
+| Check JS/TS syntax & types | `npm run lint` |
+| Run full build validation | `npm run build` |
+| Run quickstart API walkthrough | `npm run demo` |
+| Push Drizzle PostgreSQL schema | `npx drizzle-kit push --config=src/db/drizzle.config.ts --force` |
 
-For a local server, set `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`,
-`ISHASTRA_ENCRYPTION_KEY` and `ISHASTRA_SCOPE_JWKS=config/scope-jwks.json`.
-See the [Quick Start](../quickstart/local-dev.md) guide.
+## Repository Layout
 
-## Repository layout
-
-- `src/ishastra/`: application package
-  - `api/`: FastAPI routes, auth middleware, and static UI
-  - `core/`: scope gate, adapters, queue, jobs, storage, and proof logic
-  - `security/`: authorization, egress gateway, and capability tokens
-  - `compliance/`: compliance evidence mappings
-  - `operator/`, `dr.py`, `slsa.py`, `vault.py`: optional operations and integrations
-  - `plugins/`: built-in out-of-process plugin files and template
-- `tests/`: unit, integration, security, and end-to-end tests
-- `docs/`: MkDocs documentation
-- `deploy/`: single-host Compose, Helm chart, monitoring, and reverse-proxy examples
-- `scripts/`: maintenance and verification scripts
-- `.github/workflows/`: CI, security, and release workflows
+- `server.js` — Express 5 API server, authentication/MFA guards, Scope Gate enforcement, signed evidence & dossiers
+- `lib/` — Pure Node.js domain modules:
+  - `scope_gate.js` — Default-deny URL/hostname/wildcard/port Scope Gate and file loader
+  - `ssrf_guard.js` — Public HTTP(S) URL validator, private IP/metadata IP blocker, DNS-pinning probe
+  - `adapters.js` — Assessment profiles, adapter availability evaluator, SARIF 2.1.0 & CI summary builders
+  - `permissions.js` — Organization RBAC hierarchy, anti-escalation role rules, plan tiers, tenant isolation
+  - `audit_chain.js` — Canonical JSON hash-chained audit ledger + SIEM NDJSON/CEF export formatters
+  - `compliance.js` — NTA Byelaw 2077, NRB CRG 2023, NCSP 2023, 7 Asian frameworks, `20/20` verifier
+  - `mfa.js` — RFC 6238 TOTP MFA & `scrypt` recovery codes
+  - `licensing.js`, `trust_network.js`, `rate_limit.js` — Commercial licensing, Trust Passports, Roll-Calls, Permits, sliding-window rate limits
+- `src/db/` — Drizzle ORM schema (`schema.ts`), lazy `pg.Pool` (`index.ts`), and parameterized query store (`store.ts`)
+- `src/lib/firebase-admin.ts` — Firebase Admin SDK ID-token verification
+- `public/` — Bilingual EN / नेपाली (`इशअस्त्र`) SPA (`index.html`, `app.js`, `auth.js`, `styles.css`, `design-tokens.css`)
+- `examples/` — Annotated scopes, profiles, two-service PostgreSQL Compose file, and `quickstart-demo.mjs`
+- `tests/` — `node:test` unit and live HTTP integration suites (`ha_core.test.js`, `scope_gate.test.js`, `adapters.test.js`, `permissions_security.test.js`, `api_integration.test.js`)
+- `.github/` — CI, CodeQL, Trivy, Release (`release.yml`), Dependabot, and contributor starter tasks (`GOOD_FIRST_ISSUES.md`)
 
 ## Workflow
 
-1. Create a branch from `main`.
-2. Make the smallest change that fixes the issue or adds the feature.
-3. Add or update tests for behavior changes.
-4. Run the checks that cover the change.
-5. Open a pull request and fill in the template.
-
-## Adding an adapter
-
-Read [Custom Adapters](../adapters/custom.md) and the
-[Adapter SDK reference](../adapters/sdk.md). The minimal working example is
-`examples/adapter-hello/ishastra_adapter_hello.py`.
+1. Create a topic branch from `main`.
+2. Make focused changes and add tests in `tests/` for any new logic or bug fix.
+3. Run `npm run lint`, `npm run build`, and `npm test`.
+4. Commit with `git commit -s` (DCO sign-off required by CI) and open a pull request.

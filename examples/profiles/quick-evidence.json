@@ -1,0 +1,5 @@
+{
+  "target": "https://staging.example.com",
+  "profile": "quick-evidence",
+  "priority": "normal"
+}

@@ -45,6 +45,8 @@ Run before opening a pull request:
 ```bash
 npm run lint
 npm run build
+npm test
+npm run demo   # against a running local server
 ```
 
 CI (`.github/workflows/ci.yml`) also verifies:
@@ -72,19 +74,25 @@ CI (`.github/workflows/ci.yml`) also verifies:
 
 | Area | Files |
 |---|---|
-| Express API & Scope Gate | `server.js`, `scope.example.json` |
+| Express API & Scope Gate | `server.js`, `lib/scope_gate.js`, `lib/ssrf_guard.js`, `scope.example.json` |
+| Adapters & RBAC Permissions | `lib/adapters.js`, `lib/permissions.js` |
 | Compliance Frameworks & Verifier | `lib/compliance.js` |
-| TOTP MFA & Recovery Codes | `lib/mfa.js` |
+| TOTP MFA, Rate Limits & SIEM Audit | `lib/mfa.js`, `lib/rate_limit.js`, `lib/audit_chain.js` |
 | Licensing & Commercial Tiers | `lib/licensing.js` |
 | Trust Passport, Roll-Call & Permits | `lib/trust_network.js` |
 | PostgreSQL Schema & Store | `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `src/db/drizzle.config.ts` |
 | Firebase Auth Integration | `src/lib/firebase-admin.ts`, `public/auth.js`, `firebase-applet-config.json` |
 | Bilingual SPA Frontend | `public/index.html`, `public/app.js`, `public/styles.css`, `public/design-tokens.css` |
-| Container & CI Workflows | `Dockerfile`, `docker-compose.yml`, `.github/workflows/` |
+| Runnable Examples & Tests | `examples/`, `tests/` |
+| Container & CI/Release Workflows | `Dockerfile`, `docker-compose.yml`, `.github/workflows/` |
+
+## Looking for a Starter Task?
+
+Browse [.github/GOOD_FIRST_ISSUES.md](.github/GOOD_FIRST_ISSUES.md) and review [GOVERNANCE.md](GOVERNANCE.md) for maintainer paths.
 
 ## Pull Request Checklist
 
 1. Fork repository and create a topic branch from `main`.
 2. Commit with `git commit -s` (`Signed-off-by`).
-3. Ensure `npm run lint` and `npm run build` succeed cleanly.
+3. Ensure `npm run lint`, `npm run build`, and `npm test` succeed cleanly.
 4. Keep changes focused and update relevant documentation (`README.md`, `CLAIMS.md`, `CHANGELOG.md`) when behavior changes.

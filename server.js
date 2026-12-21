@@ -38,8 +38,31 @@ import {
 } from './lib/trust_network.js';
 import { checkScopeGate, loadScopeFromFile } from './lib/scope_gate.js';
 import { normalizeDomainHost, runSafeHeaderProbe, validateExternalUrl } from './lib/ssrf_guard.js';
-import { computeChainHash, verifyAuditChainEntries } from './lib/audit_chain.js';
+import {
+  computeChainHash,
+  formatAuditAsCef,
+  formatAuditAsNdjson,
+  verifyAuditChainEntries,
+} from './lib/audit_chain.js';
 import { createRateLimiter } from './lib/rate_limit.js';
+import {
+  ADAPTER_LIST,
+  PROFILE_TIME_BUDGETS,
+  PROFILES,
+  SLA_DAYS,
+  buildCiSummary,
+  buildSarifReport,
+  evaluateAdapterRuns,
+  synthesizeRawFindings,
+} from './lib/adapters.js';
+import {
+  ORG_ROLE_RANK,
+  ORG_ROLES,
+  TIER_ORDER,
+  VALID_MEMBER_STATUSES,
+  canAssignRole,
+  resolveOrgRole,
+} from './lib/permissions.js';
 import { closePool, isDatabaseConfigured, pingDatabase } from './src/db/index.ts';
 import {
   appendAuditTransactional,
@@ -73,68 +96,10 @@ const BUNDLE_SIGNING_KEY = (process.env.ISHASTRA_BUNDLE_SECRET || '').trim()
   || crypto.randomBytes(32).toString('hex');
 const DEFAULT_TENANT_ID = 'admin';
 
-const TIER_ORDER = ['free', 'standard', 'pro', 'enterprise', 'unlimited'];
-const ORG_ROLES = new Set(['viewer', 'team_member', 'org_member', 'team_lead', 'org_admin']);
-const ORG_ROLE_RANK = {
-  viewer: 0,
-  team_member: 1,
-  org_member: 2,
-  team_lead: 3,
-  org_admin: 4,
-};
-const VALID_MEMBER_STATUSES = new Set(['active', 'inactive', 'invited', 'suspended']);
 const VALID_FINDING_STATUSES = new Set(['open', 'in_progress', 'resolved', 'false_positive', 'risk_accepted']);
 const VALID_REVIEW_STATUSES = new Set(['pending_review', 'verified', 'false_positive', 'risk_accepted', 'retest_requested']);
 const VALID_RESIDENCY_REGIONS = new Set(['nepal-onprem', 'airgap', 'india-mumbai', 'singapore', 'indonesia-jakarta']);
-const SLA_DAYS = { critical: 7, high: 30, medium: 90, low: 180, info: 365 };
 const SLA_DUE_SOON_SECONDS = 72 * 3600;
-
-const ADAPTER_LIST = [
-  { id: 'ishastra-http', name: 'HTTP & Security Headers', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 5, detail: 'Fast scope-gated baseline check (preview runtime safe mode)' },
-  { id: 'ishastra-crawl', name: 'Web Crawler', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 15, detail: 'Scope-gated route discovery & exposure mapping' },
-  { id: 'ishastra-git-exposure', name: 'Git & Config Exposure', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 5, detail: 'Checks exposed VCS/env/backup indicators' },
-  { id: 'ishastra-openapi', name: 'OpenAPI Analyzer', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 8, detail: 'Schema validation for auth, rate-limits & data exposure' },
-  { id: 'ishastra-authz', name: 'Authz Differential', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 12, detail: 'Cross-role access boundary review (NRB/MAS)' },
-  { id: 'ishastra-ssrf-oob', name: 'SSRF OOB', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 10, detail: 'Out-of-band SSRF check (requires callback host in prod)' },
-  { id: 'ishastra-dynamic-validation', name: 'Dynamic Validation', kind: 'builtin', enforcement: 'scope-gate', available: true, time_budget_s: 20, detail: 'Confirmation check with false-positive tagging' },
-  { id: 'ishastra-mobile', name: 'Mobile App Manifest Review', kind: 'builtin', enforcement: 'offline-static', available: true, time_budget_s: 10, detail: 'Static APK/IPA manifest & API posture review (NRB CRG §159)' },
-  { id: 'ishastra-cloud-config', name: 'Cloud Config Review (AWS/Azure/GCP)', kind: 'builtin', enforcement: 'offline-static', available: true, time_budget_s: 10, detail: 'Static IaC/cloud posture baseline (IAM, TLS, logging, residency)' },
-  { id: 'ishastra-tcp', name: 'TCP Port Scanner', kind: 'builtin', enforcement: 'proxy', available: false, time_budget_s: 30, detail: 'Raw TCP sockets disabled in hosted sandbox' },
-  { id: 'nmap', name: 'nmap', kind: 'external', enforcement: 'proxy', available: false, time_budget_s: 60, detail: 'External binary & egress gateway not present' },
-  { id: 'nuclei', name: 'Nuclei', kind: 'external', enforcement: 'proxy', available: false, time_budget_s: 90, detail: 'External binary & egress gateway not present' },
-  { id: 'nikto', name: 'Nikto', kind: 'external', enforcement: 'proxy', available: false, time_budget_s: 90, detail: 'External binary & egress gateway not present' },
-  { id: 'sqlmap', name: 'SQLMap', kind: 'external', enforcement: 'proxy', available: false, time_budget_s: 120, detail: 'External binary & egress gateway not present' },
-];
-
-const PROFILES = {
-  'quick-evidence': ['ishastra-http', 'ishastra-git-exposure'],
-  web: ['ishastra-http', 'ishastra-git-exposure'],
-  'web-crawl': ['ishastra-crawl', 'ishastra-http', 'ishastra-git-exposure'],
-  'web-deep': ['ishastra-crawl', 'ishastra-http', 'ishastra-dynamic-validation', 'ishastra-git-exposure', 'nuclei', 'nikto'],
-  'web-full': ['ishastra-crawl', 'ishastra-http', 'ishastra-dynamic-validation', 'ishastra-git-exposure', 'nuclei', 'nikto', 'sqlmap'],
-  api: ['ishastra-http', 'ishastra-openapi', 'ishastra-git-exposure'],
-  'api-deep': ['ishastra-crawl', 'ishastra-http', 'ishastra-openapi', 'ishastra-authz', 'ishastra-ssrf-oob', 'ishastra-dynamic-validation', 'ishastra-git-exposure', 'nuclei'],
-  'api-full': ['ishastra-crawl', 'ishastra-http', 'ishastra-openapi', 'ishastra-authz', 'ishastra-ssrf-oob', 'ishastra-dynamic-validation', 'ishastra-git-exposure', 'nuclei', 'nikto', 'sqlmap'],
-  mobile: ['ishastra-mobile', 'ishastra-openapi'],
-  'cloud-config': ['ishastra-cloud-config', 'ishastra-git-exposure'],
-  ports: ['ishastra-tcp', 'nmap'],
-  network: ['ishastra-http', 'ishastra-tcp', 'nmap', 'ishastra-git-exposure'],
-};
-
-const PROFILE_TIME_BUDGETS = {
-  'quick-evidence': 15,
-  web: 20,
-  'web-crawl': 35,
-  'web-deep': 120,
-  'web-full': 180,
-  api: 25,
-  'api-deep': 120,
-  'api-full': 180,
-  mobile: 30,
-  'cloud-config': 25,
-  ports: 60,
-  network: 90,
-};
 
 // ============================================================================
 // SCOPE LOADER (MODULAR GATE IMPORTED FROM ./lib/scope_gate.js)
@@ -612,33 +577,7 @@ function notMigrated(req, res) {
 }
 
 function toSarif(job) {
-  return {
-    version: '2.1.0',
-    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
-    runs: [
-      {
-        tool: {
-          driver: {
-            name: 'IshAstra',
-            version: APP_VERSION,
-            informationUri: 'https://github.com/hacker-194/IshAstra',
-          },
-        },
-        results: (job.findings || []).map((f) => ({
-          ruleId: f.cwe || f.category || 'ishastra-finding',
-          level: f.severity === 'critical' || f.severity === 'high' ? 'error' : f.severity === 'medium' ? 'warning' : 'note',
-          message: { text: `${f.title} — ${f.evidence || ''}`.trim() },
-          locations: [
-            {
-              physicalLocation: {
-                artifactLocation: { uri: f.location || f.asset || job.target },
-              },
-            },
-          ],
-        })),
-      },
-    ],
-  };
+  return buildSarifReport(job, APP_VERSION);
 }
 
 function computeComplianceContext() {
@@ -656,131 +595,12 @@ function computeComplianceContext() {
 
 function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult = null) {
   const created = nowEpoch();
-  const base = [];
-
-  if (probeResult && probeResult.mode === 'live_checked') {
-    const hdr = probeResult.headers || {};
-    if (!probeResult.https_ok) {
-      base.push({
-        title: 'Unencrypted HTTP Transport Allowed',
-        severity: 'high',
-        category: 'transport',
-        cwe: 'CWE-319',
-        verification: 'live_http_probe',
-        confidence: 'high',
-        evidence: `Live check against ${probeResult.target} returned HTTP ${probeResult.status_code} over plaintext HTTP.`,
-        remediation: 'Redirect all HTTP traffic to HTTPS (TLS 1.2+) and enable HSTS.',
-      });
-    }
-    if (!hdr.strict_transport_security) {
-      base.push({
-        title: 'Missing Strict-Transport-Security (HSTS) Header',
-        severity: 'medium',
-        category: 'headers',
-        cwe: 'CWE-319',
-        verification: 'live_http_probe',
-        confidence: 'high',
-        evidence: `Live HTTP probe to ${probeResult.target} (${probeResult.status_code}) observed no Strict-Transport-Security header.`,
-        remediation: 'Set Strict-Transport-Security: max-age=31536000; includeSubDomains on HTTPS responses.',
-      });
-    }
-    if (!hdr.content_security_policy) {
-      base.push({
-        title: 'Missing Content-Security-Policy (CSP) Header',
-        severity: 'medium',
-        category: 'headers',
-        cwe: 'CWE-693',
-        verification: 'live_http_probe',
-        confidence: 'high',
-        evidence: `Live HTTP probe to ${probeResult.target} (${probeResult.status_code}) observed no Content-Security-Policy header.`,
-        remediation: 'Enforce a restrictive Content-Security-Policy limiting script-src and frame-ancestors.',
-      });
-    }
-    if (!hdr.x_frame_options) {
-      base.push({
-        title: 'Missing X-Frame-Options Clickjacking Protection',
-        severity: 'low',
-        category: 'headers',
-        cwe: 'CWE-1021',
-        verification: 'live_http_probe',
-        confidence: 'high',
-        evidence: `Live HTTP probe to ${probeResult.target} did not include X-Frame-Options.`,
-        remediation: 'Set X-Frame-Options: SAMEORIGIN or DENY alongside CSP frame-ancestors.',
-      });
-    }
-    if (!hdr.x_content_type_options) {
-      base.push({
-        title: 'Missing X-Content-Type-Options: nosniff Header',
-        severity: 'low',
-        category: 'headers',
-        cwe: 'CWE-16',
-        verification: 'live_http_probe',
-        confidence: 'high',
-        evidence: `Live HTTP probe to ${probeResult.target} did not include X-Content-Type-Options: nosniff.`,
-        remediation: 'Set X-Content-Type-Options: nosniff on all responses.',
-      });
-    }
-    if (!hdr.referrer_policy) {
-      base.push({
-        title: 'Missing Referrer-Policy Header',
-        severity: 'info',
-        category: 'headers',
-        cwe: 'CWE-200',
-        verification: 'live_http_probe',
-        confidence: 'high',
-        evidence: `Live HTTP probe to ${probeResult.target} did not specify a Referrer-Policy header.`,
-        remediation: 'Set Referrer-Policy: strict-origin-when-cross-origin.',
-      });
-    }
-    if (base.length === 0) {
-      base.push({
-        title: 'HTTP Transport & Security Header Baseline Verified',
-        severity: 'info',
-        category: 'headers',
-        cwe: 'CWE-693',
-        verification: 'live_http_probe',
-        confidence: 'high',
-        evidence: `Live probe verified HTTPS + all 5 baseline security headers on ${probeResult.target} (${probeResult.headers_score}/100, HTTP ${probeResult.status_code}).`,
-        remediation: 'Maintain automated header regression checks in CI/CD.',
-      });
-    }
-  } else {
-    const probeDetail = probeResult?.reason ? ` Live probe note: ${probeResult.reason}` : '';
-    base.push({
-      title: 'Security Evidence Header Baseline Review',
-      severity: 'medium',
-      category: 'headers',
-      cwe: 'CWE-693',
-      verification: 'automated_check',
-      confidence: 'medium',
-      evidence: `Baseline scope check recorded for ${target} under profile "${profile}".${probeDetail} Verify live HSTS, CSP, and X-Frame-Options headers before audit sign-off.`,
-      remediation: 'Enforce Strict-Transport-Security, Content-Security-Policy, and frame-ancestors at the reverse proxy/gateway.',
-    });
-  }
-
-  if (profile === 'mobile') {
-    base.push({
-      title: 'Mobile App API TLS Pinning & Manifest Attestation Pending (NRB CRG §159)',
-      severity: 'info',
-      category: 'mobile',
-      cwe: 'CWE-295',
-      verification: 'manual_review_required',
-      confidence: 'low',
-      evidence: 'Attach signed APK/IPA manifest review and certificate-pinning proof for independent reviewer validation.',
-      remediation: 'Verify android:debuggable=false, cleartextTrafficPermitted=false, and TLS certificate pinning.',
-    });
-  } else if (profile === 'cloud-config') {
-    base.push({
-      title: 'Cloud Data Residency & Key Management Posture Check',
-      severity: 'info',
-      category: 'residency',
-      cwe: 'CWE-311',
-      verification: 'config_check',
-      confidence: 'medium',
-      evidence: `Current configured workspace residency: ${platformSettings.residency_region}. Verify encryption-at-rest and in-country DRC alignment (OJK/NRB/DPDP).`,
-      remediation: 'Confirm storage buckets, backups, and KMS keys reside in the approved jurisdiction.',
-    });
-  }
+  const base = synthesizeRawFindings({
+    target,
+    profile,
+    probeResult,
+    residencyRegion: platformSettings.residency_region,
+  });
   return base.map((item) => {
     const fingerprint = sha256Hex(`${target}:${item.category}:${item.title}`).slice(0, 16);
     const existing = findings.get(fingerprint);
@@ -1040,12 +860,15 @@ app.post('/api/auth/api-keys', requireAuth, requireMfaIfEnforced, (req, res) => 
   if (!name) return res.status(400).json({ detail: 'API key name is required' });
   const id = `key_${crypto.randomBytes(6).toString('hex')}`;
   const raw = `ishastra_${crypto.randomBytes(24).toString('hex')}`;
+  const targetTenantId = req.tenant.admin && req.body?.tenant_id && tenants.has(req.body.tenant_id)
+    ? String(req.body.tenant_id)
+    : req.tenant.tenant_id;
   const record = {
     id,
     name,
     prefix: raw.slice(0, 16),
-    tenant_id: req.tenant.tenant_id,
-    tier: String(req.body?.tier || req.tenant.tier),
+    tenant_id: targetTenantId,
+    tier: String(req.body?.tier || tenants.get(targetTenantId)?.tier || req.tenant.tier),
     active: true,
     created_at: nowEpoch(),
     last_used: null,
@@ -1336,6 +1159,23 @@ app.get('/api/audit/verify', requireAuth, (_req, res) => {
   });
 });
 
+app.get('/api/audit/export', requireAuth, (req, res) => {
+  const format = String(req.query.format || 'ndjson').trim().toLowerCase();
+  const limit = Math.min(2000, Math.max(1, Number(req.query.limit) || 500));
+  const slice = auditLogs.slice(-limit);
+  if (format === 'cef') {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="ishastra-audit.cef"');
+    return res.send(formatAuditAsCef(slice, APP_VERSION));
+  }
+  if (format === 'ndjson') {
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="ishastra-audit.ndjson"');
+    return res.send(formatAuditAsNdjson(slice));
+  }
+  return res.status(400).json({ detail: 'Unsupported format; use ndjson or cef' });
+});
+
 // ============================================================================
 // ASSESSMENTS & CI SARIF
 // ============================================================================
@@ -1392,33 +1232,9 @@ app.post('/api/assess', requireAuth, async (req, res) => {
     httpProbe = await runSafeHeaderProbe(target, { timeoutMs: 2500 });
   }
 
-  const runs = adapterIds.map((adapter) => {
-    const meta = ADAPTER_LIST.find((a) => a.id === adapter);
-    if (adapter === 'ishastra-http' && httpProbe) {
-      return {
-        adapter,
-        state: 'ok',
-        elapsed_ms: httpProbe.elapsed_ms ?? 40,
-        time_budget_s: meta?.time_budget_s || 5,
-        detail: httpProbe.mode === 'live_checked'
-          ? `Live HTTP posture probe completed (${httpProbe.status_code}, ${httpProbe.elapsed_ms}ms, header score ${httpProbe.headers_score}/100).`
-          : `Scope-gated HTTP baseline recorded (${httpProbe.mode}: ${httpProbe.reason}).`,
-      };
-    }
-    return {
-      adapter,
-      state: meta?.available ? 'ok' : 'unavailable',
-      elapsed_ms: meta?.available ? crypto.randomInt(45, 165) : 0,
-      time_budget_s: meta?.time_budget_s || 15,
-      detail: meta?.available
-        ? 'Completed scope-gated baseline evidence check (preview safe mode — no destructive payloads sent).'
-        : (meta?.detail || 'Unavailable in sandbox runtime'),
-    };
-  });
+  const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe);
 
   const jobFindings = buildAssessmentFindings(id, req.tenant.tenant_id, target, profile, httpProbe);
-  const okCount = runs.filter((r) => r.state === 'ok').length;
-  const hasUnavailable = okCount < runs.length;
 
   const job = {
     id,
@@ -1507,18 +1323,7 @@ app.get('/api/assess/:jobId/sarif', requireAuth, (req, res) => {
 app.get('/api/assess/:jobId/ci-summary', requireAuth, (req, res) => {
   const job = jobs.get(req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
-  const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
-  for (const f of job.findings || []) counts[f.severity] = (counts[f.severity] || 0) + 1;
-  const gatePassed = counts.critical === 0 && counts.high === 0;
-  res.json({
-    job_id: job.id,
-    target: job.target,
-    profile: job.profile,
-    ci_gate: gatePassed ? 'pass' : 'fail',
-    summary: `IshAstra (${job.profile}): ${job.findings.length} finding(s) — ${counts.critical} critical, ${counts.high} high, ${counts.medium} medium.`,
-    counts,
-    sarif_url: job.sarif_url,
-  });
+  res.json(buildCiSummary(job));
 });
 
 // ============================================================================
@@ -1824,10 +1629,7 @@ app.post('/api/tenants', requireAuth, (req, res) => {
 // ORGANIZATIONS v2
 // ============================================================================
 function getOrgRoleForUser(userId, orgId) {
-  for (const m of memberships.values()) {
-    if (m.org_id === orgId && m.user_id === userId && m.status === 'active') return m.role;
-  }
-  return tenants.get(userId)?.admin ? 'org_admin' : null;
+  return resolveOrgRole(memberships.values(), tenants, userId, orgId);
 }
 
 app.get('/api/v2/orgs/my/memberships', requireAuth, (req, res) => {
@@ -1951,9 +1753,10 @@ app.patch('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, async (req, 
   if (!m || m.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Membership not found' });
   const actorRole = getOrgRoleForUser(req.tenant.tenant_id, req.params.orgId) || 'viewer';
   if (req.body?.role !== undefined) {
-    if (!ORG_ROLES.has(req.body.role)) return res.status(400).json({ detail: 'Invalid role' });
-    if ((ORG_ROLE_RANK[actorRole] ?? -1) < (ORG_ROLE_RANK[req.body.role] ?? 99)) {
-      return res.status(403).json({ detail: `Role ${actorRole} cannot assign ${req.body.role}` });
+    const check = canAssignRole(actorRole, req.body.role);
+    if (!check.allowed) {
+      const status = ORG_ROLES.has(req.body.role) ? 403 : 400;
+      return res.status(status).json({ detail: check.reason });
     }
     m.role = req.body.role;
   }
@@ -2847,16 +2650,21 @@ app.use((err, _req, res, _next) => {
   return res.status(500).json({ detail: 'Internal server error' });
 });
 
-const server = app.listen(PORT, HOST, () => {
-  console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${PORT}`);
-  const ephemeral = [];
-  if (!process.env.ISHASTRA_BUNDLE_SECRET) ephemeral.push('ISHASTRA_BUNDLE_SECRET');
-  if (!process.env.ISHASTRA_LICENSE_SECRET) ephemeral.push('ISHASTRA_LICENSE_SECRET');
-  if (!process.env.ISHASTRA_PASSPORT_SECRET) ephemeral.push('ISHASTRA_PASSPORT_SECRET');
-  if (ephemeral.length && process.env.NODE_ENV === 'production') {
-    console.warn(`[IshAstra] Ephemeral runtime signing keys active (set ${ephemeral.join(', ')} for restart-safe verification).`);
-  }
-});
+export { app };
+
+let server = null;
+if (!process.env.ISHASTRA_NO_LISTEN) {
+  server = app.listen(PORT, HOST, () => {
+    console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${PORT}`);
+    const ephemeral = [];
+    if (!process.env.ISHASTRA_BUNDLE_SECRET) ephemeral.push('ISHASTRA_BUNDLE_SECRET');
+    if (!process.env.ISHASTRA_LICENSE_SECRET) ephemeral.push('ISHASTRA_LICENSE_SECRET');
+    if (!process.env.ISHASTRA_PASSPORT_SECRET) ephemeral.push('ISHASTRA_PASSPORT_SECRET');
+    if (ephemeral.length && process.env.NODE_ENV === 'production') {
+      console.warn(`[IshAstra] Ephemeral runtime signing keys active (set ${ephemeral.join(', ')} for restart-safe verification).`);
+    }
+  });
+}
 
 async function gracefulShutdown(signal) {
   if (isShuttingDown) return;
@@ -2869,19 +2677,21 @@ async function gracefulShutdown(signal) {
   }, 8000);
   forceExitTimer.unref();
 
-  await new Promise((resolve) => {
-    server.close(() => resolve());
-    if (typeof server.closeIdleConnections === 'function') {
-      server.closeIdleConnections();
-    }
-    const deadline = Date.now() + 4500;
-    const poll = setInterval(() => {
-      if (activeRequests === 0 || Date.now() >= deadline) {
-        clearInterval(poll);
-        resolve();
+  if (server) {
+    await new Promise((resolve) => {
+      server.close(() => resolve());
+      if (typeof server.closeIdleConnections === 'function') {
+        server.closeIdleConnections();
       }
-    }, 50);
-  });
+      const deadline = Date.now() + 4500;
+      const poll = setInterval(() => {
+        if (activeRequests === 0 || Date.now() >= deadline) {
+          clearInterval(poll);
+          resolve();
+        }
+      }, 50);
+    });
+  }
 
   await flushPendingDbWrites();
   await closePool();
@@ -2889,8 +2699,10 @@ async function gracefulShutdown(signal) {
   process.exit(0);
 }
 
-for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.on(signal, () => {
-    gracefulShutdown(signal).catch(() => process.exit(1));
-  });
+if (!process.env.ISHASTRA_NO_LISTEN) {
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.on(signal, () => {
+      gracefulShutdown(signal).catch(() => process.exit(1));
+    });
+  }
 }

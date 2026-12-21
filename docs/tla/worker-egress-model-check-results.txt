@@ -1,0 +1,43 @@
+TLA+ Model Check Results — LeaseFencing (worker lease + capability token + egress gateway)
+===========================================================================================
+
+Date: 2026-12-20
+Tool: TLC Model Checker, tla2tools.jar v1.8.0 (TLC2 Version 2026.12.16.022133)
+Spec: docs/tla/LeaseFencing.tla
+Config: docs/tla/LeaseFencing.cfg
+Command: java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -workers auto -config LeaseFencing.cfg LeaseFencing.tla
+
+Constants fixed in the bounded model:
+  Workers = {"w1", "w2"}
+  Hosts = {"a.example", "b.example"}; AllowedHosts = {"a.example"}
+  Ports = {443, 8443}; AllowedPorts = {443}
+  MaxTime = 4, MaxEpoch = 2, LeaseTTL = 2, TokenTTL = 1
+  One modeled job ("j1")
+
+Results:
+  States generated:      3,803,303
+  Distinct states found: 325,619
+  Queue states left:     0
+  Search depth:          12
+  Time:                  4 sec
+  Errors:                none
+
+Invariants Verified (all PASS):
+  TypeOK                       state domains stay in their finite bounds
+  GatewayOnlyCurrentLease      an allowed request has the current holder/epoch, bound target/port and unexpired token/lease
+  CompletionOnlyCurrentLease   an accepted completion has the current holder/epoch and unexpired lease
+  NoDuplicateCompletion        at most one completion for the job
+  TokenEpochNotAhead           a stored token epoch never exceeds the current lease epoch
+  DoneImpliesCompletion        a done job always has completion count 1
+
+What the model covers:
+  - worker lease acquisition only after expiry, fencing epoch increments
+  - job claim, reclaim after lease expiry, and completion
+  - capability token fields: worker, job, epoch, host, port, expiry
+  - egress gateway acceptance check for holder/epoch/target/expiry
+
+What it does NOT cover:
+  - liveness/fairness (no progress property was checked)
+  - real clocks, etcd consensus, PostgreSQL SQL, network partitions
+  - token signing keys, revocation lists, redirects, adapter behaviour, HTTP details
+  - multi-tenant API authorization and break-glass key management

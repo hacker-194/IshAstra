@@ -1,0 +1,98 @@
+
+postgresql:
+  enabled: false
+
+redis:
+  enabled: true
+
+queue:
+  mode: postgres
+
+externalDatabase:
+  secretName: supabase-database
+  secretKey: database-url
+
+externalRedis:
+  secretName: ""
+  secretKey: redis-url
+
+backup:
+  enabled: false
+
+pvc:
+  ishastraData:
+    enabled: false
+
+api:
+  volumes:
+    - name: ishastra-config
+      configMap:
+        name: ishastra-config
+        items:
+          - key: scope.json
+            path: scope.json
+    - name: ishastra-tmp
+      emptyDir:
+        medium: Memory
+        sizeLimit: 100Mi
+  volumeMounts:
+    - name: ishastra-config
+      mountPath: /etc/ishastra
+      readOnly: true
+    - name: ishastra-tmp
+      mountPath: /tmp
+
+scheduler:
+  volumes:
+    - name: ishastra-config
+      configMap:
+        name: ishastra-config
+        items:
+          - key: scope.json
+            path: scope.json
+    - name: ishastra-tmp
+      emptyDir:
+        medium: Memory
+        sizeLimit: 100Mi
+  volumeMounts:
+    - name: ishastra-config
+      mountPath: /etc/ishastra
+      readOnly: true
+    - name: ishastra-tmp
+      mountPath: /tmp
+
+worker:
+  enabled: true
+  volumes:
+    - name: ishastra-config
+      configMap:
+        name: ishastra-config
+        items:
+          - key: scope.json
+            path: scope.json
+    - name: ishastra-tmp
+      emptyDir:
+        medium: Memory
+        sizeLimit: 100Mi
+  volumeMounts:
+    - name: ishastra-config
+      mountPath: /etc/ishastra
+      readOnly: true
+    - name: ishastra-tmp
+      mountPath: /tmp
+  livenessProbe:
+    httpGet:
+      path: /api/health
+      port: 8000
+    initialDelaySeconds: 30
+    periodSeconds: 30
+    timeoutSeconds: 10
+    failureThreshold: 3
+  readinessProbe:
+    httpGet:
+      path: /api/ready
+      port: 8000
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3

@@ -1,0 +1,13 @@
+
+postgresql:
+  enabled: false
+
+queue:
+  mode: postgres
+
+externalDatabase:
+  secretName: ishastra-ha-database
+  secretKey: database-url
+
+redis:
+  enabled: true

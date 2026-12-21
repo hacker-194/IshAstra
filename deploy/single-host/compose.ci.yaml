@@ -1,0 +1,17 @@
+services:
+  ishastra:
+    environment:
+      ISHASTRA_SCOPE_FILE: /etc/ishastra/scope.json
+    volumes:
+      - ishastra_data:/var/lib/ishastra
+
+  gateway:
+    environment:
+      ISHASTRA_SCOPE_FILE: /etc/ishastra/scope.json
+    volumes:
+      - ishastra_data:/var/lib/ishastra
+      - gateway_keys:/etc/ishastra/keys:ro
+
+networks:
+  gateway_egress:
+    internal: true

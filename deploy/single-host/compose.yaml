@@ -1,0 +1,223 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks:
+      - data
+    environment:
+      POSTGRES_USER: ishastra
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/single-host/.env}
+      POSTGRES_DB: ishastra
+      ISHASTRA_APP_PASSWORD: ${ISHASTRA_APP_PASSWORD:?set ISHASTRA_APP_PASSWORD in deploy/single-host/.env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ishastra -d ishastra"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    user: "999:1000"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks:
+      - cache
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: ishastra:${ISHASTRA_TAG:-local}
+    command: ["migrate"]
+    restart: "no"
+    networks:
+      - data
+    environment:
+      ISHASTRA_ENV: production
+      ISHASTRA_DATABASE_URL: postgresql://ishastra:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/single-host/.env}@postgres:5432/ishastra
+      ISHASTRA_API_KEY: ${ISHASTRA_API_KEY:?set ISHASTRA_API_KEY in deploy/single-host/.env}
+      ISHASTRA_AUDIT_HMAC_KEY: ${ISHASTRA_AUDIT_HMAC_KEY:?set ISHASTRA_AUDIT_HMAC_KEY in deploy/single-host/.env}
+      ISHASTRA_ENCRYPTION_KEY: ${ISHASTRA_ENCRYPTION_KEY:?set ISHASTRA_ENCRYPTION_KEY in deploy/single-host/.env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ishastra:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: ishastra:${ISHASTRA_TAG:-local}
+    restart: unless-stopped
+    networks:
+      - data
+      - api_front
+      - worker_gateway
+      - cache
+    environment:
+      ISHASTRA_ENV: production
+      ISHASTRA_API_KEY: ${ISHASTRA_API_KEY:?set ISHASTRA_API_KEY in deploy/single-host/.env}
+      ISHASTRA_AUDIT_HMAC_KEY: ${ISHASTRA_AUDIT_HMAC_KEY:?set ISHASTRA_AUDIT_HMAC_KEY in deploy/single-host/.env}
+      ISHASTRA_ENCRYPTION_KEY: ${ISHASTRA_ENCRYPTION_KEY:?set ISHASTRA_ENCRYPTION_KEY in deploy/single-host/.env}
+      ISHASTRA_DATABASE_URL: postgresql://ishastra_app:${ISHASTRA_APP_PASSWORD:?set ISHASTRA_APP_PASSWORD in deploy/single-host/.env}@postgres:5432/ishastra
+      ISHASTRA_SCOPE_FILE: /etc/ishastra/scope.json
+      ISHASTRA_SCOPE_JWKS: /etc/ishastra/scope-jwks.json
+      ISHASTRA_LOG_FORMAT: json
+      ISHASTRA_LOG_LEVEL: ${ISHASTRA_LOG_LEVEL:-INFO}
+      ISHASTRA_WORKERS: ${ISHASTRA_WORKERS:-2}
+      ISHASTRA_TRUSTED_PROXIES: ${ISHASTRA_TRUSTED_PROXIES:-172.16.0.0/12}
+      ISHASTRA_GATEWAY_URL: http://gateway:8080
+      ISHASTRA_CAPABILITY_PRIVATE_KEY_PATH: /etc/ishastra/keys/capability-private.key
+      ISHASTRA_QUEUE_MODE: postgres
+      ISHASTRA_REDIS_URL: redis://redis:6379/0
+      ISHASTRA_REDIS_REQUIRED: "1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      gateway-keys:
+        condition: service_completed_successfully
+    volumes:
+      - ishastra_data:/var/lib/ishastra
+      - gateway_keys:/etc/ishastra/keys:ro
+      - ./scope.json:/etc/ishastra/scope.json:ro
+      - ./scope-jwks.json:/etc/ishastra/scope-jwks.json:ro
+    expose:
+      - "8000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "/opt/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  gateway-keys:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: ishastra:${ISHASTRA_TAG:-local}
+    networks:
+      - data
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "ishastra gateway-keys --out-dir /keys && chown -R 10001:10001 /keys"
+    volumes:
+      - gateway_keys:/keys
+    restart: "no"
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: ishastra:${ISHASTRA_TAG:-local}
+    command: ["worker", "gateway"]
+    restart: unless-stopped
+    networks:
+      - data
+      - worker_gateway
+      - gateway_egress
+    environment:
+      ISHASTRA_ENV: production
+      ISHASTRA_API_KEY: ${ISHASTRA_API_KEY:?set ISHASTRA_API_KEY in deploy/single-host/.env}
+      ISHASTRA_AUDIT_HMAC_KEY: ${ISHASTRA_AUDIT_HMAC_KEY:?set ISHASTRA_AUDIT_HMAC_KEY in deploy/single-host/.env}
+      ISHASTRA_ENCRYPTION_KEY: ${ISHASTRA_ENCRYPTION_KEY:?set ISHASTRA_ENCRYPTION_KEY in deploy/single-host/.env}
+      ISHASTRA_DATABASE_URL: postgresql://ishastra_app:${ISHASTRA_APP_PASSWORD:?set ISHASTRA_APP_PASSWORD in deploy/single-host/.env}@postgres:5432/ishastra
+      ISHASTRA_SCOPE_FILE: /etc/ishastra/scope.json
+      ISHASTRA_SCOPE_JWKS: /etc/ishastra/scope-jwks.json
+      ISHASTRA_LOG_FORMAT: json
+      ISHASTRA_LOG_LEVEL: ${ISHASTRA_LOG_LEVEL:-INFO}
+      ISHASTRA_JOB_ID: Ishastra-Gateway-Scan
+      ISHASTRA_CAPABILITY_PRIVATE_KEY_PATH: /etc/ishastra/keys/capability-private.key
+      ISHASTRA_CAPABILITY_PUBLIC_KEY_PATH: /etc/ishastra/keys/capability-public.key
+      ISHASTRA_GATEWAY_LISTEN_HOST: 0.0.0.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      gateway-keys:
+        condition: service_completed_successfully
+    volumes:
+      - gateway_keys:/etc/ishastra/keys:ro
+      - ./scope.json:/etc/ishastra/scope.json:ro
+      - ./scope-jwks.json:/etc/ishastra/scope-jwks.json:ro
+    expose:
+      - "8080"  # CONNECT proxy port
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "/opt/venv/bin/python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    networks:
+      - api_front
+      - edge
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in deploy/single-host/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      ishastra:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  ishastra_data:
+  gateway_keys:
+  caddy_data:
+  caddy_config:
+
+networks:
+  data:
+    internal: true
+  api_front:
+    internal: true
+  worker_gateway:
+    internal: true
+  cache:
+    internal: true
+  gateway_egress:
+    driver: bridge
+  edge:
+    driver: bridge

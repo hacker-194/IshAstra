@@ -1,0 +1,494 @@
+/* Ishastra Documentation - Custom Styles */
+
+:root {
+  /* Ishastra Brand Colors */
+  --ishastra-primary: #0066cc;
+  --ishastra-primary-dark: #0052a3;
+  --ishastra-primary-light: #3399ff;
+  --ishastra-accent: #00cc88;
+  --ishastra-accent-dark: #00aa6e;
+  --ishastra-warning: #ffaa00;
+  --ishastra-danger: #cc3333;
+  --ishastra-dark-bg: #0d1117;
+  --ishastra-card-bg: #161b22;
+  --ishastra-border: #30363d;
+
+  /* Material Theme Overrides */
+  --md-primary-fg-color: var(--ishastra-primary);
+  --md-primary-fg-color--light: var(--ishastra-primary-light);
+  --md-primary-fg-color--dark: var(--ishastra-primary-dark);
+  --md-accent-fg-color: var(--ishastra-accent);
+  --md-accent-fg-color--transparent: rgba(0, 204, 136, 0.1);
+
+  /* Typography */
+  --ishastra-font-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', monospace;
+  --ishastra-font-ui: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+/* Light mode adjustments */
+[data-md-color-scheme="light"] {
+  --ishastra-primary: #0052a3;
+  --ishastra-primary-dark: #003d7a;
+  --ishastra-primary-light: #0066cc;
+  --ishastra-accent: #00aa6e;
+  --ishastra-accent-dark: #008858;
+  --ishastra-dark-bg: #ffffff;
+  --ishastra-card-bg: #f6f8fa;
+  --ishastra-border: #d0d7de;
+}
+
+/* ============================================
+   Hero Section (Home Page)
+   ============================================ */
+.ishastra-hero {
+  position: relative;
+  padding: 4rem 0;
+  text-align: center;
+  background: linear-gradient(135deg, var(--ishastra-dark-bg) 0%, #1a1f2e 100%);
+  border-bottom: 1px solid var(--ishastra-border);
+  margin: -1.5rem -1.5rem 2rem -1.5rem;
+}
+
+[data-md-color-scheme="light"] .ishastra-hero {
+  background: linear-gradient(135deg, #f6f8fa 0%, #ffffff 100%);
+}
+
+.ishastra-hero h1 {
+  font-size: clamp(2.5rem, 5vw, 4rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-bottom: 1rem;
+  background: linear-gradient(135deg, var(--ishastra-primary) 0%, var(--ishastra-accent) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.ishastra-hero .tagline {
+  font-size: clamp(1.1rem, 2vw, 1.4rem);
+  color: var(--md-default-fg-color--light);
+  max-width: 60ch;
+  margin: 0 auto 2rem;
+  line-height: 1.6;
+}
+
+.ishastra-hero .cta-buttons {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 1.5rem;
+}
+
+.ishastra-hero .md-button {
+  padding: 0.875rem 2rem;
+  font-weight: 600;
+  font-size: 1rem;
+  border-radius: 0.5rem;
+  transition: all 0.2s ease;
+}
+
+.ishastra-hero .md-button--primary {
+  background: var(--ishastra-primary);
+  border-color: var(--ishastra-primary);
+}
+
+.ishastra-hero .md-button--primary:hover {
+  background: var(--ishastra-primary-dark);
+  border-color: var(--ishastra-primary-dark);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 102, 204, 0.3);
+}
+
+/* ============================================
+   Feature Cards
+   ============================================ */
+.ishastra-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1.5rem;
+  margin: 2rem 0;
+}
+
+.ishastra-feature-card {
+  background: var(--ishastra-card-bg);
+  border: 1px solid var(--ishastra-border);
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  transition: all 0.2s ease;
+}
+
+.ishastra-feature-card:hover {
+  border-color: var(--ishastra-primary);
+  transform: translateY(-4px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+}
+
+[data-md-color-scheme="light"] .ishastra-feature-card:hover {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1);
+}
+
+.ishastra-feature-card .icon {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 102, 204, 0.1);
+  border-radius: 0.5rem;
+  margin-bottom: 1rem;
+  color: var(--ishastra-primary);
+}
+
+.ishastra-feature-card h3 {
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.ishastra-feature-card p {
+  color: var(--md-default-fg-color--light);
+  font-size: 0.95rem;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.ishastra-feature-card ul {
+  margin: 0.75rem 0 0;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.ishastra-feature-card li {
+  margin-bottom: 0.25rem;
+}
+
+/* ============================================
+   Architecture Diagram
+   ============================================ */
+.ishastra-architecture {
+  background: var(--ishastra-card-bg);
+  border: 1px solid var(--ishastra-border);
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  overflow-x: auto;
+  margin: 1.5rem 0;
+  font-family: var(--ishastra-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre;
+  color: var(--md-default-fg-color);
+}
+
+.ishastra-architecture .layer-1 { color: #ff7b72; }
+.ishastra-architecture .layer-2 { color: #ffa657; }
+.ishastra-architecture .layer-3 { color: #79c0ff; }
+.ishastra-architecture .core { color: #00cc88; }
+.ishastra-architecture .infra { color: #d2a8ff; }
+.ishastra-architecture .border { color: #8b949e; }
+.ishastra-architecture .label { color: #c9d1d9; font-weight: 600; }
+
+/* ============================================
+   Code Blocks Enhancement
+   ============================================ */
+.highlight {
+  border-radius: 0.5rem;
+  border: 1px solid var(--ishastra-border);
+  overflow: hidden;
+}
+
+.highlight .linenos {
+  background: var(--ishastra-dark-bg);
+  border-right: 1px solid var(--ishastra-border);
+  padding: 1rem 0.75rem;
+}
+
+[data-md-color-scheme="light"] .highlight .linenos {
+  background: #f6f8fa;
+}
+
+.highlight pre {
+  padding: 1rem;
+  margin: 0;
+}
+
+.md-clipboard {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.highlight:hover .md-clipboard {
+  opacity: 1;
+}
+
+/* ============================================
+   Tables Enhancement
+   ============================================ */
+.md-typeset table:not([class]) {
+  border-radius: 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--ishastra-border);
+}
+
+.md-typeset table:not([class]) th {
+  background: var(--ishastra-card-bg);
+  font-weight: 600;
+  border-bottom: 2px solid var(--ishastra-border);
+}
+
+.md-typeset table:not([class]) td {
+  border-bottom: 1px solid var(--ishastra-border);
+}
+
+.md-typeset table:not([class]) tr:last-child td {
+  border-bottom: none;
+}
+
+.md-typeset table:not([class]) tr:hover td {
+  background: rgba(0, 102, 204, 0.05);
+}
+
+/* ============================================
+   Admonitions Enhancement
+   ============================================ */
+.md-typeset .admonition {
+  border-radius: 0.5rem;
+  border: 1px solid;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.md-typeset .admonition.note {
+  border-color: var(--ishastra-primary);
+  background: rgba(0, 102, 204, 0.08);
+}
+
+.md-typeset .admonition.warning {
+  border-color: var(--ishastra-warning);
+  background: rgba(255, 170, 0, 0.08);
+}
+
+.md-typeset .admonition.danger {
+  border-color: var(--ishastra-danger);
+  background: rgba(204, 51, 51, 0.08);
+}
+
+.md-typeset .admonition.success {
+  border-color: var(--ishastra-accent);
+  background: rgba(0, 204, 136, 0.08);
+}
+
+.md-typeset .admonition .admonition-title {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.75rem;
+}
+
+/* ============================================
+   Navigation Tabs
+   ============================================ */
+.md-tabs {
+  border-bottom: 1px solid var(--ishastra-border);
+}
+
+.md-tabs__link {
+  color: var(--md-default-fg-color--light);
+  font-weight: 500;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 2px solid transparent;
+  transition: all 0.2s ease;
+}
+
+.md-tabs__link:hover {
+  color: var(--ishastra-primary);
+}
+
+.md-tabs__link--active {
+  color: var(--ishastra-primary) !important;
+  border-bottom-color: var(--ishastra-primary) !important;
+}
+
+/* ============================================
+   Footer Links
+   ============================================ */
+.md-footer__link {
+  color: var(--ishastra-primary);
+  font-weight: 500;
+}
+
+.md-footer__link:hover {
+  color: var(--ishastra-primary-light);
+}
+
+/* ============================================
+   Search Highlight
+   ============================================ */
+.md-search-result__teaser mark,
+.md-content mark {
+  background: rgba(255, 170, 0, 0.3);
+  padding: 0.125rem 0.25rem;
+  border-radius: 0.25rem;
+}
+
+/* ============================================
+   Version Badge
+   ============================================ */
+.ishastra-version-badge {
+  display: inline-block;
+  background: var(--ishastra-primary);
+  color: white;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-left: 0.5rem;
+  vertical-align: middle;
+}
+
+.ishastra-version-badge.beta {
+  background: var(--ishastra-warning);
+  color: #1a1a1a;
+}
+
+.ishastra-version-badge.alpha {
+  background: var(--ishastra-danger);
+}
+
+/* ============================================
+   API Reference Styling
+   ============================================ */
+.ishastra-api-endpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  background: var(--ishastra-card-bg);
+  border: 1px solid var(--ishastra-border);
+  border-radius: 0.375rem;
+  font-family: var(--ishastra-font-mono);
+  font-size: 0.875rem;
+  margin: 0.25rem 0;
+}
+
+.ishastra-api-method {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.ishastra-api-method.get { background: #00cc88; color: #0d1117; }
+.ishastra-api-method.post { background: #0066cc; color: white; }
+.ishastra-api-method.patch { background: #ffaa00; color: #1a1a1a; }
+.ishastra-api-method.delete { background: #cc3333; color: white; }
+.ishastra-api-method.put { background: #79c0ff; color: #0d1117; }
+
+/* ============================================
+   Responsive Adjustments
+   ============================================ */
+@media screen and (max-width: 76.25em) {
+  .ishastra-hero {
+    margin: -1.5rem -1rem 2rem -1rem;
+    padding: 3rem 1rem;
+  }
+
+  .ishastra-features {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media screen and (max-width: 48em) {
+  .ishastra-hero .cta-buttons {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .ishastra-hero .md-button {
+    width: 100%;
+    max-width: 280px;
+  }
+}
+
+/* ============================================
+   Print Styles
+   ============================================ */
+@media print {
+  .ishastra-hero,
+  .md-header,
+  .md-tabs,
+  .md-footer,
+  .md-search,
+  .md-clipboard {
+    display: none !important;
+  }
+
+  .md-content {
+    max-width: none;
+  }
+
+  .highlight {
+    border: 1px solid #ccc;
+    page-break-inside: avoid;
+  }
+
+  .admonition {
+    border: 1px solid #ccc;
+    page-break-inside: avoid;
+  }
+}
+
+/* ============================================
+   Reduced Motion
+   ============================================ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ============================================
+   Focus Visible
+   ============================================ */
+:focus-visible {
+  outline: 2px solid var(--ishastra-primary);
+  outline-offset: 2px;
+}
+
+/* ============================================
+   Scrollbar Styling
+   ============================================ */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--ishastra-dark-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ishastra-border);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ishastra-primary);
+}
+
+[data-md-color-scheme="light"] ::-webkit-scrollbar-track {
+  background: #f6f8fa;
+}
+
+[data-md-color-scheme="light"] ::-webkit-scrollbar-thumb {
+  background: #d0d7de;
+}

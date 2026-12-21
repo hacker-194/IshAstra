@@ -1,0 +1,21 @@
+services:
+  test-target:
+    image: python:3.12-alpine
+    command: ["python", "-m", "http.server", "8080", "--bind", "0.0.0.0"]
+    restart: "no"
+    networks:
+      - worker_gateway
+    expose:
+      - "8080"
+
+  gateway:
+    networks:
+      - data
+      - worker_gateway
+      - gateway_egress
+    environment:
+      ISHASTRA_GATEWAY_ALLOW_PRIVATE_IPS: "true"
+
+networks:
+  gateway_egress:
+    internal: false

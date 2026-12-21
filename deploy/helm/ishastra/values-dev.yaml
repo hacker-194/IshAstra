@@ -1,0 +1,122 @@
+
+
+
+global:
+  image:
+    repository: ghcr.io/hacker-194/ishastra-platform
+    tag: "4.0.2"
+    pullPolicy: IfNotPresent
+  labels:
+    app.kubernetes.io/name: ishastra
+    app.kubernetes.io/version: "4.0.2"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/component: security-assessment
+  podSecurityStandard: restricted
+
+
+api:
+  enabled: true
+  replicaCount: 1
+  resources:
+    limits:
+      cpu: "1000m"
+      memory: "1Gi"
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+  hpa:
+    enabled: false
+  ingress:
+    enabled: false
+  env:
+    ISHASTRA_LOG_LEVEL: "DEBUG"
+    ISHASTRA_LOG_FORMAT: "text"
+    ISHASTRA_DEBUG: "1"
+    ISHASTRA_RATE_LIMIT_DISABLED: "true"
+
+
+scheduler:
+  enabled: true
+  replicaCount: 1
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+
+
+worker:
+  enabled: false
+
+
+redis:
+  enabled: true
+  architecture: standalone
+  auth:
+    enabled: true
+    existingSecret: ishastra-redis-secret
+  master:
+    persistence:
+      enabled: true
+      size: 1Gi
+    resources:
+      limits:
+        cpu: "250m"
+        memory: "256Mi"
+      requests:
+        cpu: "50m"
+        memory: "128Mi"
+
+
+postgresql:
+  enabled: false
+
+
+monitoring:
+  prometheus:
+    enabled: false
+  grafana:
+    enabled: false
+
+
+pvc:
+  ishastraData:
+    enabled: true
+    resources:
+      requests:
+        storage: 5Gi
+
+
+networkPolicy:
+  enabled: false
+
+
+secrets:
+  enabled: true
+  createSecrets: true
+  ishastraSecrets:
+    ISHASTRA_API_KEY: "dev-api-key-0f4c2a9e7b1d6c3a8e5f2b9d4c7a1e6f"
+    ISHASTRA_AUDIT_HMAC_KEY: "ZGV2LWF1ZGl0LWhtYWMta2V5LTliNGEyZDdmMGMxZTVhOGIzZDlmNGEyYzdlMWI2ZjBh"
+    ISHASTRA_WEBHOOK_SECRET: "dev-webhook-secret-3c6e9b4a2d7f0c1e5a8b3d9f4a2c7e1b"
+    ISHASTRA_ENCRYPTION_KEY: "ZGV2LW9ubHktMzItYnl0ZS1lbmNyeXB0aW9uLWtleSE="
+    ISHASTRA_DATABASE_URL: ""
+
+
+configMap:
+  enabled: true
+  scopeJson: |
+    {
+      "program": "Development Testing",
+      "authorized_by": "Developer",
+      "authorization_ref": "DEV-001",
+      "include": ["localhost", "127.0.0.1", "*.local"],
+      "exclude": [],
+      "authorized_networks": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"],
+      "allowed_ports": [80, 443, 8000, 8080, 8443],
+      "allow_broad_networks": true,
+      "auth": {
+        "users": []
+      }
+    }

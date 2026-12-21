@@ -1,0 +1,332 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+from ishastra.security.ed25519 import (
+    b64decode as _unb64,
+)
+from ishastra.security.ed25519 import (
+    canonical,
+    fingerprint,
+    new_keypair,
+    public_key,
+    sign_bytes,
+    verify_bytes,
+)
+
+log = logging.getLogger(__name__)
+
+EVIDENCE_VERSION = "ishastra-evidence/1"
+PRIVATE_KEY_PREFIX = "ishastra-evidence-private:"
+PUBLIC_KEY_PREFIX = "ishastra-evidence-public:"
+
+
+canonical_json = canonical
+sign = sign_bytes
+verify_signature = verify_bytes
+
+
+def sha256_hash(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def write_private_key(path: str | Path, private_key: str) -> None:
+    target = Path(path).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(PRIVATE_KEY_PREFIX + private_key + "\n")
+    os.chmod(target, 0o600)
+
+
+def load_private_key(path: str | Path) -> str:
+    text = Path(path).expanduser().read_text().strip()
+    if text.startswith(PRIVATE_KEY_PREFIX):
+        text = text[len(PRIVATE_KEY_PREFIX) :]
+    public_key(text)
+    return text
+
+
+def load_public_key(path: str | Path) -> str:
+    text = Path(path).expanduser().read_text().strip()
+    if text.startswith(PRIVATE_KEY_PREFIX):
+        raise ValueError(f"{path} holds a private key; pass the matching public key instead")
+    try:
+        Ed25519PublicKey.from_public_bytes(_unb64(text))
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"invalid Ed25519 public key in {path}: {exc}") from None
+    return text
+
+
+@dataclass(frozen=True)
+class ArtifactRef:
+    name: str
+    path: str
+    sha256: str
+    size: int
+    media_type: str = "application/octet-stream"
+
+
+@dataclass(frozen=True)
+class EvidenceManifest:
+    version: str = EVIDENCE_VERSION
+    manifest_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    created_at: float = field(default_factory=time.time)
+    tenant_id: str = ""
+    job_id: str = ""
+    engagement_id: str = ""
+    artifacts: tuple[ArtifactRef, ...] = ()
+    metadata: dict[str, Any] = field(default_factory=dict)
+    signature: str = ""
+    key_id: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.tenant_id or not self.job_id or not self.engagement_id:
+            raise ValueError("tenant_id, job_id, engagement_id are required")
+        if not self.artifacts:
+            raise ValueError("artifacts cannot be empty")
+
+    def body(self) -> dict[str, Any]:
+        return {
+            "version": self.version,
+            "manifest_id": self.manifest_id,
+            "created_at": self.created_at,
+            "tenant_id": self.tenant_id,
+            "job_id": self.job_id,
+            "engagement_id": self.engagement_id,
+            "artifacts": [
+                {
+                    "name": a.name,
+                    "path": a.path,
+                    "sha256": a.sha256,
+                    "size": a.size,
+                    "media_type": a.media_type,
+                }
+                for a in self.artifacts
+            ],
+            "metadata": self.metadata,
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**self.body(), "signature": self.signature, "key_id": self.key_id}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> EvidenceManifest:
+        try:
+            artifacts = tuple(ArtifactRef(**a) for a in data.get("artifacts", []))
+            return cls(
+                version=data.get("version", EVIDENCE_VERSION),
+                manifest_id=data["manifest_id"],
+                created_at=data["created_at"],
+                tenant_id=data["tenant_id"],
+                job_id=data["job_id"],
+                engagement_id=data["engagement_id"],
+                artifacts=artifacts,
+                metadata=data.get("metadata", {}),
+                signature=data.get("signature", ""),
+                key_id=data.get("key_id", ""),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"malformed evidence manifest: {exc}") from None
+
+
+class EvidenceSigningService:
+    def __init__(
+        self,
+        *,
+        signing_key_private: str,
+        key_id: str | None = None,
+        previous_keys: dict[str, str] | None = None,
+    ):
+        self.signing_key_private = signing_key_private
+        self.key_id = key_id or fingerprint(public_key(signing_key_private))
+        self.previous_keys = previous_keys or {}
+
+        if self.key_id != fingerprint(public_key(signing_key_private)):
+            raise ValueError("key_id does not match signing key fingerprint")
+
+    @classmethod
+    def generate_keys(cls) -> tuple[str, str]:
+        return new_keypair()
+
+    @classmethod
+    def create_service(cls, *, signing_key_private: str | None = None) -> EvidenceSigningService:
+        if signing_key_private is None:
+            signing_key_private, _ = new_keypair()
+        return cls(signing_key_private=signing_key_private)
+
+    def rotate_key(self, new_private_key: str | None = None) -> EvidenceSigningService:
+        if new_private_key is None:
+            new_private_key, _ = new_keypair()
+        new_key_id = fingerprint(public_key(new_private_key))
+
+        previous_keys = dict(self.previous_keys)
+        previous_keys[self.key_id] = self.signing_key_private
+
+        return EvidenceSigningService(
+            signing_key_private=new_private_key,
+            key_id=new_key_id,
+            previous_keys=previous_keys,
+        )
+
+    def get_verification_keys(self) -> dict[str, str]:
+        keys = {self.key_id: public_key(self.signing_key_private)}
+        for key_id, private_key in self.previous_keys.items():
+            keys[key_id] = public_key(private_key)
+        return keys
+
+    def create_manifest(
+        self,
+        *,
+        tenant_id: str,
+        job_id: str,
+        engagement_id: str,
+        artifacts: list[ArtifactRef],
+        metadata: dict[str, Any] | None = None,
+    ) -> EvidenceManifest:
+        return EvidenceManifest(
+            tenant_id=tenant_id,
+            job_id=job_id,
+            engagement_id=engagement_id,
+            artifacts=tuple(artifacts),
+            metadata=metadata or {},
+        )
+
+    def sign_manifest(self, manifest: EvidenceManifest) -> EvidenceManifest:
+        body_bytes = canonical_json(manifest.body())
+        signature = sign(body_bytes, self.signing_key_private)
+        return EvidenceManifest(
+            version=manifest.version,
+            manifest_id=manifest.manifest_id,
+            created_at=manifest.created_at,
+            tenant_id=manifest.tenant_id,
+            job_id=manifest.job_id,
+            engagement_id=manifest.engagement_id,
+            artifacts=manifest.artifacts,
+            metadata=manifest.metadata,
+            signature=signature,
+            key_id=self.key_id,
+        )
+
+    def create_signed_evidence(
+        self,
+        *,
+        tenant_id: str,
+        job_id: str,
+        engagement_id: str,
+        artifacts: list[ArtifactRef],
+        metadata: dict[str, Any] | None = None,
+    ) -> EvidenceManifest:
+        manifest = self.create_manifest(
+            tenant_id=tenant_id,
+            job_id=job_id,
+            engagement_id=engagement_id,
+            artifacts=artifacts,
+            metadata=metadata,
+        )
+        return self.sign_manifest(manifest)
+
+    def verify_evidence(self, manifest: EvidenceManifest, *, key_id: str | None = None) -> tuple[bool, str]:
+        verify_key_id = key_id or manifest.key_id
+        keys = self.get_verification_keys()
+
+        if verify_key_id not in keys:
+            return False, f"unknown key_id: {verify_key_id}"
+
+        if not manifest.signature:
+            return False, "manifest not signed"
+        if manifest.key_id != verify_key_id:
+            return False, f"key_id mismatch: expected {verify_key_id}, got {manifest.key_id}"
+        if not verify_signature(canonical_json(manifest.body()), manifest.signature, keys[verify_key_id]):
+            return False, "signature verification failed"
+        return True, ""
+
+    async def create_evidence_from_workspace(
+        self,
+        *,
+        tenant_id: str,
+        job_id: str,
+        engagement_id: str,
+        workspace_path: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> EvidenceManifest:
+        workspace = Path(workspace_path)
+        if not workspace.exists():
+            raise ValueError(f"workspace not found: {workspace_path}")
+
+        artifacts = []
+        for file_path in workspace.rglob("*"):
+            if file_path.is_file():
+                content = file_path.read_bytes()
+                rel_path = file_path.relative_to(workspace)
+                artifacts.append(
+                    ArtifactRef(
+                        name=rel_path.name,
+                        path=str(rel_path),
+                        sha256=sha256_hash(content),
+                        size=len(content),
+                        media_type=self._guess_media_type(file_path),
+                    )
+                )
+
+        if not artifacts:
+            raise ValueError("workspace contains no files")
+
+        return self.create_signed_evidence(
+            tenant_id=tenant_id,
+            job_id=job_id,
+            engagement_id=engagement_id,
+            artifacts=artifacts,
+            metadata=metadata,
+        )
+
+    def _guess_media_type(self, path: Path) -> str:
+        suffix = path.suffix.lower()
+        types = {
+            ".json": "application/json",
+            ".txt": "text/plain",
+            ".html": "text/html",
+            ".pdf": "application/pdf",
+            ".sarif": "application/sarif+json",
+            ".xml": "application/xml",
+            ".csv": "text/csv",
+            ".log": "text/plain",
+            ".pcap": "application/vnd.tcpdump.pcap",
+        }
+        return types.get(suffix, "application/octet-stream")
+
+
+def verify_evidence_file(
+    evidence_path: str | Path,
+    public_key_path: str | Path,
+    artifacts_dir: str | Path | None = None,
+) -> tuple[bool, str]:
+    evidence_data = json.loads(Path(evidence_path).read_text())
+    manifest = EvidenceManifest.from_dict(evidence_data)
+    public_key_str = load_public_key(public_key_path)
+
+    if not manifest.signature:
+        return False, "manifest not signed"
+    if manifest.key_id != fingerprint(public_key_str):
+        return False, f"key_id mismatch: expected {fingerprint(public_key_str)}, got {manifest.key_id}"
+    if not verify_signature(canonical_json(manifest.body()), manifest.signature, public_key_str):
+        return False, "signature verification failed"
+
+    if artifacts_dir is not None:
+        base = Path(artifacts_dir)
+        for artifact in manifest.artifacts:
+            target = base / artifact.path
+            if not target.is_file():
+                return False, f"missing artifact: {artifact.path}"
+            if sha256_hash(target.read_bytes()) != artifact.sha256:
+                return False, f"artifact hash mismatch: {artifact.path}"
+
+    return True, ""

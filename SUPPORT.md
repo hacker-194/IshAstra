@@ -1,34 +1,29 @@
 # Support
 
-IshAstra is a community-maintained project. Support is best-effort; there is no
-SLA, paid support contract, or guaranteed response time.
+IshAstra is an open-source Apache-2.0 project maintained on a best-effort community basis unless covered by an independent commercial partner agreement.
 
-## Where to ask
+## Where to Get Help
 
 | Topic | Channel |
 |---|---|
 | Usage questions, bug reports, feature requests | [GitHub Issues](https://github.com/hacker-194/IshAstra/issues) |
-| Security vulnerabilities | **Private advisory only:** <https://github.com/hacker-194/IshAstra/security/advisories/new>. Do not open a public issue. |
-| Contributing | [CONTRIBUTING.md](CONTRIBUTING.md) and [GOVERNANCE.md](GOVERNANCE.md) |
+| Architecture & community discussions | [GitHub Discussions](https://github.com/hacker-194/IshAstra/discussions) |
+| Security vulnerabilities | **Private advisory only:** <https://github.com/hacker-194/IshAstra/security/advisories/new> |
+| Contributing guidelines | [CONTRIBUTING.md](CONTRIBUTING.md) and [GOVERNANCE.md](GOVERNANCE.md) |
 
-## Before opening an issue
+## Before Opening an Issue
 
-- Check the [documentation index](docs/index.md), [Limitations](README.md#limitations)
-  and [SECURITY.md](SECURITY.md#limitations).
-- Run `ishastra --version` and include it.
-- Include the command, the expected and actual result, and relevant logs with
-  secrets, hostnames and scope documents redacted.
-- For scan failures, say whether the egress gateway was configured and which
-  queue mode was in use.
+- Check [README.md](README.md), [CLAIMS.md](CLAIMS.md), and [DEPLOYMENT.md](DEPLOYMENT.md).
+- Include your Node.js version (`node -v`), operating system / Docker image tag, and storage mode (`in-memory` or `postgresql` from `/api/ready`).
+- Include reproduction steps, expected vs. actual HTTP response or console error, and redact all API keys, secrets, target hostnames, and customer data.
 
-## Supported versions
+## Supported Environment
 
-- IshAstra 4.0.x
-- Python 3.12, 3.13 and 3.14
-- Linux is the tested platform; other platforms are best-effort
+- **IshAstra:** `4.0.2`
+- **Runtime:** Node.js `20+` / `22` (Linux and Alpine container tested; macOS/Windows best-effort)
+- **Database:** PostgreSQL `15+` / Cloud SQL (or built-in in-memory preview mode)
 
-## Not supported
+## Out of Scope / Not Supported
 
-- Testing systems you are not authorized to test. See
-  [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md).
-- Recovering data after an operator deletes keys or evidence without a backup.
+- Assessing targets without written owner authorization ([ACCEPTABLE_USE.md](ACCEPTABLE_USE.md)).
+- Recovering lost audit chains, offline signed tokens, or database rows deleted without an off-host backup or fixed signing secret.

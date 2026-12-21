@@ -811,6 +811,7 @@ body {
 
 /* ===== MODAL SYSTEM ===== */
 .modal {
+  margin: auto;
   border: none;
   border-radius: var(--radius-xl);
   background: var(--bg-surface);

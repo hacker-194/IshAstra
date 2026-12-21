@@ -2134,9 +2134,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  await initAuth();
+  await Promise.all([initAuth(), updateApiStatus()]);
   updateAuthChrome(getCurrentUser());
-  await updateApiStatus();
   setInterval(updateApiStatus, 30000);
   if (isAuthRequired() && !getCurrentUser() && !state.apiKey) {
     openModal('modal-signin');

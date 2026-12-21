@@ -1,46 +1,22 @@
-# Limitations
+# Known Limitations
 
-Known edges of the current release (`4.0.2`). Each is a deliberate trade
-off, not an undiscovered bug.
+This page summarizes documented boundaries in IshAstra `4.0.2`. Each item reflects the current architecture and deployment scope rather than an accidental omission.
 
-## Scope and authorization
+## Scope & Execution Boundaries
 
-- A scan is refused when the scope cannot be parsed or verified. That is the
-  intended failure mode; it means a malformed `testing_hours` value or an
-  unreadable JWKS stops work until fixed.
-- Only UTC windows are accepted for `testing_hours`. Convert local schedules.
-- IPv6 pinning and DNS-rebinding checks depend on the resolver the worker uses;
-  a host that changes answers mid-scan is denied rather than re-evaluated.
-- Ownership verification has no automatic expiry or DNS re-check. A host stays
-  verified for its tenant until a new challenge replaces the record. DNS
-  challenges use Cloudflare DNS-over-HTTPS; HTTP challenges connect directly to
-  the host from the API process. Plain IP address targets cannot be verified
-  and are refused while ownership enforcement is active.
+- Assessments created through IshAstra are gated against the active scope document (`scope.example.json` or `ISHASTRA_SCOPE_FILE`) using hostname/wildcard include/exclude rules and `allowed_ports`.
+- When external scanner binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) or isolated egress gateways are not deployed in the runtime container, IshAstra runs sandbox-safe baseline/config checks and transparently marks external binary adapters unavailable rather than claiming full network coverage.
 
-## Coverage
+## Persistence & Scaling
 
-- Detection quality is bounded by the adapters (probe, nuclei, nmap, nikto,
-  sqlmap). IshAstra correlates and normalizes; it does not invent findings.
-- Authenticated scans need a working auth config; multi-step MFA flows are not
-  automated through the CLI (`multi_step` requires an auth config file).
-- Nuclei and Nmap scripts are restricted to the template allowlist. A template
-  you add yourself is out of coverage until it is listed.
+- **Single-writer topology**: PostgreSQL (`src/db/*`) hydrates an in-process workspace cache (`ensureDbHydrated()`) and writes changes through to Cloud SQL / PostgreSQL. Run a single authoritative server writer instance in front of PostgreSQL rather than load-balancing multiple stateful writers without an external cache/queue layer.
+- **In-memory fallback**: When `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, and `SQL_PASSWORD` are not configured, state stays in memory and resets on server restart.
 
-## Operations
+## Compliance & Certifications
 
-- SQLite is suitable for local use and supervised single-process pilots. The
-  documented production baseline is single-host PostgreSQL. An experimental
-  Patroni + etcd + HAProxy profile passed a local Docker leader-kill test; it
-  is not a cross-host, soak-tested or measured-RTO/RPO HA guarantee.
-- The PostgreSQL queue worker now issues short-lived, job-bound egress
-  gateway capability tokens. The supported Compose deployment blocks direct
-  outbound access from the API/queue process and lets target egress reach only
-  the gateway. Assessments still share the Compose API/queue process: Compose
-  is not a per-assessment container isolation boundary. Use the Kubernetes
-  Jobs queue with gVisor/runtime isolation and a verified NetworkPolicy for
-  job-level isolation.
-- PDF reports require the system libraries WeasyPrint needs; without them the
-  CLI falls back to printable HTML.
-- Imported SARIF/Nuclei/ZAP findings carry the importing tool's confidence; the
-  fields the source format does not provide stay at their defaults.
+- IshAstra does **not** hold SOC 2 Type II, ISO/IEC 27001, or PCI DSS certification, and has not yet undergone an independent third-party penetration test.
+- Regulatory frameworks (`NTA Byelaw 2077`, `NRB CRG 2023`, `NCSP 2023`, MAS, BNM, OJK, BSP, BOT, RBI/CERT-In/SEBI/DPDP, Vietnam Law 116/2025) are structured control mappings and evidence generators; statutory sign-off still requires qualified human auditors.
 
+## Commercial & Billing
+
+- Commercial tiers (NPR/USD), offline HMAC license keys (`lib/licensing.js`), and payment order tracking are implemented. Real payment settlement against eSewa, Khalti, ConnectIPS, or card processors requires operator-supplied merchant API credentials and reconciliation.

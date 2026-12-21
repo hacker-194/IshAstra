@@ -9,21 +9,21 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 ## What IshAstra Proves vs. Does Not Prove
 
 | IshAstra Proves (Technical Evidence) | IshAstra Does NOT Prove (Requires External Action) |
-|--------------------------------------|----------------------------------------------------|
+|---|---|
 | Written authorization scope was checked (default-deny) before assessment execution | That your organization holds legal regulatory clearance without reviewing the signed scope letter |
-| Tamper-evident hash-chained audit trail (`prev_hash` → `chain_hash`) | That no compromise occurred outside the monitored system or prior to deployment |
+| Tamper-evident hash-chained audit trail (`prev_hash` → `chain_hash`), persisted in PostgreSQL when configured | That no compromise occurred outside the monitored system or prior to deployment |
 | SHA-256 pinned, HMAC-signed evidence bundle integrity via offline verifier | Formal regulator acceptance by NRB, NTA, NCSC, MAS, BNM, OJK, BSP, BOT, RBI, CERT-In, or MPS |
-| Control crosswalk mappings to NTA Byelaw 2077 (clauses 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2023, and regional Asian frameworks | Third-party certification (SOC 2 Type II, ISO/IEC 27001, PCI DSS) — **none issued yet** |
-| Built-in RFC 6238 TOTP MFA & hashed recovery codes for platform accounts | Complete replacement of an independent human penetration tester or statutory IS auditor |
+| Control crosswalk mappings to NTA Byelaw 2077 (clauses 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2023, and 7 regional Asian frameworks | Third-party certification (SOC 2 Type II, ISO/IEC 27001, PCI DSS) — **none issued yet** |
+| Built-in RFC 6238 TOTP MFA, Firebase Google Sign-In ID-token verification, & hashed recovery codes | Complete replacement of an independent human penetration tester or statutory IS auditor |
 | Human validation / PTaaS review queue with reviewer sign-off & retest tracking | Local provider licensing (e.g., Singapore CSRO, Malaysia NACSA, India CERT-In empanelment, Vietnam Decree 332/2026) |
 
 ---
 
 ## Status Legend
 
-- **IMPLEMENTED (Runtime)**: Working in the Node.js 22 / Express 5 deployment with automated self-checks.
-- **PARTIAL**: Implemented with documented sandbox or deployment limitations (e.g., in-memory store or static adapter mode).
-- **ROADMAP / UNVERIFIED**: Not yet audited or certified externally.
+- **IMPLEMENTED (Runtime)**: Working in the active Node.js 22 / Express 5 / PostgreSQL deployment with automated self-checks.
+- **PARTIAL**: Implemented with documented sandbox or integration boundaries (e.g., optional external CLI scanners or manual merchant payment verification).
+- **ROADMAP / UNVERIFIED**: Planned milestone; not yet audited or certified externally.
 
 ---
 
@@ -31,43 +31,49 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 
 ### 1. Authorization & Scope Gate
 | Claim | Status | Notes |
-|-------|--------|-------|
+|---|---|---|
 | Default-deny Scope Gate matching hostname, wildcards, exclusions, and allowed ports | IMPLEMENTED (Runtime) | Exposed in `GET /api/scope`, `POST /api/scope`, and live tester `POST /api/scope/check`. |
 | Scope-gated assessment creation returning HTTP `403` on out-of-scope targets | IMPLEMENTED (Runtime) | Logged to the tamper-evident audit chain as `scope_gate_denied`. |
 | Live outbound network scanning / raw TCP sockets | PARTIAL | Sandbox-safe preview mode executes deterministic evidence/config checks and records clearly when external binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) are absent. Never reports unavailable checks as "clean". |
 
-### 2. Compliance Mapping Accuracy (Nepal & Asia)
+### 2. Persistence, Identity & Multi-User Access
 | Claim | Status | Notes |
-|-------|--------|-------|
-| NTA Cyber Security Byelaw, **2077 (2020)** — Clauses 31, 49, 53 (6-mo audit report), 54 (quarterly PT/VA), 55 (annual IS audit by NTA/GoN-designated auditor), 56 | IMPLEMENTED (Runtime) | Replaced outdated "2078 / Sec 4.x" references. Verified automatically by `GET /api/compliance/verify`. |
+|---|---|---|
+| Persistent PostgreSQL / Cloud SQL database storage via Drizzle ORM | IMPLEMENTED (Runtime) | Tables `users`, `workspace_state`, `workspace_records`, `audit_entries`, and `revoked_permit_ids` defined in `src/db/schema.ts`. Falls back cleanly to in-memory storage when `SQL_*` vars are unset. |
+| Firebase Google Sign-In & Bearer API key enforcement | IMPLEMENTED (Runtime) | `src/lib/firebase-admin.ts` verifies ID tokens server-side without persisting tokens in browser storage; API keys supported via `ISHASTRA_API_KEY` and `/api/auth/api-keys`. |
+| Multi-region active/active PostgreSQL HA clustering | ROADMAP / UNVERIFIED | Current tested baseline is single-host Cloud SQL / PostgreSQL. |
+
+### 3. Compliance Mapping Accuracy (Nepal & Asia)
+| Claim | Status | Notes |
+|---|---|---|
+| NTA Cyber Security Byelaw, **2077 (2020)** — Clauses 31, 49, 53 (6-mo audit report), 54 (quarterly PT/VA), 55 (annual IS audit by NTA/GoN-designated auditor), 56 | IMPLEMENTED (Runtime) | Verified automatically by `GET /api/compliance/verify`. Replaces outdated "2078 / Sec 4.x" references. |
 | NRB Cyber Resilience Guidelines **2023 (CRG 2023)** — §§141, 145, 146–147, 155–156, 159 (incl. mobile apps & SDLC) + legacy 7/074, 8/075, 11/076 | IMPLEMENTED (Runtime) | Informational control mapping; auditor sign-off still required. |
 | NCSP 2023 (2080 BS) mapping | IMPLEMENTED (Runtime) | Informational alignment. |
 | Asia frameworks: MAS TRM §13.2.4, BNM RMiT, OJK POJK 11/2022 & SEOJK 29/2022, BSP M-2024-029, BOT SorKorChor 5/2566, India RBI/CERT-In/SEBI CSCRF/DPDP 2025, Vietnam Law 116/2025 & Decree 332/2026 | IMPLEMENTED (Runtime) | Includes jurisdiction-specific local provider licensing & data-residency notes. |
 | Brand cleanliness (zero legacy "Strix" / "स्ट्रिक्स" references) | IMPLEMENTED (Runtime) | Checked automatically by `GET /api/compliance/verify`. Nepali output uses **इशअस्त्र (IshAstra)**. |
 
-### 3. Security, MFA & Evidence Integrity
+### 4. Security, MFA & Evidence Integrity
 | Claim | Status | Notes |
-|-------|--------|-------|
+|---|---|---|
 | Built-in RFC 6238 TOTP MFA & `scrypt`-hashed recovery codes | IMPLEMENTED (Runtime) | Pure Node.js `crypto`, ±1 time-step drift window, timing-safe verification. |
-| Tamper-evident hash-chained audit trail | IMPLEMENTED (Runtime) | SHA-256 or HMAC-SHA256 when `ISHASTRA_AUDIT_HMAC_KEY` is configured. |
+| Tamper-evident hash-chained audit trail | IMPLEMENTED (Runtime) | SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), persisted in `audit_entries`. |
 | Signed evidence bundles & offline tamper verification | IMPLEMENTED (Runtime) | `POST /api/evidence/generate` and `POST /api/evidence/verify` detect any modified member or signature. |
-| SSRF guard on Jira/GitHub/GitLab/Slack/Webhook URLs & header probes | IMPLEMENTED (Runtime) | Allows only `http:`/`https:`, blocks loopback/private/link-local hosts and metadata IPs (`169.254.169.254`). Secrets are masked on read. |
+| SSRF guard on Jira/GitHub/GitLab/Slack/Webhook URLs & header probes | IMPLEMENTED (Runtime) | Allows only `http:`/`https:`, blocks loopback/private/link-local hosts and metadata IPs (`169.254.169.254`), and resolves DNS before HTTP fetch. Secrets are masked on read. |
 | Security headers, sanitized `X-Request-ID`, `Cache-Control: no-store` on APIs, and stack-free JSON errors | IMPLEMENTED (Runtime) | Includes `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Referrer-Policy`, `X-Content-Type-Options: nosniff`, and graceful `SIGTERM`/`SIGINT` shutdown. |
 
-### 4. Trust Network & Safe-Harbor Permits
+### 5. Trust Network & Safe-Harbor Permits
 | Claim | Status | Notes |
-|-------|--------|-------|
+|---|---|---|
 | Trust Passport issuance, due-care scoring (0–100), HMAC-signed `PASSPORT.*` token verification & privacy-safe public card | IMPLEMENTED (Runtime) | Public card (`/api/public/passport/:id`) omits internal `owner_note`. Supports print-ready certificate view. Sample vendor entries are clearly tagged as **Sample**. |
 | 6-Hour Emergency Roll-Call broadcast, signed `ATTEST.*` vendor responses & regulator dossier export | IMPLEMENTED (Runtime) | Exports SHA-256 + HMAC-signed dossier linked to the audit chain. Does not replace statutory regulatory filings. |
-| Safe-Harbor Digital Testing Permits (`PERMIT.*`) with instant kill-switch revocation | IMPLEMENTED (Runtime) | Time-boxed HMAC-signed authorization tokens; revoked permits immediately fail `/api/permits/verify`. |
+| Safe-Harbor Digital Testing Permits (`PERMIT.*`) with instant kill-switch revocation | IMPLEMENTED (Runtime) | Time-boxed HMAC-signed authorization tokens; revocations persist in `revoked_permit_ids` and immediately fail `/api/permits/verify`. |
 | Automated compliance & brand verifier (`20/20` checks) | IMPLEMENTED (Runtime) | Verified via `GET /api/compliance/verify`. |
 
-### 5. Commercial, Delivery & Certifications
+### 6. Commercial, Delivery & Certifications
 | Claim | Status | Notes |
-|-------|--------|-------|
-| Commercial tiers (NPR/USD), offline HMAC license keys, Nepal payment order records (eSewa / Khalti / Bank Transfer / Card) | IMPLEMENTED (Runtime) | Order recording workflow only — real payment gateway settlement requires merchant credentials. |
+|---|---|---|
+| Commercial tiers (NPR/USD), offline HMAC license keys, Nepal payment order records (eSewa / Khalti / Bank Transfer / Card) | PARTIAL | Order recording & license issuance workflow is live; automated payment gateway webhook settlement requires operator merchant API credentials. |
 | Human Validation / PTaaS review queue, retest credits & reviewer attestation | IMPLEMENTED (Runtime) | Supports independent tester sign-off and attestation hash chaining. |
 | White-label Partner Portal for local licensed firms | IMPLEMENTED (Runtime) | Custom brand header, sub-tenants, and seat counts. |
-| Persistent database / cross-host HA | PARTIAL | Current standalone Node.js runtime uses in-memory storage and resets on restart; connect PostgreSQL/Cloud SQL and set fixed signing secrets before production retention. |
 | Third-party penetration test of IshAstra | ROADMAP / UNVERIFIED | Budgeted prior to enterprise BFI GA. |
 | SOC 2 Type II / ISO 27001 / PCI DSS certification | ROADMAP / UNVERIFIED | Informational crosswalks only; no certificate issued yet. |

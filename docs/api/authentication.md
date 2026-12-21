@@ -1,108 +1,48 @@
-# API Authentication
+# API & Browser Authentication
 
-IshAstra authenticates API requests with **Bearer API keys**. Browser sessions
-can use OIDC or SAML when an operator configures an identity provider. There is
-no API-key-to-JWT exchange and no public JWKS endpoint for API authentication.
+IshAstra authenticates requests using **Firebase Google Sign-In ID tokens** (for browser users) and **Bearer API keys** (for CLI, CI/CD, and service automation), with optional **RFC 6238 TOTP MFA** (`X-MFA-Code`).
 
-## API keys
+## 1. Public vs. Protected Endpoints
 
-Create a key with the CLI (admin only):
+- **Public operational endpoints**: `GET /api/health`, `GET /api/ready`, `GET /api/auth/client-config`, `GET /auth/status`, `GET /api/public/passport/:id`, and `GET /api/pricing`.
+- **Protected endpoints**: All `/api/*` assessment, scope, compliance, audit, organization, PTaaS, permit, roll-call, and license endpoints pass through `requireAuth`.
+- **Local preview bypass**: Only when **both** PostgreSQL (`SQL_*` vars) **and** `ISHASTRA_API_KEY` are unset does `resolveTenantAsync()` permit local preview requests as `method: "local"`. When Cloud SQL / PostgreSQL or `ISHASTRA_API_KEY` is configured, unauthenticated calls return HTTP `401`.
 
-```bash
-ishastra create-api-key --tenant default
-```
+## 2. Browser Authentication (Firebase Google Sign-In)
 
-Options: `--tier {free,pro,enterprise}`, `--scope {read,write}`, `--admin`,
-`--ttl-days N`. `--tier` is a rate-limit profile label kept for compatibility,
-not a license tier; every deployment is free and ungated. The key is printed
-once; store it in a secret manager.
+1. `public/auth.js` loads public Firebase configuration from `GET /api/auth/client-config`.
+2. Users sign in via `signInWithPopup` (`GoogleAuthProvider`).
+3. On each API call, `getFreshIdToken()` fetches a short-lived Firebase ID token in memory — tokens are **never** written to `localStorage` or `sessionStorage`.
+4. `server.js` verifies the token via `adminAuth.verifyIdToken(token)` (`src/lib/firebase-admin.ts`) and upserts the user record in PostgreSQL (`users` table).
 
-The same operation over HTTP (admin key required):
+## 3. Bearer API Keys
+
+Create or revoke API keys once authenticated:
 
 ```http
-POST /api/keys/create
-Authorization: Bearer $ADMIN_KEY
+POST /api/auth/api-keys
+Authorization: Bearer <id-token-or-api-key>
 Content-Type: application/json
 ```
 
 ```json
 {
-  "tenant": "default",
-  "tier": "standard",
-  "scope": "write",
-  "scope_type": "tenant",
-  "ttl_days": 90
+  "name": "ci-runner-staging",
+  "tier": "unlimited"
 }
 ```
 
-| Field | Description |
-|-------|-------------|
-| `tenant` | Tenant identifier (`^[A-Za-z0-9_.-]+$`, max 64) |
-| `scope` | `read` for safe methods only, `write` to manage jobs, findings and keys |
-| `scope_type` | `tenant` for every project, `project` for one project |
-| `project_id` | Required when `scope_type` is `project` |
-| `ttl_days` | Lifetime in days, 1–3650; omitted means no expiry |
-
-Use the key as a Bearer token:
+Use the issued key (prefixed `ishastra_`) or the configured root `ISHASTRA_API_KEY`:
 
 ```bash
 curl -H "Authorization: Bearer $ISHASTRA_API_KEY" \
-  https://your-host/api/assess
+  http://127.0.0.1:3000/api/compliance/verify
 ```
 
-Keys are stored as SHA-256 hashes, never in plaintext. The `ishastra_` prefix is
-a legacy wire-format prefix retained for compatibility; it grants no additional
-privilege.
+All key comparisons use `crypto.timingSafeEqual`.
 
-### Inspect, rotate and revoke
+## 4. TOTP Multi-Factor Authentication (`lib/mfa.js`)
 
-| Route | Description |
-|-------|-------------|
-| `GET /api/keys/status` | Caller's key metadata |
-| `POST /api/keys/rotate/{tenant_id}` | Rotate a tenant key |
-| `POST /api/keys/revoke/{tenant_id}` | Revoke a tenant key |
-| `GET /api/keys/projects` | List project-scoped keys |
-| `POST /api/keys/projects/{project_id}/rotate` | Rotate a project key |
-| `POST /api/keys/projects/{project_id}/revoke` | Revoke a project key |
+Enroll RFC 6238 TOTP MFA via `/api/auth/mfa/setup` and `/api/auth/mfa/enable` (issues 8 `scrypt`-hashed one-time recovery codes). When `platformSettings.mfa_required` is enabled, sensitive routes require the `X-MFA-Code` header and return HTTP `403` when missing or invalid.
 
-Revocation takes effect on the next request; there is no long-lived JWT to
-expire.
-
-### Key scope
-
-A key is either read-only or write-scoped, and may be an admin key. Read-only
-keys can call `GET`/`HEAD`/`OPTIONS`; any write method requires a write-scoped
-key. Admin-only routes additionally require the admin flag.
-
-## Browser sessions (OIDC/SAML)
-
-When `ISHASTRA_OIDC_*` or the SAML settings are configured, `/auth/oidc/login`
-or `/auth/saml/login` redirects to the identity provider and creates a signed
-session cookie. The cookie is `HttpOnly`, `Secure` in production, and
-`SameSite=Strict`. State-changing browser requests also require the CSRF token
-issued with the session.
-
-Tenant identity is derived from the validated API key or the identity-provider
-subject. It is never read from `X-Tenant-ID` or any other caller-supplied
-header.
-
-Auth routes: `/auth/status`, `/auth/logout`, `/auth/oidc/{login,callback,logout}`,
-`/auth/saml/{login,acs,slo}`.
-
-## Middleware and failures
-
-- `TenantStateMiddleware` validates the key and sets `request.state.tenant_id`.
-- `require_auth` rejects read-only keys on write methods.
-- `require_admin` gates administrative and metrics endpoints.
-- Failed authentication returns `401`; insufficient scope returns `403`;
-  rate limiting returns `429` with `Retry-After`.
-
-## What is not implemented
-
-- API-key-to-JWT token exchange, JWT TTLs, and a public API JWKS endpoint.
-- Per-resource OAuth scopes such as `assessments:read`; use read/write/admin
-  key scopes instead.
-- mTLS between application components.
-
-See [`SECURITY.md`](https://github.com/hacker-194/IshAstra/blob/main/SECURITY.md)
-for the supported security posture.
+See [`SECURITY.md`](../../SECURITY.md) for the complete control summary.

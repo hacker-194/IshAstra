@@ -1,106 +1,117 @@
-# Deployment operations
+# Deployment Operations
 
-## Standalone Node.js 22 / Docker (Active Runtime)
+## Prerequisites
 
-Build and run the non-root production container on port `3000`:
-
-```bash
-cp .env.example .env
-# Populate strong random values for all secrets in .env
-docker build -t ishastra:4.0.2 .
-docker run -d --name ishastra -p 3000:3000 --env-file .env ishastra:4.0.2
-curl -fsS http://localhost:3000/api/health
-```
-
-Required environment variables for production:
-- `PORT` (default `3000`)
-- `NODE_ENV=production`
-- `ISHASTRA_API_KEY`
-- `ISHASTRA_AUDIT_HMAC_KEY`
-- `ISHASTRA_BUNDLE_SECRET`
-- `ISHASTRA_LICENSE_SECRET`
-- `ISHASTRA_PASSPORT_SECRET`
-- `ISHASTRA_SCOPE_FILE` (optional path to signed scope document)
-
-Verification checks after startup:
-- `GET /api/health` — liveness & runtime health
-- `GET /api/compliance/verify` — confirms `20/20` regulatory & brand-hygiene checks
-- `GET /api/audit/verify` — confirms hash-chained audit trail integrity
-
-> **Production Readiness**: The standalone Node.js server uses in-memory storage and warns if signing secrets are ephemeral when `NODE_ENV=production`. Connect a persistent database (e.g., PostgreSQL) and pin all secrets in a secret manager before regulated production use.
+- **Node.js 22** (or Node.js 20+) and `npm`
+- **PostgreSQL 15+** (or Google Cloud SQL via Auth Proxy Unix socket or TCP host)
+- **TLS Reverse Proxy** (Cloud Run ingress, Caddy, Nginx, or load balancer) in front of port `3000`
+- Optional: Docker Engine + Docker Compose v2
 
 ---
 
-## Single-Host PostgreSQL Compose (Upstream Reference Profile)
+## Environment Configuration
 
-The canonical upstream baseline is the single-host PostgreSQL Compose
-deployment. Follow [`docs/quickstart/production.md`](docs/quickstart/production.md)
-for initial setup, signed-scope provisioning, startup, and backups. This page
-collects recurring operator checks and points out the limits that affect
-recovery.
-
-## Start and verify
+Copy `.env.example` to `.env` (never commit `.env`):
 
 ```bash
-cd deploy/single-host
+cp .env.example .env
+chmod 600 .env
+```
+
+Generate strong random keys with `openssl rand -hex 32`:
+
+```bash
+# Required security & signing secrets in production
+ISHASTRA_API_KEY=<32-byte hex or strong token>
+ISHASTRA_AUDIT_HMAC_KEY=<32-byte hex>
+ISHASTRA_BUNDLE_SECRET=<32-byte hex>
+ISHASTRA_LICENSE_SECRET=<32-byte hex>
+ISHASTRA_PASSPORT_SECRET=<32-byte hex>
+
+# Scope document
+ISHASTRA_SCOPE_FILE=scope.example.json
+
+# PostgreSQL / Cloud SQL connection (leave blank only for local in-memory preview)
+SQL_HOST=/app/cloudsql/<project>:<region>:<instance>   # or IP / hostname
+SQL_DB_NAME=ishastra
+SQL_USER=ishastra_app
+SQL_PASSWORD=<app-password>
+SQL_ADMIN_USER=postgres
+SQL_ADMIN_PASSWORD=<admin-password>
+```
+
+Ensure `firebase-applet-config.json` contains your public Firebase web config and matching `projectId` if Google Sign-In is enabled.
+
+---
+
+## PostgreSQL Schema Setup & Start (Native Node.js)
+
+```bash
+npm install --no-audit --no-fund
+npx drizzle-kit push --config=src/db/drizzle.config.ts --force
+npm run lint
+npm start
+```
+
+Check health and readiness:
+
+```bash
+curl -fsS http://127.0.0.1:3000/api/health
+curl -fsS http://127.0.0.1:3000/api/ready
+```
+
+`/api/ready` confirms database hydration succeeded, audit chain verification passes, and reports `"storage": "postgresql"` when configured.
+
+---
+
+## Docker & Compose Deployment
+
+Build and run the non-root Node.js 22 Alpine container (`Dockerfile`):
+
+```bash
+docker build -t ishastra:4.0.2 .
+docker run -d --name ishastra -p 127.0.0.1:3000:3000 --env-file .env ishastra:4.0.2
+curl -fsS http://127.0.0.1:3000/api/health
+```
+
+Or validate and run with the hardened root `docker-compose.yml` (read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, `tmpfs /tmp`):
+
+```bash
+docker compose config --quiet
 docker compose up -d --build
-docker compose ps
-curl -fsS https://assess.example.com/api/ready
 ```
 
-`/api/health` is a liveness check; use `/api/ready` to check that the service
-can accept work. The `migrate` service runs with the PostgreSQL owner role
-before the API and gateway, which use the restricted runtime role.
+---
 
-## Routine operation
+## Verification Checks After Startup
 
-```bash
-docker compose logs --since=1h ishastra gateway
-docker compose exec -T postgres pg_dump -U ishastra -Fc ishastra > ishastra.dump
-```
+1. **Liveness**: `GET /api/health` → HTTP `200`, `status: "healthy"`.
+2. **Readiness**: `GET /api/ready` → `ready: true`, `storage: "postgresql"`, `audit_chain: true`.
+3. **Auth Config**: `GET /api/auth/client-config` → `auth_required: true`, `cloud_persistence: true`.
+4. **Compliance Accuracy** (authenticated): `GET /api/compliance/verify` → `passed_checks: 20, total_checks: 20`.
+5. **Audit Integrity** (authenticated): `GET /api/audit/verify` → `valid: true`.
 
-Store database backups off-host and test restoration before relying on them.
-Keep recoverable copies of `.env` and the audit/encryption keys in a secure
-secret manager. The database backup does not contain those secrets, the signed
-scope, or Caddy's certificate data.
+---
 
-After changing the signed scope or public JWKS files, restart the consumers so
-they reload the authorization configuration:
+## Backups, Upgrades & Rollback
 
-```bash
-docker compose restart ishastra gateway
-curl -fsS https://assess.example.com/api/ready
-```
+1. **Before upgrading**, export a custom-format PostgreSQL backup and store it off-host:
+   ```bash
+   pg_dump -h "$SQL_HOST" -U "$SQL_ADMIN_USER" -d "$SQL_DB_NAME" -Fc -f ishastra-backup.dump
+   ```
+2. Back up all signing keys (`ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, `ISHASTRA_PASSPORT_SECRET`) and `firebase-applet-config.json` in your secret manager. Rotating signing keys invalidates previously signed offline tokens unless rotated intentionally.
+3. Rehearse a restore (`pg_restore`) into a staging database before trusting backups.
+4. For upgrades, push schema changes (`npx drizzle-kit push --config=src/db/drizzle.config.ts --force`), deploy the reviewed container digest or commit SHA, and verify `/api/ready` and `/api/audit/verify`.
+5. Remember `.env` runtime secret check: when `NODE_ENV=production`, `server.js` logs a warning if `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, or `ISHASTRA_PASSPORT_SECRET` are omitted and falling back to ephemeral startup keys.
 
-## Upgrades and rollback
+---
 
-1. Take and verify an off-host PostgreSQL backup.
-2. Deploy a reviewed release or image digest.
-3. Run `docker compose up -d`; the migration service must complete before
-   application services start.
-4. Verify readiness and audit-chain integrity, then run one authorized
-   assessment to confirm that target traffic leaves only through the gateway.
-5. If an upgrade fails, stop accepting work and follow the tested database
-   restore procedure for that release. Do not assume that downgrading the
-   application image reverses database migrations.
+## Pre-Production Go-Live Checklist
 
-## Recovery and availability limits
-
-This deployment is one host with no automated PostgreSQL failover, standby
-promotion, or availability SLA. This repository does not claim measured
-PostgreSQL RTO/RPO. The
-[`warm standby runbook`](docs/runbooks/warm-standby-promotion.md) is not a
-PostgreSQL recovery procedure.
-
-The Compose networks block direct target egress from the API and route target
-traffic only through the gateway. PostgreSQL queue consumers issue
-job-bound capability tokens for those connections. Compose jobs share the API
-process and are not isolated in separate containers. Other deployment types
-need independently verified egress controls; per-assessment container
-isolation is not provided.
-
-For the complete go-live checklist, see
-[`docs/quickstart/production.md`](docs/quickstart/production.md). For known
-limitations and the threat model, see
-[`docs/operations/limitations.md`](docs/operations/limitations.md) and
-[`SECURITY.md`](SECURITY.md).
+- [ ] Strong unique secrets configured for `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, and `ISHASTRA_PASSPORT_SECRET`
+- [ ] PostgreSQL connected via `SQL_*` vars and Drizzle schema pushed (`5` core tables)
+- [ ] `firebase-applet-config.json` verified and OAuth authorized domains updated for your production domain
+- [ ] `scope.example.json` replaced with a signed/reviewed production authorization scope (`ISHASTRA_SCOPE_FILE`)
+- [ ] TLS termination active in front of port `3000`
+- [ ] Database backup taken and restore verified
+- [ ] External third-party audit/pentest scheduled if handling regulated BFSI / telecom production workloads

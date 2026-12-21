@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -390,6 +391,8 @@ let dbHydrated = false;
 let dbHydratePromise = null;
 const dbActive = isDatabaseConfigured();
 const dbCollections = new Map();
+let lastAuditHash = '0'.repeat(64);
+let auditSeq = 0;
 
 class DbMap extends Map {
   constructor(collectionName, initialEntries) {
@@ -537,7 +540,7 @@ async function ensureDbHydrated() {
         complianceReports.push(...stateObj.compliance_reports);
       }
       if (stateObj.active_scope && typeof stateObj.active_scope === 'object') {
-        activeScope = stateObj.active_scope;
+        Object.assign(activeScope, stateObj.active_scope);
       }
 
       let hasPassports = false;
@@ -554,15 +557,19 @@ async function ensureDbHydrated() {
 
       auditLogs.length = 0;
       if (auditRows.length > 0) {
+        let maxSeq = 0;
         for (const r of auditRows) {
+          if (Number(r.seq) > maxSeq) maxSeq = Number(r.seq);
           auditLogs.push({
             ...(r.payload && typeof r.payload === 'object' ? r.payload : {}),
             prev_hash: r.prevHash,
             chain_hash: r.chainHash,
           });
         }
+        auditSeq = Math.max(maxSeq, auditRows.length);
         lastAuditHash = auditRows[auditRows.length - 1].chainHash;
       } else {
+        auditSeq = 0;
         lastAuditHash = '0'.repeat(64);
       }
 
@@ -606,10 +613,21 @@ function summarizeRollcall(rc) {
   };
 }
 
-let lastAuditHash = '0'.repeat(64);
-let auditSeq = 0;
+function canonicalJson(value) {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((v) => canonicalJson(v === undefined ? null : v)).join(',')}]`;
+  }
+  const keys = Object.keys(value)
+    .filter((k) => value[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(',')}}`;
+}
+
 function computeChainHash(prevHash, entry) {
-  const payload = `${prevHash}:${JSON.stringify(entry)}`;
+  const payload = `${prevHash}:${canonicalJson(entry)}`;
   if (AUDIT_HMAC_KEY) {
     return crypto.createHmac('sha256', AUDIT_HMAC_KEY).update(payload).digest('hex');
   }
@@ -625,11 +643,11 @@ function appendAudit(entry) {
   const prevHash = lastAuditHash;
   const chainHash = computeChainHash(prevHash, record);
   lastAuditHash = chainHash;
-  const seq = auditLogs.length + 1 + auditSeq;
+  auditSeq += 1;
+  const seq = auditSeq;
   auditLogs.push({ ...record, prev_hash: prevHash, chain_hash: chainHash });
   if (auditLogs.length > 5000) {
     auditLogs.shift();
-    auditSeq += 1;
   }
   if (dbActive && !dbHydrating) {
     const entryId = `aud_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
@@ -1114,6 +1132,8 @@ app.get('/api/ready', (_req, res) => {
   res.json({
     ready: chain.valid,
     database: true,
+    storage: dbActive ? 'postgresql' : 'in-memory',
+    cloud_persistence: dbActive,
     audit_chain: chain.valid,
     scope_configured: Boolean(activeScope.doc),
     mfa_enabled: mfaState.enabled,
@@ -2699,31 +2719,44 @@ app.post('/api/permits/:id/revoke', requireAuth, (req, res) => {
   res.json({ id: p.id, status: 'revoked', revoked_at: p.revoked_at });
 });
 
-app.post('/api/workspace/reset', requireAuth, requireMfaIfEnforced, (req, res) => {
-  jobs.clear();
-  assets.clear();
-  findings.clear();
-  policies.clear();
-  organizations.clear();
-  teams.clear();
-  memberships.clear();
-  complianceSchedules.clear();
+app.post('/api/workspace/reset', requireAuth, requireMfaIfEnforced, async (req, res) => {
+  const resetCollections = [
+    jobs,
+    assets,
+    findings,
+    policies,
+    organizations,
+    teams,
+    memberships,
+    complianceSchedules,
+    evidenceBundles,
+    ptaasReviews,
+    partners,
+    licenseKeys,
+    commercialOrders,
+    passports,
+    rollcalls,
+    permits,
+  ];
+  for (const col of resetCollections) {
+    Map.prototype.clear.call(col);
+  }
   complianceReports.length = 0;
-  evidenceBundles.clear();
-  ptaasReviews.clear();
-  partners.clear();
-  licenseKeys.clear();
-  commercialOrders.clear();
-  passports.clear();
-  rollcalls.clear();
-  permits.clear();
   revokedPermits.clear();
   if (dbActive) {
-    clearRevokedPermits().catch((err) => console.error('[DB] clearRevokedPermits failed:', err.message));
+    await Promise.all([
+      ...resetCollections.map((col) => clearCollection(col._collection)),
+      clearRevokedPermits(),
+    ]);
   }
   const seeded = seedDefaultEcosystemInMemory();
   platformSettings.retest_credits = 5;
-  persistSingletons();
+  if (dbActive) {
+    await Promise.all([
+      saveState('platform_settings', platformSettings),
+      saveState('compliance_reports', []),
+    ]);
+  }
   appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, actor: req.tenant.tenant_id, actor_uid: req.user?.uid });
   res.json({ reset: true, sample_passports: seeded.samplePassports.length, sample_rollcalls: 1 });
 });

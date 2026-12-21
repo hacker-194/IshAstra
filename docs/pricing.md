@@ -1,40 +1,22 @@
-# License and Cost
+# Licensing & Commercial Tiers
 
-IshAstra is free and open source. There is no paid edition, no license key,
-and no feature gated behind a purchase.
+IshAstra's core platform source code in this repository is licensed under the **Apache License 2.0** ([LICENSE](../../LICENSE)). For real-world enterprise, BFSI, telecom, and partner deployments, IshAstra also includes commercial tier definitions, offline license signing, and white-label partner portal APIs (`lib/licensing.js`).
 
-## What you get
+## What Is Included in Open Source (Apache-2.0)
 
-- **Apache-2.0 license.** Use, modify, and redistribute it, including
-  commercially, under the terms in [LICENSE](https://github.com/hacker-194/IshAstra/blob/main/LICENSE).
-- **Every feature in the repository.** The API, workers, egress gateway,
-  scope gate, RBAC, SSO, reports, evidence bundles, and adapters are all in the
-  same source tree. Nothing is withheld for a commercial tier.
-- **No telemetry.** The software does not phone home. Optional outbound calls
-  (for example an external scanner or an identity provider) happen only when an
-  operator configures them.
-- **Self-hosted by default.** You run it on your infrastructure and keep your
-  data.
+- Default-deny Scope Gate, SSRF protections, and hash-chained audit logs
+- PostgreSQL / Cloud SQL Drizzle ORM persistence (`src/db/*`)
+- Firebase Google Sign-In + Bearer API keys + RFC 6238 TOTP MFA
+- Nepal & Asia regulatory compliance crosswalks + `20/20` self-verifier
+- Trust Passports (`PASSPORT.*`), 6-Hour Emergency Roll-Call (`ATTEST.*`), and Safe-Harbor Permits (`PERMIT.*`)
 
-## What you pay for
+## Commercial Tiers & Partner Workflow (`lib/licensing.js`)
 
-Only the infrastructure you choose: compute, PostgreSQL, Redis, object storage,
-DNS, and any managed services. The [free-tier deployment notes](deployment/free-tier.md)
-explain the limits of zero-cost hosting.
+`GET /api/pricing` and the **Partners & Plans** SPA view expose:
+- **Commercial Plans (NPR / USD)** tailored for organizations, regulated financial institutions, and partner MSPs
+- **Offline Signed License Keys** (`ISHASTRA_LICENSE_SECRET`) verifiable air-gapped
+- **Payment Order Recording** supporting Nepal & global methods (eSewa, Khalti, Bank Transfer, Card) and partner sub-tenant portals
 
-## What is not offered
+> **Honest Settlement Boundary**: Automated real-money payment settlement webhooks are not connected out of the box; operators connect their own merchant API credentials or settle invoices via offline bank/manual verification before issuing signed license keys.
 
-- No hosted/managed IshAstra service.
-- No commercial support contract or response-time SLA.
-- No certification (SOC 2, ISO 27001, PCI DSS, etc.). The compliance pages map
-  controls; they are not certificates.
-- No uptime guarantee. See [Production deployment](quickstart/production.md)
-  for the supported topology and its limits.
-
-Support is community-based through the repository issue tracker. See
-[SUPPORT.md](https://github.com/hacker-194/IshAstra/blob/main/SUPPORT.md).
-
-## API compatibility
-
-`/api/pricing/*` endpoints exist for older clients. They report a single
-`free` tier with unlimited limits and no gating; they are not a storefront.
+Support policy: [SUPPORT.md](../../SUPPORT.md).

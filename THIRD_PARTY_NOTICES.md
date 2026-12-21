@@ -1,41 +1,27 @@
-# Third-party notices
+# Third-Party Notices
 
-IshAstra itself is licensed under Apache-2.0 (see [LICENSE](LICENSE)). It uses
-and, in the container image, distributes third-party software under their own
-licences. This file is a summary, not legal advice.
+IshAstra itself is licensed under the **Apache License 2.0** (see [LICENSE](LICENSE)). This application uses and, when distributed as a container image, packages third-party open-source dependencies under their respective licenses. This document is an informational summary, not legal advice.
 
-## Python dependencies
+## Node.js Dependencies (`package.json`)
 
-The wheel and sdist declare their dependencies in `pyproject.toml`; they do not
-vendor them. Installed licences come from each distribution (for example
-FastAPI/Starlette/Pydantic under MIT or BSD, `cryptography` under Apache-2.0 or
-BSD). CI runs a licence-compatibility check over the resolved dependency set.
-Inspect a given environment with:
-
-```bash
-python -m pip install pip-licenses
-pip-licenses --format=markdown
-```
-
-## Container image
-
-The runtime image installs Debian packages and downloads tools that are
-separate programs, invoked as subprocesses:
-
-| Component | Licence | Source |
+| Package | Role | License |
 |---|---|---|
-| Debian base (`python:3.12-slim`) packages, including `nmap`, `sqlmap`, `perl`, `libxml2` | Mixed; mostly GPL-2.0, LGPL, BSD | <https://deb.debian.org/> and `/usr/share/doc/<package>/copyright` in the image |
-| Nikto | GPL-2.0 | <https://github.com/sullo/nikto> |
-| Nuclei (release binary) | MIT | <https://github.com/projectdiscovery/nuclei> |
-| Nuclei templates | MIT | <https://github.com/projectdiscovery/nuclei-templates> |
+| `express` | HTTP server & REST routing | MIT |
+| `drizzle-orm` | Type-safe PostgreSQL query builder & schema | Apache-2.0 |
+| `pg` | PostgreSQL client & connection pool | MIT |
+| `dotenv` | Environment variable loading from `.env` | BSD-2-Clause |
+| `firebase` | Browser Firebase Authentication SDK (via CDN/NPM) | Apache-2.0 |
+| `firebase-admin` | Server-side Firebase ID token verification | Apache-2.0 |
+| `tsx` | Node.js TypeScript/ESM execution runtime | MIT |
+| `drizzle-kit` | Database schema push & migration tooling | MIT |
+| `@types/pg` | TypeScript definitions for `pg` | MIT |
 
-Distributing the container therefore also distributes GPL-2.0 components. If
-you redistribute the image, keep the licence texts and source availability that
-those licences require; the Debian archive and the upstream repositories above
-are the corresponding sources. IshAstra does not modify those programs.
+CI checks production dependencies in `.github/workflows/security-scan.yml` to verify permissive license compatibility.
 
-## Names and trademarks
+## Container Image
 
-Nmap, Nuclei, Nikto, SQLMap, Kubernetes, PostgreSQL, Redis and other names are
-trademarks of their respective owners. They are used descriptively to identify
-compatible tools. See [NOTICE](NOTICE).
+The production `Dockerfile` is built on `node:22-alpine`. Alpine Linux base packages and musl libc are governed by their respective upstream open-source licenses inside `/lib/apk/db/installed` and Alpine repositories.
+
+## Names and Trademarks
+
+Node.js, Express, PostgreSQL, Google Cloud SQL, Firebase, Docker, Nmap, Nuclei, Nikto, SQLMap, and regulatory framework acronyms (NTA, NRB, MAS, BNM, OJK, BSP, BOT, RBI, CERT-In, SEBI) remain trademarks or official identifiers of their respective owners and authorities. See [NOTICE](NOTICE).

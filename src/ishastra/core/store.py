@@ -194,12 +194,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     )
     """,
     ),
-    (
-        8,
-        """
-    ALTER TABLE api_keys ADD COLUMN ai_enabled INTEGER NOT NULL DEFAULT 0;
-    """,
-    ),
+
     (
         9,
         """
@@ -609,24 +604,6 @@ MIGRATIONS: list[tuple[int, str]] = [
     -- Migration 31: Organization workspace binding for assessments
     ALTER TABLE jobs ADD COLUMN org_id TEXT NOT NULL DEFAULT '';
     CREATE INDEX IF NOT EXISTS jobs_by_org ON jobs (org_id, created_at DESC);
-    """,
-    ),
-    (
-        32,
-        """
-    -- Migration 32: Target ownership challenges and verified domains
-    CREATE TABLE IF NOT EXISTS target_ownership (
-        tenant_id   TEXT NOT NULL,
-        host        TEXT NOT NULL,
-        token       TEXT NOT NULL,
-        method      TEXT NOT NULL DEFAULT 'dns',
-        verified    INTEGER NOT NULL DEFAULT 0,
-        created_at  DOUBLE PRECISION NOT NULL,
-        verified_at DOUBLE PRECISION,
-        PRIMARY KEY (tenant_id, host)
-    );
-    CREATE INDEX IF NOT EXISTS target_ownership_by_tenant
-        ON target_ownership (tenant_id, verified);
     """,
     ),
 ]

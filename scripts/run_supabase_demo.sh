@@ -81,16 +81,16 @@ curl -sf -X POST "http://127.0.0.1:8000/api/assess" \
 cat "$DEMO_DIR/assess_response.json"
 
 echo "=== Wait for job completion ==="
-JOB_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["job_id"])' "$DEMO_DIR/assess_response.json")"
+JOB_ID="$(python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print(j["id"])' "$DEMO_DIR/assess_response.json")"
 for _ in $(seq 1 120); do
-  STATE="$(curl -sf "http://127.0.0.1:8000/api/jobs/$JOB_ID" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("state","?"))')"
+  STATE="$(curl -sf "http://127.0.0.1:8000/api/assess/$JOB_ID" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("state","?"))')"
   if [ "$STATE" = "completed" ]; then
     break
   fi
   sleep 2
 done
 echo "Final state: $STATE"
-curl -sf "http://127.0.0.1:8000/api/jobs/$JOB_ID" | python3 -m json.tool > "$DEMO_DIR/job.json"
+curl -sf "http://127.0.0.1:8000/api/assess/$JOB_ID" | python3 -m json.tool > "$DEMO_DIR/job.json"
 
 echo "=== Findings on Supabase ==="
 python3 - <<'PY'

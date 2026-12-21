@@ -83,7 +83,7 @@ def temp_db():
 
 class TestMigrations:
     def test_sqlite_migrations_exist(self):
-        assert MIGRATIONS[-1][0] == 32
+        assert MIGRATIONS[-1][0] == 31
         for target, script in MIGRATIONS:
             assert isinstance(target, int)
             assert isinstance(script, str)

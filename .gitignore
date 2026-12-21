@@ -1,86 +1,40 @@
-# Build artifacts
-build/
-dist/
-*.egg-info/
-src/hunt/target/
+# Dependencies
+node_modules/
+npm-debug.log*
 
-# Environments and local configuration
-.venv/
-venv/
-env/
+# Environments and local secrets
 .env
 .env.*
-!deploy/ha/postgres-patroni/.env.example
-!deploy/single-host/.env.example
-config/scope.json
-scope.json
+!.env.example
 secrets/
 certs/
+config/scope.json
+scope.json
+scope-signing-key.pem
+scope-jwks.json
+prod-secrets/
 
-# Local runtime state
+# Local runtime state & databases
 *.db
 *.db-*
 *.db.bak
 *.sqlite
 *.sqlite3
-*.worker-lock
-lab*.json
-nft-was-invoked.json
-
-# Certificates, signatures, and generated security artifacts
-scope-signing-key.pem
-scope-jwks.json
-
-# Tool caches and coverage
-.coverage
-.coverage.*
-coverage.json
-coverage.xml
-htmlcov/
-.mypy_cache/
-.pytest_cache/
-.hypothesis/
-.ruff_cache/
-*.pyc
-__pycache__/
-
-# Editor and OS files
-.idea/
-.DS_Store
-Thumbs.db
-
-# Development state not meant for the repository
-benchmarks/
-load-test/
-migrations/
-
-# TLA+ model checking scratch (the TLC jar is fetched by CI)
-docs/tla/tla2tools.jar
-docs/tla/states/
 *.db-wal
 *.db-shm
-
-# Vendorized Helm charts (fetched by helm dependency build)
-deploy/helm/ishastra/charts/*.tgz
-
-# Secrets and generated deployment artifacts
-prod-secrets/
+*.worker-lock
 evidence/
 backups/
-kubeseal
-/detection-benchmark-results.json
-.demo/
-examples/keys/
-deploy/monitoring/prometheus-secrets/
-
-# Mutation testing artifacts
-mutants/
-values-secrets.yaml
-
-# License scan output
-licenses.json
-
-# Local scratch output
-origin/
 artifacts/
-grype-results/
+
+# Build / test / editor outputs
+build/
+dist/
+coverage/
+licenses.json
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp

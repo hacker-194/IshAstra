@@ -1,99 +1,43 @@
-# Build artifacts and caches
-.mypy_cache/
-.pytest_cache/
-.ruff_cache/
-.hypothesis/
-build/
-dist/
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.coverage
-coverage.json
-htmlcov/
-.tox/
-.nox/
+# Dependencies and runtime
+node_modules/
+npm-debug.log*
 
-# Virtual environments
-.venv/
-venv/
-env/
-*.egg-info/
-*.egg
+# Environment and secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+scope.json
 
-# IDE and editor files
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-.DS_Store
-
-# Git and version control
+# AI Studio / local workspace artifacts
+.aistudio/
 .git/
 .github/
 .gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
 
 # Docker files
 Dockerfile*
 docker-compose*.yml
 .dockerignore
 
-# Configuration files (not needed in container)
-.env
-.env.*
-config/
-certbot/
-deploy/
-scripts/
+# Docs and non-runtime directories (keep CLAIMS.md for Dockerfile COPY)
 docs/
-tests/
-examples/
-migrations/
-monitoring/
+assets/
+*.md
+!CLAIMS.md
+!README.md
 
-# Database files
+# Databases, logs, and temp files
 *.db
 *.db-*
 *.sqlite
 *.sqlite3
-ishastra.db*
-
-# Documentation
-*.md
-!README.md
-
-# Logs and temporary files
 *.log
 *.tmp
-*.temp
 tmp/
-
-# OS files
-Thumbs.db
-ehthumbs.db
-Desktop.ini
-
-# Rust scaffold (not imported by Python package)
-scope.json
-secrets/
-src/hunt/
-
-# CI/CD
-
-# Worker lock files
-*.worker-lock
-
-# Coverage and profiling
-*.prof
-.profiler/
-# Patroni HA image needs two files from the excluded deploy tree.
-!deploy/
-deploy/*
-!deploy/ha/
-deploy/ha/*
-!deploy/ha/postgres-patroni/
-deploy/ha/postgres-patroni/*
-!deploy/ha/postgres-patroni/entrypoint.sh
-!deploy/ha/postgres-patroni/patroni.yml.tmpl

@@ -32,9 +32,9 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 ### 1. Authorization & Scope Gate
 | Claim | Status | Notes |
 |---|---|---|
-| Default-deny Scope Gate matching hostname, wildcards, exclusions, and allowed ports | IMPLEMENTED (Runtime) | Exposed in `GET /api/scope`, `POST /api/scope`, and live tester `POST /api/scope/check`. |
-| Scope-gated assessment creation returning HTTP `403` on out-of-scope targets | IMPLEMENTED (Runtime) | Logged to the tamper-evident audit chain as `scope_gate_denied`. |
-| Live outbound network scanning / raw TCP sockets | PARTIAL | Live scope-gated checks exist for HTTP/TLS headers, exposure paths (`.git`, `.env`, `.svn`, backups), same-origin crawl, OpenAPI discovery, and TCP connect/banner on the allowed target port. External binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) run only when installed and `ISHASTRA_EXTERNAL_SCANNERS` is not `0`; they use fixed safe flags and the profile time budget. Authz differential, SSRF-OOB, dynamic validation, mobile manifest, and cloud config checks are still `unavailable`. Jobs with any unavailable or failed check are marked `partial` and never reported as clean. |
+| Default-deny Scope Gate matching hostname, wildcards, exclusions, `allowed_ports`, `expires_at`, and policy revocation | IMPLEMENTED (Runtime) | Exposed in `GET /api/scope`, `POST /api/scope`, `POST /api/scope/check`, `POST /api/passports/:id/probe` (`403`), and restart queue recovery. |
+| Scope-gated assessment creation returning HTTP `403` on out-of-scope targets & fail-closed `503` on audit failure | IMPLEMENTED (Runtime) | Audit commit (`assessment_started`/`assessment_queued`) runs before any outbound connection; denials emit `scope_gate_denied`. |
+| Runtime network guard, scoped egress proxy, and external scanner containment | PARTIAL | Built-in live HTTP/TCP checks run DNS-pinned under Node runtime socket/DNS/`fetch` hooks (`lib/network_guard.js`). `nuclei`, `nikto`, and `sqlmap` are wired to `lib/egress_proxy.js` (blocking out-of-scope destinations and redirects with `403`), and `nmap` uses `-n` against the validated IP. Because `nmap`/`nuclei`/`nikto`/`sqlmap` and `docker` are absent in this sandbox, upstream binaries were tested via local proxy + preload child subprocess + `runBinary` harnesses; OS-level containment of arbitrary native sockets requires Linux network namespaces or `scripts/egress-firewall.sh` (`CAP_NET_ADMIN`). Five adapters remain `unavailable`. |
 
 ### 2. Persistence, Identity & Multi-User Access
 | Claim | Status | Notes |
@@ -58,9 +58,10 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 | Claim | Status | Notes |
 |---|---|---|
 | Per-workspace RFC 6238 TOTP MFA & `scrypt`-hashed recovery codes | IMPLEMENTED (Runtime) | Pure Node.js `crypto`, ±1 time-step drift window, timing-safe verification; MFA state is stored per workspace (`mfa_states`), with the legacy single `mfa_state` hydrated only for the admin workspace. |
-| Tamper-evident hash-chained audit trail | IMPLEMENTED (Runtime) | SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), persisted in `audit_entries`. |
-| Signed evidence bundles & offline tamper verification | IMPLEMENTED (Runtime) | `POST /api/evidence/generate` and `POST /api/evidence/verify` detect any modified member or signature. |
-| SSRF guard on Jira/GitHub/GitLab/Slack/Webhook URLs & header probes | IMPLEMENTED (Runtime) | Allows only `http:`/`https:`, blocks loopback/private/link-local hosts and metadata IPs (`169.254.169.254`), and connects to the already-validated DNS IP (pinned lookup) so a second lookup cannot rebind; redirects are not followed. Integration secrets are masked on read. |
+| Tamper-evident hash-chained audit trail & fail-closed gate | IMPLEMENTED (Runtime) | Canonical-JSON SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), persisted in `audit_entries`; assessments abort HTTP `503` before outbound traffic if strict audit persistence fails. |
+| Signed evidence bundles & signed executive reports (`POST /api/reports/executive/verify`) | IMPLEMENTED (Runtime) | Both `POST /api/evidence/verify` and `POST /api/reports/executive/verify` compute canonical-JSON HMAC-SHA256 signatures and detect any field modification. |
+| Restart-surviving job queue & live cancellation | IMPLEMENTED (Runtime) | `async: true` (`HTTP 202`) and in-flight jobs persist via PostgreSQL or `ISHASTRA_JOB_QUEUE_FILE` (`lib/job_queue.js`), re-validate policy revocation and `expires_at` on startup, and abort live probes on `POST /api/assess/:jobId/cancel`. |
+| SSRF guard on webhooks & header probes | IMPLEMENTED (Runtime) | Allows only `http:`/`https:`, resolves DNS to reject private/loopback/metadata IPs (`169.254.169.254`), enforces `ISHASTRA_WEBHOOK_ALLOWLIST`, pins socket IP lookup, and blocks redirects. Integration secrets are masked on read. |
 | Security headers, sanitized `X-Request-ID`, `Cache-Control: no-store` on APIs, and stack-free JSON errors | IMPLEMENTED (Runtime) | Includes `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Referrer-Policy`, `X-Content-Type-Options: nosniff`, and graceful `SIGTERM`/`SIGINT` shutdown. |
 
 ### 5. Trust Network & Safe-Harbor Permits

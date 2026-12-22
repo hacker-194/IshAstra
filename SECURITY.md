@@ -35,11 +35,11 @@ There is currently **no paid cash bug bounty program** or commercial SLA; resear
 ## Security Scope
 
 **In scope:**
-- `server.js` (Express 5 API, auth/MFA middleware, workspace isolation, SIEM export)
-- `lib/` (`scope_gate.js`, `ssrf_guard.js`, `adapters.js`, `permissions.js`, `audit_chain.js`, `rate_limit.js`, `compliance.js`, `mfa.js`, `licensing.js`, `trust_network.js`)
+- `server.js`, `bin/ishastra.mjs` (Express 5 API, auth/MFA middleware, fail-closed audit gate, durable job queue, CLI)
+- `lib/` (`scope_gate.js`, `ssrf_guard.js`, `egress_proxy.js`, `network_guard.js`, `network_guard_preload.mjs`, `scanner.js`, `job_queue.js`, `executive_report.js`, `adapters.js`, `permissions.js`, `audit_chain.js`, `rate_limit.js`, `compliance.js`, `mfa.js`, `licensing.js`, `trust_network.js`)
 - `src/` (`db/index.ts`, `db/schema.ts`, `db/store.ts`, `lib/firebase-admin.ts`)
-- `public/` (`index.html`, `app.js`, `auth.js`, XSS escaping, CSP/header expectations)
-- `Dockerfile`, `docker-compose.yml`, `examples/docker-compose.postgres.yml`, and `scope.example.json` handling
+- `public/` (`index.html`, `app.js`, `auth.js`, `executive-report.js`, XSS escaping, CSP/header expectations)
+- `Dockerfile`, `docker-compose.yml`, `scripts/egress-firewall.sh`, `examples/docker-compose.postgres.yml`, and `scope.example.json` handling
 
 **Out of scope:**
 - Operator infrastructure (Cloud SQL IAM, reverse proxy TLS configuration, DNS)
@@ -50,16 +50,17 @@ There is currently **no paid cash bug bounty program** or commercial SLA; resear
 
 | Control | Implementation |
 |---|---|
-| **Default-Deny Scope Gate** | `checkScopeGate()` in `lib/scope_gate.js` validates normalized URLs, hosts (`include`/`exclude` + wildcards), and `allowed_ports` before assessment creation; out-of-scope calls return `403` and record `scope_gate_denied`. |
-| **SSRF Protection** | `validateExternalUrl()` and `runSafeHeaderProbe()` in `lib/ssrf_guard.js` restrict webhooks and vendor probes to `http:`/`https:`, block RFC 1918, loopback, link-local (`169.254.169.254`), CGNAT, and private IPv6 ranges, and connect to the validated DNS address via a pinned lookup (no second resolution, no redirects). |
+| **Default-Deny Scope Gate** | `checkScopeGate()` in `lib/scope_gate.js` validates normalized URLs, hosts (`include`/`exclude` + wildcards), `allowed_ports`, and `expires_at` before assessments, adapter execution, passport probes (`HTTP 403`), and restart recovery; out-of-scope calls emit `scope_gate_denied`. |
+| **SSRF, Scoped Proxy & Runtime Guard** | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, and `lib/network_guard.js` block private/loopback/metadata hosts, pin DNS lookups, intercept out-of-scope `3xx` redirects (`403`), enforce runtime `net.connect`/`dns.lookup`/`fetch` hooks inside JS adapters and `--import`ed child plugins, pass `nmap -n`, `nuclei -dr`, and `sqlmap --ignore-redirects`, and enforce DNS SSRF + `ISHASTRA_WEBHOOK_ALLOWLIST` checks on webhooks. |
+| **Fail-Closed Audit & Durable Queue** | `executeAssessmentCore` records `assessment_started`/`assessment_queued` via `appendAuditStrict()` *before* opening outbound sockets (`HTTP 503` if unavailable). Jobs persist across restarts (PostgreSQL or `lib/job_queue.js`) and re-check policy revocation and `expires_at` before resuming; `/api/assess/:jobId/cancel` aborts live controllers cleanly. |
 | **Authentication, RBAC & MFA** | Server-side Firebase Admin ID-token verification (`src/lib/firebase-admin.ts`); issued API keys stored as SHA-256 hashes (raw secret returned once, legacy plaintext migrated on use); non-admin Firebase users get a personal non-admin workspace, admin access requires `ISHASTRA_ADMIN_EMAILS` or matching workspace owner email, optional `ISHASTRA_ALLOWED_EMAILS` / `ISHASTRA_ALLOWED_DOMAINS` allowlist; RFC 6238 TOTP MFA state per workspace (`lib/mfa.js`); org memberships require minimum roles and anti-escalation checks (`lib/permissions.js`). |
-| **Tenant Isolation & Scopes** | Assessment jobs, findings, assets, policies, authorization scopes, Trust Passports, roll-calls, permits, evidence bundles, PTaaS reviews, API key listings, orders, and audit reads are scoped to the caller's workspace (admin workspace sees all). Each workspace has its own scope document (`scopes` collection; admin scope remains in `active_scope`). Platform settings, tenant creation, integrations, partners, license keys, and workspace reset require the admin workspace. |
+| **Tenant Isolation & Scopes** | Assessment jobs, findings, assets, policies, authorization scopes, Trust Passports, roll-calls, permits, evidence bundles, PTaaS reviews, API key listings, orders, audit reads (`/api/overview`, `/api/audit/verify`), and PTaaS retest credits are isolated to the caller's workspace (admin workspace sees all). Platform settings, tenant creation, integrations, partners, license keys, and workspace reset require the admin workspace. |
 | **Plan-Tier Limits** | Workspace tiers map to `COMMERCIAL_PLANS` entitlements: compliance pack export, roll-calls, permits, and integrations need `standard`+; PTaaS review queue needs `pro`+; white-label partners need `enterprise`+; assessment creation enforces `max_targets` with HTTP `402`. Seat and tenant-count limits are not enforced automatically. |
 | **SQL Safety** | Drizzle ORM parameterized queries (`src/db/store.ts`) against PostgreSQL; generic sanitized client errors so SQL details never reach callers. |
 | **Audit Integrity & SIEM Export** | Hash-chained `audit_entries` (`prev_hash` → `chain_hash`) sealed with SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable via `/api/audit/verify` and streamable as NDJSON/CEF via `/api/audit/export`. |
-| **Signed Artifacts** | Purpose-separated HMAC signatures for evidence bundles (`ISHASTRA_BUNDLE_SECRET`), Trust Passports & Roll-Call attestations (`ISHASTRA_PASSPORT_SECRET`), Safe-Harbor permits (`PERMIT.*` with DB revocation list), and commercial licenses (`ISHASTRA_LICENSE_SECRET`). |
+| **Signed Artifacts & Reports** | Purpose-separated canonical-JSON HMAC signatures for evidence bundles (`POST /api/evidence/verify`), executive reports (`POST /api/reports/executive/verify`), Trust Passports & Roll-Call attestations (`ISHASTRA_PASSPORT_SECRET`), Safe-Harbor permits (`PERMIT.*` with DB revocation list), and commercial licenses (`ISHASTRA_LICENSE_SECRET`). |
 | **HTTP Headers** | Content-Security-Policy, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP, nosniff, and HSTS on HTTPS/production responses. |
-| **Container Hardening** | Non-root `node` user in `node:22-alpine` (`Dockerfile`), read-only filesystem with dropped capabilities in `docker-compose.yml`. |
+| **Container Hardening** | Non-root `node` user in `node:22-alpine` (`Dockerfile`, including `firebase-applet-config.json`), read-only filesystem with dropped capabilities in `docker-compose.yml`, plus operator UID firewall template (`scripts/egress-firewall.sh`). |
 
 ## Documented Limitations
 
@@ -67,8 +68,8 @@ See [CLAIMS.md](CLAIMS.md) for the complete matrix:
 - **No third-party security audit or compliance certificate** (no SOC 2, ISO 27001, or PCI DSS attestation yet; external pentest targeted Q2 2027).
 - **Compliance outputs are control mappings**, not regulatory sign-off.
 - **Single-writer PostgreSQL baseline**: Designed for single-host Cloud SQL / PostgreSQL rather than multi-writer distributed active/active clustering.
-- **Assessment adapters**: Live scope-gated checks cover HTTP/TLS headers, exposure paths, same-origin crawl, OpenAPI discovery, and TCP connect/banner. External binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) run only when installed and `ISHASTRA_EXTERNAL_SCANNERS` is not `0`, using fixed arguments and the profile time budget; disable them with `ISHASTRA_EXTERNAL_SCANNERS=0`. External tools resolve DNS themselves after the target is validated, so a small DNS-rebinding window remains; `authz`, `ssrf-oob`, `dynamic-validation`, `mobile`, and `cloud-config` adapters remain unavailable and honest.
-- **Platform settings are workspace-wide**: `mfa_required`, residency, and retest credits are platform-level settings managed by the admin workspace; per-workspace MFA enrollment and state are isolated.
+- **External Scanner & OS-Level Egress Limits**: Proxy routing, redirect blocking, and `nmap -n` IP pinning are verified in automated tests with our real local egress proxy, child-process preload guard, and `runBinary` test harnesses, because `nmap`, `nuclei`, `nikto`, `sqlmap`, and `docker` are not installed in this build sandbox. On real pilot hosts, arbitrary native binaries that open raw non-proxy sockets require Linux network namespaces or `scripts/egress-firewall.sh` (`CAP_NET_ADMIN`) for kernel-level default-deny enforcement. Five unimplemented adapters (`authz`, `ssrf-oob`, `dynamic-validation`, `mobile`, `cloud-config`) remain `unavailable` and honest.
+- **Residency setting is platform-wide**: `residency_region` and default free credit seed live in `platformSettings`; per-workspace MFA enrollment and consumed PTaaS retest credits are isolated per tenant.
 
 ## Operator Hardening Checklist
 

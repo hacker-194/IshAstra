@@ -125,11 +125,11 @@ sequenceDiagram
 
 | Security Control | Implementation Details |
 |---|---|
-| **Default-Deny Scope Gate** | Every assessment target is checked against explicit `include`/`exclude` patterns and `allowed_ports`. Unauthorized requests receive HTTP `403` and generate an immutable audit log entry (`scope_gate_denied`). |
-| **SSRF Defense & IP Pinning** | `validateExternalUrl()` and `runSafeHeaderProbe()` restrict outbound requests to `http:`/`https:`, reject RFC 1918, loopback, link-local (`169.254.169.254`), CGNAT, and private IPv6 ranges, and connect using the validated DNS address via a pinned socket lookup (preventing TOCTOU DNS rebinding). |
-| **Authentication & RBAC** | Server-side Firebase ID token verification; issued API keys stored as SHA-256 hashes (raw secret returned once); per-workspace RFC 6238 TOTP MFA with scrypt recovery codes; organization membership rank hierarchy enforced. |
-| **Tamper-Evident Audit Ledger** | `audit_entries` link `prev_hash` → `chain_hash` using SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable via `GET /api/audit/verify` and exportable in NDJSON or CEF format. |
-| **Signed Trust Artifacts** | Purpose-separated HMAC-SHA256 signatures for evidence bundles (`ISHASTRA_BUNDLE_SECRET`), Trust Passports & Roll-Call attestations (`ISHASTRA_PASSPORT_SECRET`), Safe-Harbor testing permits (`PERMIT.*` with database revocation list), and offline licenses (`ISHASTRA_LICENSE_SECRET`). |
+| **Default-Deny Scope Gate** | Every assessment target, passport probe, and adapter call is checked against explicit `include`/`exclude` patterns, `allowed_ports`, policy revocation, and `expires_at` (`lib/scope_gate.js`). Unauthorized requests receive HTTP `403` and emit an audited `scope_gate_denied` record. |
+| **SSRF, Proxy & Runtime Network Guard** | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, and `lib/network_guard.js` restrict destinations to `http:`/`https:`, block RFC 1918/loopback/link-local (`169.254.169.254`)/CGNAT/private IPv6, pin DNS IPs, enforce runtime `AsyncLocalStorage` / preload hooks (`net.connect`, `dns.lookup`, `fetch`), route external scanner HTTP traffic through a scoped egress proxy that blocks out-of-scope redirects (`403`), and pass `nmap -n`, `nuclei -dr`, and `sqlmap --ignore-redirects`. |
+| **Fail-Closed Audit & Durable Queue** | `executeAssessmentCore` commits `assessment_started`/`assessment_queued` via `appendAuditStrict` *before* any outbound probe executes (`HTTP 503` on failure). Jobs (`async: true` or in-flight) survive restarts via PostgreSQL or `lib/job_queue.js` and re-validate scope expiry and policy revocation before resuming. |
+| **Authentication & Tenant Isolation** | Server-side Firebase ID token verification; SHA-256 hashed API keys; per-workspace RFC 6238 TOTP MFA with `scrypt` recovery codes; workspace-isolated jobs, findings, audit reads, compliance counts, and retest credits. |
+| **Signed Artifacts & Reports** | Purpose-separated HMAC-SHA256 canonical JSON signatures for evidence bundles (`POST /api/evidence/verify`), executive reports (`POST /api/reports/executive/verify`), Trust Passports, Roll-Call attestations, Safe-Harbor permits (`PERMIT.*` with revocation list), and offline licenses. |
 
 ---
 
@@ -148,15 +148,18 @@ npm install
 # 3. Initialize environment configuration
 cp .env.example .env
 
-# 4. Run syntax linting & test suite (all 26 test suites)
+# 4. Run syntax linting & full test suite
 npm run lint
 npm test
 
-# 5. Start development server on port 3000
+# 5. Run the self-contained localhost pilot flow (approve scope -> scan -> block out-of-scope -> signed report verify)
+npm run demo:pilot
+
+# 6. Or start the server on port 3000 (also via ./bin/ishastra.mjs start)
 npm start
 ```
 
-Open `http://localhost:3000` in your browser. *If PostgreSQL environment variables are omitted, IshAstra runs in secure single-user local preview mode with in-memory storage.*
+Open `http://localhost:3000` in your browser. *If PostgreSQL environment variables are omitted, IshAstra persists runtime jobs locally in `.ishastra-jobs.json` (`ISHASTRA_JOB_QUEUE_FILE`) alongside in-memory workspace collections.*
 
 ---
 

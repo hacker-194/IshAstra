@@ -1,8 +1,18 @@
 # IshAstra Runnable Examples
 
-This directory contains copy-ready authorization scope definitions, assessment profile payloads, a self-contained PostgreSQL + IshAstra Docker Compose setup, and an end-to-end API walkthrough script.
+This directory contains copy-ready authorization scope definitions, assessment profile payloads, a self-contained PostgreSQL + IshAstra Docker Compose setup, and end-to-end API walkthrough scripts.
 
-## 1. Local Demo Walkthrough (Single Workflow)
+## 0. One-Command Pilot Flow Demo (Zero Setup, Localhost Only)
+
+Run the self-contained end-to-end flow (**approve scope → scan authorized local server → block out-of-scope target with 0 hits → export & verify signed report + tamper detection + audit chain**):
+
+```bash
+npm run demo:pilot
+# or via the CLI entrypoint:
+./bin/ishastra.mjs demo
+```
+
+## 1. Local Demo Walkthrough (Against Running Server)
 
 Start IshAstra locally:
 

@@ -23,6 +23,7 @@ prod-secrets/
 *.db-wal
 *.db-shm
 *.worker-lock
+.ishastra-jobs*.json
 evidence/
 backups/
 artifacts/
@@ -40,3 +41,5 @@ licenses.json
 Thumbs.db
 *.log
 *.tmp
+.playwright-cli/
+*.tgz

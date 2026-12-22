@@ -28,10 +28,12 @@ ISHASTRA_BUNDLE_SECRET=<32-byte hex>
 ISHASTRA_LICENSE_SECRET=<32-byte hex>
 ISHASTRA_PASSPORT_SECRET=<32-byte hex>
 
-# Scope document
+# Scope document & egress controls
 ISHASTRA_SCOPE_FILE=scope.example.json
+ISHASTRA_WEBHOOK_ALLOWLIST=hooks.slack.com,api.github.com   # optional comma-separated webhook allowlist
+ISHASTRA_JOB_QUEUE_FILE=/tmp/ishastra-jobs.json           # local queue fallback when SQL_* is omitted
 
-# PostgreSQL / Cloud SQL connection (leave blank only for local in-memory preview)
+# PostgreSQL / Cloud SQL connection (leave blank only for local non-SQL mode)
 SQL_HOST=/app/cloudsql/<project>:<region>:<instance>   # or IP / hostname
 SQL_PORT=5432
 SQL_DB_NAME=ishastra
@@ -44,7 +46,9 @@ SQL_SSL=false   # set true for TLS-only managed databases
 
 In `NODE_ENV=production`, the server refuses to start if required secrets are missing, shorter than 16 characters, still use demo/placeholder values, or if `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, or `SQL_PASSWORD` are empty. This prevents accidental in-memory or weak-key production deployments.
 
-Ensure `firebase-config.json` contains your public Firebase web config and matching `projectId` if Google Sign-In is enabled. Firebase Admin uses Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS` or Google Cloud metadata).
+For host/container network containment when running optional native external scanners (`nmap`, `nuclei`, `nikto`, `sqlmap`), review and adapt `scripts/egress-firewall.sh` inside a dedicated network namespace or `CAP_NET_ADMIN` firewall setup.
+
+Ensure `firebase-config.json` and `firebase-applet-config.json` contain your matching Firebase project config when Google Sign-In is enabled. Firebase Admin uses Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS` or Google Cloud metadata).
 
 ---
 

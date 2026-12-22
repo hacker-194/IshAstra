@@ -6,7 +6,7 @@ This guide documents the supported single-host **Node.js 22 + PostgreSQL (or Clo
 
 | Topology | Status | Limits |
 |---|---|---|
-| **Single-host Node.js 22 + PostgreSQL / Cloud SQL** | Supported pilot & production baseline | Single writer process (`pg.Pool` max 10); TLS terminated by reverse proxy |
+| **Single-host Node.js 22 + PostgreSQL / Cloud SQL** | Supported pilot & production baseline | Single writer process (`pg.Pool`, `SQL_POOL_MAX` default 20); TLS terminated by reverse proxy |
 | **In-memory fallback mode** (`SQL_*` unset) | Local evaluation / preview only | State resets on restart; not for production retention |
 | **Multi-writer active/active clustering** | Not supported yet | In-memory cache + DB hydration assumes single authoritative writer |
 
@@ -26,7 +26,7 @@ Generate strong independent secrets (`openssl rand -hex 32`) in your secret mana
 - `ISHASTRA_SCOPE_FILE` (path to signed/reviewed scope JSON)
 - `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD`
 
-Verify `firebase-applet-config.json` matches your Firebase project ID and authorized domains if Firebase Google Sign-In is enabled.
+Verify `firebase-config.json` matches your Firebase project ID and authorized domains if Firebase Google Sign-In is enabled.
 
 ### 2. Provision PostgreSQL Schema
 

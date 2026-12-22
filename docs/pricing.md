@@ -1,6 +1,6 @@
 # Licensing & Commercial Tiers
 
-IshAstra's core platform source code in this repository is licensed under the **Apache License 2.0** ([LICENSE](../../LICENSE)). For real-world enterprise, BFSI, telecom, and partner deployments, IshAstra also includes commercial tier definitions, offline license signing, and white-label partner portal APIs (`lib/licensing.js`).
+IshAstra's core platform source code in this repository is licensed under the **Apache License 2.0** ([LICENSE](../LICENSE)). For real-world enterprise, BFSI, telecom, and partner deployments, IshAstra also includes commercial tier definitions, offline license signing, and white-label partner portal APIs (`lib/licensing.js`).
 
 ## What Is Included in Open Source (Apache-2.0)
 
@@ -19,4 +19,4 @@ IshAstra's core platform source code in this repository is licensed under the **
 
 > **Honest Settlement Boundary**: Automated real-money payment settlement webhooks are not connected out of the box; operators connect their own merchant API credentials or settle invoices via offline bank/manual verification before issuing signed license keys.
 
-Support policy: [SUPPORT.md](../../SUPPORT.md).
+Support policy: [SUPPORT.md](../SUPPORT.md).

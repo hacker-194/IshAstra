@@ -2,35 +2,32 @@
 
 ## Goal
 
-Create a signed, hash-pinned bundle for an assessment and verify that bundle
-offline.
+Produce tamper-evident audit evidence and signed exports from an IshAstra
+deployment, and verify their integrity later.
 
-## Preconditions
+## Evidence surfaces
 
-- The assessment job and findings are stored in the IshAstra database.
-- You have an Ed25519 evidence-signing private key in PEM format and its public
-  key/JWKS. Keep private signing material in a secret manager or other
-  restricted location; do not use `ISHASTRA_ENCRYPTION_KEY` as a signing key.
+- **Hash-chained audit log** (`lib/audit_chain.js`): every entry links to the
+  previous entry with HMAC-SHA256 keyed by `ISHASTRA_AUDIT_HMAC_KEY`.
+  Verify with `GET /api/audit/verify` and export with `GET /api/audit/export`
+  (`format=ndjson` or `format=cef`).
+- **Compliance evidence packs** (`lib/compliance.js`): exported per framework
+  through `GET /api/compliance/evidence-pack/{id}`.
+- **Roll-call regulator dossiers** (`lib/trust_network.js`): SHA-256 digest and
+  HMAC signature from `GET /api/rollcalls/{id}/dossier`.
+- **Trust Passport tokens** (`PASSPORT.*`) and **Safe-Harbor Permits**
+  (`PERMIT.*`): HMAC-signed tokens verified through the matching `/verify`
+  endpoints.
 
-## Create and verify a bundle
+## Signing keys
 
-```bash
-ishastra bundle \
-  --job JOB_ID \
-  --tenant TENANT_ID \
-  --scope scope.json \
-  --key evidence-signing-key.pem \
-  --kid evidence-key-1 \
-  --out evidence.zip
+- `ISHASTRA_AUDIT_HMAC_KEY` protects the audit chain.
+- `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, and
+  `ISHASTRA_PASSPORT_SECRET` sign evidence bundles, offline licenses, and
+  Trust Passport / Roll-Call / Permit tokens.
+- Keep keys in a secret manager. If a signing key is omitted, the server
+  generates an ephemeral key at startup and previously signed tokens will not
+  verify after restart.
 
-ishastra bundle --verify evidence.zip --jwks evidence-signing-jwks.json
-```
-
-The bundle contains assessment evidence and a signed manifest with hashes for
-its members. Verification checks the bundle and its signature; pin or otherwise
-validate the expected issuer key as part of your evidence-handling process.
-
-`ishastra verify` is for IshAstra Proof JSON packs, not evidence ZIP bundles.
-Run `ishastra bundle --help` for bundle options and see the
-[proof-chain documentation](../architecture/proof-chain.md) for the distinct
-formats.
+Chain verification detects edits to stored entries. It does not by itself
+prove that an external action was performed or that a target is compliant.

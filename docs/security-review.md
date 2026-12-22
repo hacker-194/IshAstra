@@ -24,4 +24,4 @@ Every push and pull request runs:
 
 ## Vulnerability Reporting
 
-Report security issues privately via GitHub Security Advisories as documented in [SECURITY.md](../../SECURITY.md).
+Report security issues privately via GitHub Security Advisories as documented in [SECURITY.md](../SECURITY.md).

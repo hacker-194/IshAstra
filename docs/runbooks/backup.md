@@ -1,50 +1,38 @@
 # Backup runbook
 
-This runbook covers operator-created backups for the supported single-host
-PostgreSQL Compose deployment and for SQLite local or supervised pilot
-installations. The repository does not configure a backup schedule, off-host
-retention, or a recovery-time guarantee.
+This runbook covers operator-created PostgreSQL backups for the supported
+single-host deployment. The repository does not configure a backup schedule,
+off-host retention, or a recovery-time guarantee.
 
-## PostgreSQL Compose deployment
+## PostgreSQL backup
 
-Create a PostgreSQL custom-format dump from the deployment directory:
+Take a custom-format dump from a PostgreSQL client or the Compose database
+container:
 
 ```bash
 umask 077
-docker compose exec -T postgres \
+
+# Direct connection
+pg_dump -h "$SQL_HOST" -U "$SQL_ADMIN_USER" -d "$SQL_DB_NAME" -Fc -f ishastra.dump
+
+# Or the example Compose database container
+docker compose -f examples/docker-compose.postgres.yml exec -T postgres \
   pg_dump -U ishastra -Fc ishastra > ishastra.dump
 ```
 
 Verify the archive before transferring it:
 
 ```bash
-docker compose exec -T postgres pg_restore --list < ishastra.dump
+pg_restore --list ishastra.dump
 ```
 
-Store a protected copy off-host. Back up the signed `scope.json` and public
-JWKS, and preserve `.env` secrets separately in an approved secret manager.
-Never put the private scope-signing key in the deployment backup.
-
-Define backup frequency, encryption, access controls, retention, alerting, and
-restore drills for your environment. The sample Compose deployment does not
-automate those controls.
-
-## SQLite local or pilot installation
-
-Create and verify an application backup:
-
-```bash
-ishastra backup --db /var/lib/ishastra/ishastra.db --out ./backups
-ishastra backup --verify ./backups/ishastra-<timestamp>.db
-```
-
-Keep the backup and audit HMAC key under separate access controls. Validate
-the copy after it reaches the backup destination.
+Store a protected copy off-host. Back up `.env` secrets separately in an
+approved secret manager, and keep `firebase-config.json` and the scope file
+with your deployment configuration. Define backup frequency, encryption,
+access controls, retention, alerting, and restore drills for your environment.
 
 ## Recovery
 
-For PostgreSQL restoration, follow the
-[restore runbook](restore.md). The SQLite
-[standby promotion runbook](warm-standby-promotion.md) is not a PostgreSQL
-recovery procedure. See [production deployment](../quickstart/production.md)
-for the supported topology and limitations.
+For PostgreSQL restoration, follow the [restore runbook](restore.md). See the
+[production deployment guide](../quickstart/production.md) for the supported
+topology and limitations.

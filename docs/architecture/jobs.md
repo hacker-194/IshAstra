@@ -13,5 +13,5 @@ Assessment jobs are processed synchronously within bounded profile time budgets 
 
 ## Persistence & Scaling Notes
 
-- Designed for single-host PostgreSQL / Cloud SQL (`pg.Pool` max 10) with lazy startup hydration (`ensureDbHydrated()`).
+- Designed for single-host PostgreSQL / Cloud SQL (`pg.Pool`, `SQL_POOL_MAX` default 20) with lazy startup hydration (`ensureDbHydrated()`).
 - Leaves zero orphaned background queues when restarted; all completed records and audit chains survive restarts when `SQL_*` credentials are configured.

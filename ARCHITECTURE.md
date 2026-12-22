@@ -8,7 +8,7 @@ IshAstra is an **authorization-first security assessment, audit-evidence, and su
 |---|---|---|
 | **API Server & Scope Gate** | `server.js`, `scope.example.json` | Express 5 REST API on port `3000`, default-deny Scope Gate enforcement, SSRF destination validator, security headers (`Permissions-Policy`, `COOP`, `nosniff`, `Referrer-Policy`, `no-store` on APIs), sanitized `X-Request-ID`, clean JSON errors, lazy DB hydration, and graceful `SIGTERM`/`SIGINT` shutdown. |
 | **Database & Persistence** | `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `src/db/drizzle.config.ts` | Drizzle ORM backed by `pg.Pool` (`SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`). Persists `users`, `workspace_state`, `workspace_records`, `audit_entries`, and `revoked_permit_ids` with parameterized queries and sanitized error handling. Falls back automatically to clean in-memory storage if `SQL_*` vars are omitted. |
-| **Identity & MFA** | `src/lib/firebase-admin.ts`, `public/auth.js`, `lib/mfa.js`, `firebase-applet-config.json` | Firebase Admin ID token verification (Google Sign-In popup on frontend; tokens never stored in `localStorage`/`sessionStorage`), Bearer API key auth, and pure-Node RFC 6238 TOTP MFA with `scrypt`-hashed recovery codes. |
+| **Identity & MFA** | `src/lib/firebase-admin.ts`, `public/auth.js`, `lib/mfa.js`, `firebase-config.json` | Firebase Admin ID token verification (Google Sign-In popup on frontend; tokens never stored in `localStorage`/`sessionStorage`), Bearer API key auth, and pure-Node RFC 6238 TOTP MFA with `scrypt`-hashed recovery codes. |
 | **Compliance Engine** | `lib/compliance.js` | Source-aligned NTA Byelaw 2077 (clauses 31, 49, 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2023, and 7 regional Asian frameworks plus automated `20/20` accuracy & brand-hygiene verifier. |
 | **Trust Network & Permits** | `lib/trust_network.js` | Trust Passport (`PASSPORT.*`) due-care scoring/signing, SSRF-blocked safe header probes, 6-Hour Emergency Roll-Call (`ATTEST.*`) coordination, regulator dossier exports, and Safe-Harbor Digital Testing Permits (`PERMIT.*`) with persisted kill-switch revocation. |
 | **Licensing & Commercial** | `lib/licensing.js` | Commercial tiers (NPR/USD), offline HMAC license key generation/verification, and payment order workflow. |
@@ -52,6 +52,6 @@ flowchart LR
 
 ## Deployment Constraints
 
-- **Database Topology**: Designed for single-host PostgreSQL / Cloud SQL (`max: 10` pool connections). Multi-writer horizontal scaling across separate in-memory caches is not supported yet; run a single authoritative app writer behind your TLS reverse proxy.
+- **Database Topology**: Designed for single-host PostgreSQL / Cloud SQL (`SQL_POOL_MAX`, default 20 pool connections). Multi-writer horizontal scaling across separate in-memory caches is not supported yet; run a single authoritative app writer behind your TLS reverse proxy.
 - **No Unaudited Network Sandbox for External Scanners**: Built-in baseline checks are sandbox-safe; external scanner binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) remain marked unavailable unless deployed with an operator-managed network boundary.
 - **TLS Termination**: Terminate TLS at the ingress/reverse proxy or Cloud Run proxy and pass HTTP traffic to port `3000`.

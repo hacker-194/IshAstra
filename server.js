@@ -653,7 +653,7 @@ app.use((_req, res, next) => {
   next();
 });
 
-// Security headers (iframe-compatible for AI Studio preview)
+// Security headers
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');

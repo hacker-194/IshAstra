@@ -42,9 +42,9 @@ body:
         - Adapters (SSRF, command injection, output parsing)
         - Workers (isolation, resource limits)
         - Crypto / Audit Chain (tampering, key management)
-        - Container / Helm (privilege escalation, supply chain)
+        - Container (privilege escalation, supply chain)
         - Landing/Frontend (XSS, CSRF)
-        - Kubernetes/RBAC (privilege escalation)
+        - RBAC (privilege escalation)
         - Other
     validations:
       required: true
@@ -54,8 +54,8 @@ body:
       label: Reproduction Steps
       description: Minimal steps to reproduce (use authorized targets only)
       placeholder: |
-        1. Configure scope.json with...
-        2. Run: ishastra assess run --target ...
+        1. Configure scope with...
+        2. Submit an assessment to POST /api/assess with...
         3. Observe...
     validations:
       required: true

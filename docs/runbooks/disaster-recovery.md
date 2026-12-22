@@ -14,8 +14,9 @@ reconfiguration.
 1. Fence the failed or compromised host so it cannot accept writes.
 2. Select a verified backup and restore it to the intended PostgreSQL
    deployment using the [restore runbook](restore.md).
-3. Restore the matching public JWKS and signed scope. Retrieve secrets from the
-   approved secret manager; do not copy private signing keys to the app host.
+3. Restore the matching scope file and deployment configuration. Retrieve
+   secrets from the approved secret manager; do not copy signing keys into
+   backups or chat.
 4. Verify service readiness, audit-chain integrity, and a controlled authorized
    assessment.
 5. Reopen traffic only after validation, and record backup age, recovery
@@ -37,9 +38,7 @@ trusted image before restoring data.
 - Decide how to fence the old host and prevent concurrent writers.
 - Document DNS/TLS, key recovery, monitoring, and escalation procedures.
 - Measure recovery time and data loss in your environment; do not infer them
-  from queue leases, CI tests, or the SQLite standby helper.
+  from CI tests.
 
 See [backup](backup.md), [restore](restore.md), and
-[failover status](failover.md). Multi-host PostgreSQL failover is unsupported;
-the SQLite [standby promotion guide](warm-standby-promotion.md) is not a
-PostgreSQL recovery procedure.
+[failover status](failover.md). Multi-host PostgreSQL failover is unsupported.

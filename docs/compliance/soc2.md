@@ -17,11 +17,10 @@ effectiveness.
 | Processing Integrity (PI) | Scope validation, job state, findings, and signed evidence artifacts | Validate coverage, error handling, monitoring, and evidence integrity for the actual workload. |
 | Privacy (P) | Data minimization and redaction features | Privacy notice, lawful basis, subject requests, retention, and regulatory obligations are organization-owned. |
 
-IshAstra does not implement MFA. PostgreSQL workers issue job-bound gateway
-capability tokens, but assessment tools are not isolated in per-assessment
-containers in the Compose baseline. Other topologies need independently
-verified egress controls. Do not treat organization workspaces as an
-untrusted-customer SaaS isolation boundary.
+IshAstra supports Firebase Google Sign-In, Bearer API keys, and RFC 6238 TOTP
+MFA. Assessment tools are not isolated in per-assessment containers. Do not
+treat organization workspaces as an untrusted-customer SaaS isolation
+boundary.
 
 For product limitations and evidence generation, see the
 [compliance overview](./nist.md),

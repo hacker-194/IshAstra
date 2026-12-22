@@ -11,35 +11,28 @@ jobs and findings over time.
   targets, methods, and schedule.
 - A valid scope and API key are configured.
 - The operator has reviewed the deployment's
-  [egress and isolation limitations](../quickstart/production.md).
+  [production limitations](../quickstart/production.md).
 
 ## Schedule assessments
 
-Use the CLI from a trusted runner, or submit jobs to the API from an
-organization-managed scheduler. For example, a scheduled runner can invoke:
+Submit jobs from an organization-managed scheduler (cron, CI, or workflow
+runner) with a Bearer API key:
 
 ```bash
-ishastra assess run \
-  --target https://authorized.example.com \
-  --scope scope.json \
-  --profile web \
-  --output findings.sarif
+curl -fsS -X POST http://127.0.0.1:3000/api/assess \
+  -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d @examples/profiles/quick-evidence.json
 ```
 
-For API submission, send a Bearer API key to `POST /api/assess` with the
-authorized `target` and desired `profile`; see the
-[Assessments API](../api/assessments.md). Configure the scheduler, credential
-rotation, retry policy, and result retention in your own environment.
-
-Do not assume the command or API automatically creates a signed evidence ZIP;
-create one separately when required with the
-[bundle workflow](use-case-evidence-signing.md).
+Read job state from `GET /api/assess/{jobId}`, SARIF from
+`GET /api/assess/{jobId}/sarif`, and trend summaries from
+`GET /api/findings/trends`. Configure scheduling, credential rotation, retry
+policy, and result retention in your own environment.
 
 ## Operational limits
 
 Repeated assessments do not by themselves provide continuous monitoring,
-alerting, or an availability guarantee. The Compose deployment blocks direct
-target egress, and PostgreSQL workers issue job-bound gateway capability
-tokens. Workloads still lack per-assessment containers. Other deployment types
-need independently verified egress
-controls. Review each assessment's coverage and partial results.
+alerting, or an availability guarantee. Review each assessment's coverage and
+`partial` results. See the [Assessments API](../api/assessments.md) and
+[known limitations](../operations/limitations.md).

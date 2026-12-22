@@ -10,10 +10,8 @@ measurement guidance in [Scaling](scaling.md), then benchmark representative
 authorized workloads before setting operational commitments.
 
 Multi-host scaling, automatic failover, and Kubernetes autoscaling are not
-supported. A durable PostgreSQL queue does not change that status. Assessment
-tools are also not isolated in per-assessment containers. Production workers
-issue job-bound gateway capability tokens, and the Compose deployment blocks
-direct target egress, so remote assessments leave only through the gateway.
+supported. Assessment tools are not isolated in per-assessment containers, and
+external scanner binaries must run inside a network boundary you control.
 
 See [Production deployment](../quickstart/production.md) for the go-live
 checklist and [known limitations](../operations/limitations.md) for the

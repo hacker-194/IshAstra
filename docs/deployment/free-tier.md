@@ -13,5 +13,4 @@ production workloads based only on this guide.
 
 The supported deployment baseline is the
 [single-host PostgreSQL Compose deployment](./docker-compose.md). It does not
-provide multi-host high availability or automatic failover. Redis is optional
-and is not part of that Compose stack.
+provide multi-host high availability or automatic failover.

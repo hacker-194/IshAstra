@@ -8,39 +8,37 @@ authorization, with a scope document that limits the permitted targets.
 ## Preconditions
 
 - Obtain written permission for the targets and testing window.
-- Create a narrow scope document and sign it with an operator-controlled
-  Ed25519 key. Keep the private key off the assessment host where practical.
+- Create a narrow scope document (see `scope.example.json` and
+  `docs/scope-gate/configuration.md`). Keep `ISHASTRA_SCOPE_FILE` pointed at it.
 - Review
-  [acceptable use](https://github.com/hacker-194/IshAstra/blob/main/ACCEPTABLE_USE.md) and the
-  [production limitations](../quickstart/production.md).
+  [acceptable use](https://github.com/hacker-194/IshAstra/blob/main/ACCEPTABLE_USE.md)
+  and the [production limitations](../quickstart/production.md).
 
-## CLI workflow
+## Workflow
 
-```bash
-ishastra scope-wizard --output scope.json
-ishastra scope-sign --scope scope.json --key scope-private.pem --kid scope-key-1
+1. Confirm the active scope with `GET /api/scope`, or set it at runtime with
+   `POST /api/scope`.
+2. Test a target against the gate with `POST /api/scope/check`.
+3. Submit the assessment with `POST /api/assess`:
 
-ishastra assess run \
-  --target https://authorized.example.com \
-  --scope scope.json \
-  --profile web \
-  --output findings.sarif \
-  --proof-out proof.json
+   ```bash
+   curl -fsS -X POST http://127.0.0.1:3000/api/assess \
+     -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+     -H "Content-Type: application/json" \
+     -d @examples/profiles/quick-evidence.json
+   ```
 
-ishastra verify proof.json
-```
+4. Read the job with `GET /api/assess/{jobId}`, export SARIF 2.1.0 from
+   `GET /api/assess/{jobId}/sarif`, and read the CI gate result from
+   `GET /api/assess/{jobId}/ci-summary`.
 
-The assessment command writes findings as SARIF and can optionally write an
-IshAstra Proof pack. It does not create a compliance certification. Always
-review the run's coverage and warnings before treating an empty result as
-evidence that a target is secure.
+Out-of-scope targets return HTTP `403` and are recorded in the audit chain as
+`scope_gate_denied`. An empty finding list does not prove a target is secure;
+review coverage and any `partial: true` warnings.
 
 ## Deployment boundary
 
-In the supported Compose deployment, production queue workers issue short-lived,
-job-bound gateway capability tokens and direct target egress is blocked, so
-remote scan traffic leaves only through the gateway. External assessment tools
-are not isolated in per-assessment containers. Other topologies need their own
-verified egress controls. Use only trusted assessment workloads.
-
-For API-based submission, see the [Assessments API](../api/assessments.md).
+The supported deployment is a single-host Node.js 22 process. External scanner
+binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) are optional and are not bundled
+in the container; missing tools are reported as unavailable rather than clean.
+See the [Assessments API](../api/assessments.md) for request fields.

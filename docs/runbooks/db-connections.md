@@ -1,116 +1,54 @@
 # Runbook: High Database Connections
 
-**Alerts**: `IshastraDBPoolExhausted` (warning), `IshastraDBPoolAcquireSlow` (warning)
 **Severity**: Warning
 **Owner**: operator-defined
 
 ## Symptoms
 
-- `pg_stat_activity_count / pg_settings_max_connections > 0.8`
-- New connections failing with "too many connections"
-- API latency increasing
-- Worker tasks timing out on DB operations
+- PostgreSQL connection count approaches `max_connections`
+- API requests fail or slow down with connection errors
 
-## Investigation Steps
+## Investigation
 
-### 1. Check Connection Count
+Connect to PostgreSQL with `psql` using the configured credentials:
 
 ```bash
-# Current connections
-kubectl exec -n ishastra-system deploy/ishastra-api -- psql "$DATABASE_URL" -c "SELECT count(*) FROM pg_stat_activity;"
+psql -h "$SQL_HOST" -U "$SQL_ADMIN_USER" -d "$SQL_DB_NAME" -c \
+  "SELECT count(*) FROM pg_stat_activity;"
 
-# By state
-kubectl exec -n ishastra-system deploy/ishastra-api -- psql "$DATABASE_URL" -c "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"
+psql -h "$SQL_HOST" -U "$SQL_ADMIN_USER" -d "$SQL_DB_NAME" -c \
+  "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;"
 
-# By application
-kubectl exec -n ishastra-system deploy/ishastra-api -- psql "$DATABASE_URL" -c "SELECT application_name, count(*) FROM pg_stat_activity GROUP BY application_name;"
+psql -h "$SQL_HOST" -U "$SQL_ADMIN_USER" -d "$SQL_DB_NAME" -c \
+  "SELECT pid, now() - query_start AS duration, state, query
+   FROM pg_stat_activity
+   WHERE state <> 'idle' AND now() - query_start > interval '30 seconds';"
 ```
 
-### 2. Check Connection Pool
-
-```bash
-# PgBouncer stats (if used)
-kubectl exec -n ishastra-system deploy/pgbouncer -- pgbouncer -c "SHOW STATS;"
-
-# Pool utilization
-kubectl exec -n ishastra-system deploy/ishastra-api -- curl -s localhost:8000/metrics | grep db_pool
-```
-
-### 3. Identify Long-Running Queries
-
-```bash
-kubectl exec -n ishastra-system deploy/ishastra-api -- psql "$DATABASE_URL" -c "
-SELECT pid, now() - pg_stat_activity.query_start AS duration, query, state
-FROM pg_stat_activity
-WHERE (now() - pg_stat_activity.query_start) > interval '30 seconds'
-AND state != 'idle';
-"
-```
-
-## Common Causes & Fixes
+## Common causes
 
 | Cause | Diagnosis | Fix |
-|-------|-----------|-----|
-| Pool exhausted | All connections active, no idle | Increase pool size in app config |
-| Long queries | Queries running > 30s | Add indexes, optimize queries, add timeouts |
-| Connection leak | Connections not returned to pool | Fix pool return in code, add `pool_pre_ping` |
-| Too many workers | Worker count × pool size > max_connections | Reduce pool size per worker or max workers |
-| Idle connections | Many idle connections | Reduce `pool_recycle`, enable `idle_in_transaction_session_timeout` |
+|---|---|---|
+| Pool size too high for the plan | Many idle connections | Lower `SQL_POOL_MAX` (default `20`, bounded `5–50`) |
+| Long-running queries | Queries running > 30 seconds | Add indexes or optimize the query |
+| Multiple writer instances | More connections than instances × pool size | Run one authoritative Node.js writer |
+| PostgreSQL limits low | `max_connections` reached by other clients | Raise `max_connections` or use a pooler |
 
-## Immediate Mitigation
+## Mitigation
 
-```bash
-# Kill idle connections
-kubectl exec -n ishastra-system deploy/ishastra-api -- psql "$DATABASE_URL" -c "
-SELECT pg_terminate_backend(pid)
-FROM pg_stat_activity
-WHERE state = 'idle' AND now() - state_change > interval '5 minutes';
-"
+1. Restart the IshAstra process after changing `SQL_POOL_MAX`.
+2. Terminate only confirmed idle sessions after checking with the database
+   owner:
 
-# Increase max_connections (requires restart)
-kubectl exec -n ishastra-system deploy/postgres -- psql -c "ALTER SYSTEM SET max_connections = 500;"
-kubectl rollout restart deployment/postgres -n ishastra-system
-```
+   ```bash
+   psql -h "$SQL_HOST" -U "$SQL_ADMIN_USER" -d "$SQL_DB_NAME" -c \
+     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+      WHERE state = 'idle' AND now() - state_change > interval '5 minutes';"
+   ```
 
-## Permanent Fix
-
-```yaml
-# In values.yaml
-api:
-  env:
-    DATABASE_POOL_SIZE: "10"       # Per API pod
-    DATABASE_MAX_OVERFLOW: "5"
-    DATABASE_POOL_RECYCLE: "1800"  # 30 minutes
-    DATABASE_POOL_PRE_PING: "true"
-
-worker:
-  env:
-    DATABASE_POOL_SIZE: "5"        # Per worker
-    DATABASE_MAX_OVERFLOW: "2"
-    DATABASE_POOL_RECYCLE: "1800"
-    DATABASE_POOL_PRE_PING: "true"
-
-# PostgreSQL config
-postgresql:
-  maxConnections: 500
-  sharedBuffers: "256MB"
-  effectiveCacheSize: "1GB"
-```
-
-## Escalation
-
-1. **15 min**: Platform on-call
-2. **1 hour**: Platform lead + DBA (if available)
-
-## Post-Incident
-
-- [ ] Review connection pool configuration
-- [ ] Add connection count alert at 70% threshold
-- [ ] Document root cause
-- [ ] Update capacity planning
+3. Verify recovery with `/api/ready` and the audit-chain check.
 
 ## Related
 
-- [Kubernetes Deployment](../deployment/kubernetes.md)
-- [Monitoring](../deployment/monitoring.md)
-- [API Down Runbook](api-down.md)
+- [API down runbook](api-down.md)
+- [Capacity planning](capacity-planning.md)

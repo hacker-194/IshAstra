@@ -1,6 +1,6 @@
 # Failover & PostgreSQL Resilience
 
-IshAstra `4.0.2` runs as a **single authoritative Node.js 22 writer** connected to PostgreSQL / Cloud SQL (`pg.Pool` max 10).
+IshAstra `4.0.2` runs as a **single authoritative Node.js 22 writer** connected to PostgreSQL / Cloud SQL (`pg.Pool`, `SQL_POOL_MAX` default 20).
 
 ## Recovery & Resilience Model
 

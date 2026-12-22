@@ -14,22 +14,19 @@ that organization can collaborate on jobs and findings.
 
 ## Workflow
 
-1. Create an organization and manage its teams and memberships using the
-   organization routes shown in the
-   [README](https://github.com/hacker-194/IshAstra/blob/main/README.md).
+1. Create an organization and manage its teams and memberships through the
+   organization routes (`/api/v2/orgs`, `/api/v2/orgs/{orgId}/members`,
+   `/api/v2/orgs/{orgId}/teams`). Tenant context is managed through
+   `/api/tenants`.
 2. Submit assessments to `POST /api/assess` with an authorized `target`,
-   `profile`, and organization association where supported by the deployed API.
-   The [Assessments API](../api/assessments.md) and instance `/openapi.json`
-   define the live request schema.
-3. Use organization-scoped routes to review jobs, membership, and findings.
-   Confirm access behavior with separate test keys before granting production
-   access.
+   `profile`, and tenant context. See the [Assessments API](../api/assessments.md)
+   for request fields.
+3. Review jobs, membership, and findings with separate test keys before
+   granting production access.
 
 ## Boundaries
 
 Organizations provide collaboration within one deployment. Do not expose a
 shared instance as an untrusted-customer SaaS boundary without independently
-validating isolation for the exact release and topology. PostgreSQL RLS is
-defense-in-depth and does not replace application authorization. Production
-workers also lack gateway capability-token issuance and per-assessment
-container isolation.
+validating isolation for the exact release and topology. The supported
+deployment is a single authoritative Node.js writer connected to PostgreSQL.

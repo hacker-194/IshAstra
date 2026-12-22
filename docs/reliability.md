@@ -19,6 +19,6 @@ Running `npm test` (`node --test tests/*.test.js`) validates:
 
 ## Operational Limits (Honest Disclosures)
 
-- **Single-writer Node.js topology**: `pg.Pool` (`max: 10`) hydrates state in memory per server instance; run one writer process behind TLS termination.
+- **Single-writer Node.js topology**: `pg.Pool` (`SQL_POOL_MAX`, default 20) hydrates state in memory per server instance; run one writer process behind TLS termination.
 - **Optional external scanners**: Host scanner binaries are not bundled in the default `node:22-alpine` image and require operator deployment if desired.
 - **No chaos/load SLA claimed**: No automated 100-VU distributed soak or active/active database failover benchmark is claimed on v4.0.2; test backups (`pg_dump` / `pg_restore`) on staging prior to go-live.

@@ -40,7 +40,7 @@ SQL_ADMIN_USER=postgres
 SQL_ADMIN_PASSWORD=<admin-password>
 ```
 
-Ensure `firebase-applet-config.json` contains your public Firebase web config and matching `projectId` if Google Sign-In is enabled.
+Ensure `firebase-config.json` contains your public Firebase web config and matching `projectId` if Google Sign-In is enabled.
 
 ---
 
@@ -99,7 +99,7 @@ docker compose up -d --build
    ```bash
    pg_dump -h "$SQL_HOST" -U "$SQL_ADMIN_USER" -d "$SQL_DB_NAME" -Fc -f ishastra-backup.dump
    ```
-2. Back up all signing keys (`ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, `ISHASTRA_PASSPORT_SECRET`) and `firebase-applet-config.json` in your secret manager. Rotating signing keys invalidates previously signed offline tokens unless rotated intentionally.
+2. Back up all signing keys (`ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, `ISHASTRA_PASSPORT_SECRET`) and `firebase-config.json` in your secret manager. Rotating signing keys invalidates previously signed offline tokens unless rotated intentionally.
 3. Rehearse a restore (`pg_restore`) into a staging database before trusting backups.
 4. For upgrades, push schema changes (`npx drizzle-kit push --config=src/db/drizzle.config.ts --force`), deploy the reviewed container digest or commit SHA, and verify `/api/ready` and `/api/audit/verify`.
 5. Remember `.env` runtime secret check: when `NODE_ENV=production`, `server.js` logs a warning if `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, or `ISHASTRA_PASSPORT_SECRET` are omitted and falling back to ephemeral startup keys.
@@ -110,7 +110,7 @@ docker compose up -d --build
 
 - [ ] Strong unique secrets configured for `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, and `ISHASTRA_PASSPORT_SECRET`
 - [ ] PostgreSQL connected via `SQL_*` vars and Drizzle schema pushed (`5` core tables)
-- [ ] `firebase-applet-config.json` verified and OAuth authorized domains updated for your production domain
+- [ ] `firebase-config.json` verified and OAuth authorized domains updated for your production domain
 - [ ] `scope.example.json` replaced with a signed/reviewed production authorization scope (`ISHASTRA_SCOPE_FILE`)
 - [ ] TLS termination active in front of port `3000`
 - [ ] Database backup taken and restore verified

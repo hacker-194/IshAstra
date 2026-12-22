@@ -2,8 +2,7 @@
 
 This project does not ship a chaos-testing environment or validated failure
 thresholds. Do not apply generic cluster, database, or network failure
-commands to production. In particular, do not infer failover behavior from
-Helm/Kubernetes examples or queue implementations.
+commands to production.
 
 ## Safe rehearsal
 
@@ -24,7 +23,6 @@ and configuration you intend to operate:
 ## Do not assume
 
 - The PostgreSQL Compose deployment has automatic failover or multi-host HA.
-- The SQLite standby helper can promote PostgreSQL or fence a separate host.
 - CI tests establish production RTO/RPO or recovery from a regional outage.
 - A recovery objective is met until the exact restore path has been rehearsed.
 

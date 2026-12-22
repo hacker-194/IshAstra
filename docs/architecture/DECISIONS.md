@@ -12,7 +12,7 @@ This register records the active architecture decisions and documented operation
 | **RBAC & Tenant Isolation** | `lib/permissions.js` | Active | Enforced on org memberships, team updates, and tenant-scoped records |
 | **Adapters & SARIF / CI Gate** | `lib/adapters.js` | Active | Evaluates profile budgets, unavailable external binaries (`partial: true`), SARIF 2.1.0 |
 | **Hash-Chained Audit & SIEM** | `lib/audit_chain.js` | Active | Canonical JSON hash chaining + `/api/audit/verify` + `/api/audit/export` (NDJSON/CEF) |
-| **Persistence** | `src/db/*` (Drizzle ORM) | Active | `pg.Pool` (max 10) for PostgreSQL / Cloud SQL with clean in-memory preview fallback |
+| **Persistence** | `src/db/*` (Drizzle ORM) | Active | `pg.Pool` (`SQL_POOL_MAX`, default 20) for PostgreSQL / Cloud SQL with clean in-memory preview fallback |
 
 ## Key Decisions
 

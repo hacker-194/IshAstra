@@ -1,79 +1,64 @@
 # Runbook: IshAstra API Down
 
-**Alert**: `IshastraServiceDown`
 **Severity**: Critical
 **Owner**: operator-defined
 
 ## Symptoms
 
-- API health endpoint returns 5xx or times out
-- `up{job="ishastra-api"} == 0` for > 2 minutes
-- Users report unable to access IshAstra API
-- Dashboard shows API pods as NotReady
+- `GET /api/health` returns 5xx or times out
+- Users report the web console or API is unreachable
 
-## Investigation Steps
+## Investigation
 
-### 1. Check Pod Status
+1. Check the process or container state and recent logs:
 
-```bash
-kubectl get pods -n ishastra-system -l app=ishastra-api
-kubectl describe pod -n ishastra-system -l app=ishastra-api
-kubectl logs -n ishastra-system -l app=ishastra-api --tail=100
-```
+   ```bash
+   # Native deployment
+   journalctl -u ishastra --tail=100
+   # Docker Compose
+   docker compose ps
+   docker compose logs --tail=100 ishastra
+   ```
 
-### 2. Check Deployment Status
+2. Check liveness and readiness directly:
 
-```bash
-kubectl get deployment ishastra-api -n ishastra-system
-kubectl rollout status deployment/ishastra-api -n ishastra-system
-```
+   ```bash
+   curl -sS http://127.0.0.1:3000/api/health
+   curl -sS http://127.0.0.1:3000/api/ready
+   ```
 
-### 3. Check Resource Constraints
+3. Confirm PostgreSQL is reachable when `SQL_*` variables are set. `/api/ready`
+   returns `ready: false` if database hydration fails.
+4. Confirm the scope file (`ISHASTRA_SCOPE_FILE`) exists and is readable.
+5. Check host disk space, memory pressure, and reverse-proxy logs.
 
-```bash
-kubectl top pods -n ishastra-system -l app=ishastra-api
-kubectl describe node | grep -A 5 "Allocated resources"
-```
-
-### 4. Check Dependencies
-
-```bash
-# Database connectivity
-kubectl exec -n ishastra-system deploy/ishastra-api -- curl -s http://localhost:8000/api/health
-
-# Redis connectivity
-kubectl exec -n ishastra-system deploy/ishastra-api -- redis-cli -h ishastra-redis ping
-
-# Scope Gate self-test
-kubectl exec -n ishastra-system deploy/ishastra-api -- curl -s http://localhost:8000/api/ready
-```
-
-## Common Causes & Fixes
+## Common causes
 
 | Cause | Diagnosis | Fix |
-|-------|-----------|-----|
-| OOM Killed | `kubectl describe pod` shows `OOMKilled` | Increase memory limit in Helm values |
-| CrashLoopBackOff | Container exits immediately | Check logs for panic/error |
-| Database unavailable | Health check shows DB error | Check PostgreSQL pod, connections |
-| Redis unavailable | Health check shows Redis error | Check Redis pod, connection pool |
-| Config error | Logs show config validation failure | Check ConfigMap/Secret values |
-| Image pull error | `ImagePullBackOff` in events | Verify GHCR credentials, image tag |
+|---|---|---|
+| Database unavailable | `/api/ready` fails; logs show SQL errors | Restore PostgreSQL connectivity and restart the process |
+| Missing scope file | Startup error or scope denied | Restore the scope file and restart |
+| Invalid JSON config | Startup error in logs | Fix `firebase-config.json` or `.env` syntax |
+| Port conflict | Process exits immediately | Stop the conflicting service or change `PORT` |
+| Reverse proxy error | API reachable locally but not publicly | Check proxy upstream and TLS certificate |
 
-## Escalation
+Restart the process or container after fixing the cause:
 
-1. **5 min**: Platform on-call
-2. **15 min**: Platform lead + Security lead
-3. **30 min**: Engineering director
+```bash
+docker compose restart ishastra
+```
 
-## Post-Incident
+## Verify recovery
 
-- [ ] Update runbook with new findings
-- [ ] Add monitoring for root cause indicator
-- [ ] Schedule postmortem within 48 hours
+```bash
+curl -fsS http://127.0.0.1:3000/api/health
+curl -fsS http://127.0.0.1:3000/api/ready
+curl -fsS -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+  http://127.0.0.1:3000/api/audit/verify
+```
 
 ## Related
 
-- [Kubernetes Deployment](../deployment/kubernetes.md)
 - [Monitoring](../deployment/monitoring.md)
-- [Worker OOM Runbook](worker-oom.md)
-- [DB Connections Runbook](db-connections.md)
+- [DB connections runbook](db-connections.md)
+- [Restore runbook](restore.md)

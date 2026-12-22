@@ -8,7 +8,7 @@ This notice covers the open-source IshAstra platform codebase.
 
 IshAstra contains no hidden telemetry and does not phone home to maintainers. Outbound network calls occur only for operator-configured capabilities:
 - **PostgreSQL / Cloud SQL** persistence when `SQL_*` environment variables are configured
-- **Firebase Google Sign-In** ID-token verification when enabled via `firebase-applet-config.json`
+- **Firebase Google Sign-In** ID-token verification when enabled via `firebase-config.json`
 - **Explicit operator actions** such as Safe Header Probes (`/api/passports/:id/probe`) or configured webhooks/integrations, all protected by the SSRF destination guard
 
 ## Data You Process

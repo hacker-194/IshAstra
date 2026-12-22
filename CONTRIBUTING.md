@@ -81,7 +81,7 @@ CI (`.github/workflows/ci.yml`) also verifies:
 | Licensing & Commercial Tiers | `lib/licensing.js` |
 | Trust Passport, Roll-Call & Permits | `lib/trust_network.js` |
 | PostgreSQL Schema & Store | `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `src/db/drizzle.config.ts` |
-| Firebase Auth Integration | `src/lib/firebase-admin.ts`, `public/auth.js`, `firebase-applet-config.json` |
+| Firebase Auth Integration | `src/lib/firebase-admin.ts`, `public/auth.js`, `firebase-config.json` |
 | Bilingual SPA Frontend | `public/index.html`, `public/app.js`, `public/styles.css`, `public/design-tokens.css` |
 | Runnable Examples & Tests | `examples/`, `tests/` |
 | Container & CI/Release Workflows | `Dockerfile`, `docker-compose.yml`, `.github/workflows/` |

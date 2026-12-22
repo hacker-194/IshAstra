@@ -20,7 +20,7 @@ IshAstra is governed transparently so contributors, auditors, and pilot organiza
 
 1. Every commit carries a DCO `Signed-off-by` line (`git commit -s`).
 2. `npm run lint`, `npm run build`, CI smoke tests, CodeQL, Hadolint, Docker Compose validation, and secret/license checks must pass.
-3. Package version in `package.json`, `metadata.json`, `CHANGELOG.md`, and `server.js` stay synchronized on releases.
+3. Package version in `package.json`, `CHANGELOG.md`, and `server.js` stay synchronized on releases.
 
 ## Security Vulnerability Handling
 

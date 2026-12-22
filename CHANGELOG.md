@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Cleanup (2026-12-22)
+
+- Removed leftover AI Studio artifacts (`public/assets/aistudio/`, `metadata.json`, unused `deploy/` stubs) and renamed `firebase-applet-config.json` to `firebase-config.json`.
+- Replaced `bun.lock` with an npm `package-lock.json`, added license/repository metadata to `package.json`, and removed the broken `[TEMPLATE]` header from environment templates.
+- Rewrote stale deployment, runbook, API, use-case, and compliance docs that referenced the previous Python CLI, worker/Redis queue, SQLite, Helm, and JWKS workflows. Removed obsolete TLA+ and worker docs.
+- Removed non-functional feature-flag toggles from the Settings UI and cleared obsolete Trivy ignore entries.
+
 ### Added (2026-12-21)
 
 - **PostgreSQL / Cloud SQL Persistence (`src/db/*`)**: Added Drizzle ORM + `pg.Pool` schema and persistence layer (`users`, `workspace_state`, `workspace_records`, `audit_entries`, `revoked_permit_ids`) configured via `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, with automatic in-memory fallback for unconfigured local previews.

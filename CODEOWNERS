@@ -12,7 +12,7 @@
 
 # Database schema, persistence, and Firebase authentication
 /src/ @hacker-194
-/firebase-applet-config.json @hacker-194
+/firebase-config.json @hacker-194
 
 # Frontend SPA
 /public/ @hacker-194

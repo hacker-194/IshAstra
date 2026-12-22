@@ -1,150 +1,61 @@
 # Runbook: TLS Certificate Expiring Soon
 
-**Alert**: `KubeCertificateExpiring` (warning), `KubeCertificateExpired` (critical)
 **Severity**: Warning / Critical
 **Owner**: operator-defined
 
-## Symptoms
+IshAstra listens on plain HTTP port `3000`. TLS is terminated at your reverse
+proxy (Caddy, Nginx, or a cloud load balancer).
 
-- `certmanager_certificate_expiration_timestamp_seconds - time() < 86400 * 30`
-- Certificate expires in < 30 days
-- Browser/API clients may show warnings
-
-## Investigation Steps
-
-### 1. Check Certificate Status
+## Check certificate expiry
 
 ```bash
-# List all certificates
-kubectl get certificates -n ishastra-system
-
-# Check specific certificate
-kubectl describe certificate ishastra-tls -n ishastra-system
-
-# Check cert-manager logs
-kubectl logs -n cert-manager deploy/cert-manager --tail=100 | grep -i "ishastra\|renew"
+# Inspect the public certificate
+openssl s_client -connect your-host:443 -servername your-host </dev/null 2>/dev/null \
+  | openssl x509 -noout -dates -subject
 ```
 
-### 2. Check Issuer/ClusterIssuer
+For Caddy on the host:
 
 ```bash
-kubectl get clusterissuers
-kubectl describe clusterissuer letsencrypt-prod
+journalctl -u caddy --tail=100 | grep -iE "certificate|renew|error"
 ```
 
-### 3. Check ACME Challenges
+For certbot-managed certificates:
 
 ```bash
-kubectl get challenges -n ishastra-system
-kubectl describe challenge -n ishastra-system
+certbot certificates
 ```
 
-## Common Causes & Fixes
+## Renew and reload
 
-| Cause | Diagnosis | Fix |
-|-------|-----------|-----|
-| Auto-renewal failed | cert-manager logs show errors | Check issuer config, DNS challenge |
-| DNS challenge failing | Challenge stuck in pending | Verify Cloudflare DNS credentials, rate limits |
-| Issuer misconfigured | No valid issuer for certificate | Fix ClusterIssuer, ensure ACME server reachable |
-| Certificate not managed | cert-manager doesn't own cert | Add `cert-manager.io/issue-tls: "true"` annotation |
-| Private key rotation | Key rotated but cert not renewed | Trigger manual renewal |
+- **Caddy** renews certificates automatically. If renewal fails, check port
+  80/443 reachability and DNS for the hostname, then restart the service.
+- **certbot (Nginx/Apache)**:
 
-## Immediate Mitigation
+  ```bash
+  certbot renew --dry-run
+  certbot renew
+  systemctl reload nginx   # or apache2
+  ```
+
+- **Cloud load balancer** renews managed certificates automatically. Check the
+  load balancer console for provisioning status and domain validation records.
+
+Verify after renewal:
 
 ```bash
-# Force renewal
-kubectl annotate certificate ishastra-tls -n ishastra-system cert-manager.io/force-renew=$(date +%s) --overwrite
-
-# Or delete and let cert-manager recreate
-kubectl delete certificate ishastra-tls -n ishastra-system
-
-# Check renewal status
-kubectl get certificate ishastra-tls -n ishastra-system -w
+curl -fsSI https://your-host/api/health
 ```
 
-## Manual Certificate Renewal (Emergency)
+## Common causes
 
-```bash
-# Generate new cert with cert-manager CLI
-cmctl renew ishastra-tls -n ishastra-system
-
-# Or create temporary self-signed (last resort)
-openssl req -x509 -nodes -days 30 -newkey rsa:2048 \
-  -keyout /tmp/tls.key -out /tmp/tls.crt \
-  -subj "/CN=api.example.com"
-kubectl create secret tls ishastra-tls-temp \
-  --cert=/tmp/tls.crt --key=/tmp/tls.key \
-  -n ishastra-system --dry-run=client -o yaml | kubectl apply -f -
-```
-
-## Permanent Fix
-
-Replace `example.com`, `security@example.com`, `dns@example.com`, and the
-secret names below with your own values before applying.
-
-```yaml
-# Ensure cert-manager has proper permissions
-# ClusterIssuer config
-apiVersion: cert-manager.io/v1
-kind: ClusterIssuer
-metadata:
-  name: letsencrypt-prod
-spec:
-  acme:
-    server: https://acme-v02.api.letsencrypt.org/directory
-    email: security@example.com
-    privateKeySecretRef:
-      name: letsencrypt-prod-key
-    solvers:
-    - dns01:
-        cloudflare:
-          email: dns@example.com
-          apiTokenSecretRef:
-            name: cloudflare-api-token
-            key: api-token
-      selector:
-        dnsZones:
-        - "example.com"
-```
-
-```yaml
-# Certificate with proper renewal
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata:
-  name: ishastra-tls
-  namespace: ishastra-system
-  annotations:
-    cert-manager.io/issue-tls: "true"
-spec:
-  secretName: ishastra-tls
-  issuerRef:
-    name: letsencrypt-prod
-    kind: ClusterIssuer
-  commonName: api.example.com
-  dnsNames:
-  - api.example.com
-  - grafana.example.com
-  renewBefore: 720h  # 30 days
-  privateKey:
-    algorithm: ECDSA
-    size: 256
-```
-
-## Escalation
-
-Notification thresholds and escalation owners are defined by your own
-operational policy. The project provides no certificate on-call rotation.
-
-## Post-Incident
-
-- [ ] Verify auto-renewal working
-- [ ] Add earlier alert (60 days, 14 days)
-- [ ] Document root cause
-- [ ] Test renewal in staging
+| Cause | Fix |
+|---|---|
+| DNS or port 80/443 blocked | Allow ACME HTTP-01 traffic or switch to DNS validation |
+| Expired validation record | Re-publish the DNS TXT record |
+| Proxy not reloaded after renewal | Reload or restart the proxy |
 
 ## Related
 
-- [Kubernetes Deployment](../deployment/kubernetes.md)
-- [Helm Deployment](../deployment/helm.md)
+- [Production deployment](../quickstart/production.md)
 - [Monitoring](../deployment/monitoring.md)

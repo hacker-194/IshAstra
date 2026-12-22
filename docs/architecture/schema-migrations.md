@@ -29,5 +29,5 @@ curl -fsS http://127.0.0.1:3000/api/ready
 
 ## Notes
 
-- All queries in `src/db/store.ts` are parameterized Drizzle operations (`pg.Pool` max 10).
+- All queries in `src/db/store.ts` are parameterized Drizzle operations (`pg.Pool`, `SQL_POOL_MAX` default 20).
 - When `SQL_*` environment variables are blank, IshAstra starts cleanly in in-memory local preview mode without touching a database.

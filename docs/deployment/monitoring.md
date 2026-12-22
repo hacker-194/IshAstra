@@ -27,6 +27,9 @@ Operators can also download NDJSON directly via **Export SIEM (NDJSON)** inside 
 
 Every HTTP response emits a sanitized UUID `X-Request-ID`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, and `Cache-Control: no-store` on `/api/*` routes.
 
-## Container Monitoring Assets (`deploy/monitoring/`)
+## Operator Monitoring
 
-Reference Prometheus, Alertmanager, and Grafana templates live in `deploy/monitoring/` as starting configurations for reverse-proxy and host-level metrics alongside PostgreSQL health monitoring.
+Deploy your own host, container, and PostgreSQL monitoring. Useful signals are
+`/api/health` and `/api/ready` availability, process memory and CPU, disk space,
+and PostgreSQL connection count. The repository does not ship Prometheus or
+Grafana dashboards.

@@ -11,8 +11,7 @@ secrets/
 *.key
 scope.json
 
-# AI Studio / local workspace artifacts
-.aistudio/
+# Local workspace artifacts
 .git/
 .github/
 .gitignore

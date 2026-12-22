@@ -36,10 +36,9 @@ clustering for speed.
   the hosted platform (team dashboards, scheduling, reporting), not the scanner.
 - **Where IshAstra adds value:** nuclei has target/template controls, but it
   does not provide IshAstra's signed engagement scope, job evidence and offline
-  verification bundle. IshAstra's scope checks and audit features can constrain
-  and record supported assessment flows. PostgreSQL workers issue job-bound
-  gateway capability tokens for Nuclei and external-tool traffic; Compose does
-  not provide per-assessment container isolation.
+  verification bundle. IshAstra's scope checks and   audit features can constrain
+  and record supported assessment flows. External tools are optional and not
+  isolated in per-assessment containers.
 
 ### OWASP ZAP
 
@@ -75,9 +74,8 @@ OS and language package inventories and matches them against vulnerability
 databases; it does not send attack traffic.
 
 - **Free/paid line:** none; fully open source.
-- **Use with IshAstra:** Trivy emits SARIF. `ishastra import-sarif` brings those
-  results into the same finding lifecycle, dedupe and evidence bundle as an
-  active scan.
+- **Use with IshAstra:** Trivy emits SARIF. Keep container and dependency
+  scanning in CI next to IshAstra's assessment and evidence trail.
 
 ### Semgrep Community Edition
 
@@ -88,8 +86,8 @@ product.
 
 - **Free/paid line:** the CE engine is free; cross-file/taint depth, SCA,
   secrets and PR comments are in the paid platform.
-- **Use with IshAstra:** SARIF import. Keep SAST in CI where it belongs; keep
-  DAST and authorization in IshAstra.
+- **Use with IshAstra:** Run SAST in CI where it belongs; keep DAST and
+  authorization in IshAstra.
 
 ### DefectDojo
 
@@ -99,31 +97,32 @@ IshAstra's findings engine, and the honest comparison is that DefectDojo is
 deeper on management workflows while IshAstra adds default-deny authorization
 and signed evidence before and after supported scans.
 
-## Combining them
+## Using them together
+
+IshAstra exposes a REST API, so you can call it from scripts and CI and store
+or forward SARIF output to your existing tooling:
 
 ```bash
-# Run only against an explicitly authorized target. Review the production
-# egress limitations before enabling external tools.
-ishastra assess run --target https://staging.example.com --profile web-deep
+# Submit an assessment against an explicitly authorized target
+curl -fsS -X POST http://127.0.0.1:3000/api/assess \
+  -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d @examples/profiles/quick-evidence.json
 
-# Bring in what other tools already found
-ishastra import-sarif  trivy.sarif   --tenant acme
-ishastra import-sarif  semgrep.sarif --tenant acme
-ishastra import-zap    zap.json      --tenant acme
-ishastra import-nuclei nuclei.jsonl  --tenant acme
+# Export SARIF 2.1.0 for the completed job
+curl -fsS -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+  http://127.0.0.1:3000/api/assess/JOB_ID/sarif
 ```
 
-Every imported finding lands in the same lifecycle (`new → triaged →
-in_progress → fix_verified → closed`), the same dedupe key, and the same signed
-evidence bundle. That is the point: one authorization story and one evidence
-trail across tools that know nothing about each other.
+Findings stay in IshAstra's lifecycle and audit trail. Use Trivy, Semgrep, or
+DefectDojo alongside it when you need their dedicated workflows.
 
 ## What IshAstra deliberately does not do
 
 - **Static analysis** of source code. Use Semgrep or CodeQL.
 - **Dependency and image CVE matching.** Use Trivy or OSV-Scanner.
-- **Exploitation frameworks.** SQLMap and nuclei templates are run as checks,
-  not as an exploitation platform.
+- **Exploitation frameworks.** External binaries are optional checks, not an
+  exploitation platform.
 - **Hosted multi-tenant SaaS.** The organization workspace shares assessments
   inside one deployment; it is not a billing or isolation boundary for
   untrusted customers.

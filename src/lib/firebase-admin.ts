@@ -1,6 +1,6 @@
 import { initializeApp, getApps, getApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import firebaseConfig from '../../firebase-config.json';
+import firebaseConfig from '../../firebase-applet-config.json';
 
 const adminApp = getApps().length
   ? getApp()

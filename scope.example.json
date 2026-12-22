@@ -4,6 +4,9 @@
   "authorized_by": "Chief Information Security Officer",
   "authorization_ref": "NRB-DIR-SEC-2024-001",
   "include": [
+    "*.prashannaghimire.info.np",
+    "prashannaghimire.info.np",
+    "www.prashannaghimire.info.np",
     "*.examplebank.com",
     "api.examplebank.com",
     "mobile.examplebank.com",

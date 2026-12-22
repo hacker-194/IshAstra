@@ -21,6 +21,7 @@ import {
 import {
   COMMERCIAL_PLANS,
   PAYMENT_METHODS,
+  getEntitlementsForTier,
   getPlanById,
   issueSignedLicense,
   verifySignedLicense,
@@ -62,6 +63,7 @@ import {
   VALID_MEMBER_STATUSES,
   canAssignRole,
   hasMinimumRole,
+  meetsPlanTier,
   resolveOrgRole,
 } from './lib/permissions.js';
 import { closePool, isDatabaseConfigured, pingDatabase } from './src/db/index.ts';
@@ -247,6 +249,7 @@ function getMfaState(tenantId = DEFAULT_TENANT_ID) {
 }
 
 const apiKeys = new DbMap('api_keys');
+const tenantScopes = new DbMap('scopes');
 const policies = new DbMap('policies');
 const organizations = new DbMap('organizations');
 const teams = new DbMap('teams');
@@ -621,6 +624,35 @@ function visibleValues(map, req) {
 function getVisibleRecord(map, req, id) {
   const rec = map.get(id);
   return recordVisible(req, rec) ? rec : null;
+}
+
+function getTenantScope(req) {
+  const tenantId = req.tenant?.tenant_id || DEFAULT_TENANT_ID;
+  if (tenantId === DEFAULT_TENANT_ID) {
+    return { tenant_id: DEFAULT_TENANT_ID, source: activeScope.source, doc: activeScope.doc };
+  }
+  return tenantScopes.get(tenantId) || { tenant_id: tenantId, source: 'none', doc: null };
+}
+
+function setTenantScope(req, doc) {
+  const tenantId = req.tenant.tenant_id;
+  if (tenantId === DEFAULT_TENANT_ID) {
+    activeScope.doc = doc;
+    activeScope.source = 'runtime-updated';
+    return { tenant_id: DEFAULT_TENANT_ID, source: activeScope.source, doc: activeScope.doc };
+  }
+  const rec = { tenant_id: tenantId, source: 'runtime-updated', doc };
+  tenantScopes.set(tenantId, rec);
+  return rec;
+}
+
+function requirePlanTier(minimumTier) {
+  return (req, res, next) => {
+    if (meetsPlanTier(req.tenant?.tier, minimumTier)) return next();
+    return res.status(402).json({
+      detail: `This feature requires the '${minimumTier}' plan tier or higher (current tier: ${req.tenant?.tier || 'free'}).`,
+    });
+  };
 }
 
 function requireMfaIfEnforced(req, res, next) {
@@ -1038,7 +1070,7 @@ app.get('/api/ready', async (_req, res) => {
     cloud_persistence: dbActive,
     cluster_revision: dbActive ? localClusterRev : null,
     audit_chain: chain.valid,
-    scope_configured: Boolean(activeScope.doc),
+    scope_configured: Boolean(activeScope.doc) || tenantScopes.size > 0,
     mfa_enabled: getMfaState(DEFAULT_TENANT_ID).enabled,
     residency_region: platformSettings.residency_region,
   });
@@ -1160,21 +1192,24 @@ app.get('/api/overview', requireAuth, (req, res) => {
 // ============================================================================
 // SCOPE & LIVE SCOPE GATE TESTER
 // ============================================================================
-app.get('/api/scope', requireAuth, (_req, res) => {
-  if (!activeScope.doc) {
+app.get('/api/scope', requireAuth, (req, res) => {
+  const scope = getTenantScope(req);
+  if (!scope.doc) {
     return res.json({
       configured: false,
-      mode: 'global',
-      source: activeScope.source,
+      mode: 'workspace',
+      workspace_id: scope.tenant_id,
+      source: scope.source,
       detail: 'no authorized scope — every scan and probe is refused',
     });
   }
-  const d = activeScope.doc;
+  const d = scope.doc;
   const authUsers = Array.isArray(d.auth?.users) ? d.auth.users.map((u) => u.id).filter(Boolean) : [];
   return res.json({
     configured: true,
-    mode: 'global',
-    source: activeScope.source,
+    mode: 'workspace',
+    workspace_id: scope.tenant_id,
+    source: scope.source,
     program: d.program || 'Unnamed Program',
     authorized_by: d.authorized_by || 'Unspecified',
     authorization_ref: d.authorization_ref || 'N/A',
@@ -1188,7 +1223,7 @@ app.get('/api/scope', requireAuth, (_req, res) => {
   });
 });
 
-app.post('/api/scope', requireAuth, requireAdmin, async (req, res) => {
+app.post('/api/scope', requireAuth, async (req, res) => {
   const b = req.body || {};
   const include = Array.isArray(b.include) ? b.include.map((s) => String(s).trim()).filter(Boolean) : [];
   if (include.length === 0) {
@@ -1199,7 +1234,7 @@ app.post('/api/scope', requireAuth, requireAdmin, async (req, res) => {
     ? b.allowed_ports.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 65535)
     : [80, 443];
 
-  activeScope.doc = {
+  const doc = {
     program: String(b.program || 'Authorized Security Program').trim(),
     authorized_by: String(b.authorized_by || req.tenant.tenant_id).trim(),
     authorization_ref: String(b.authorization_ref || `AUTH-${Date.now()}`).trim(),
@@ -1210,17 +1245,18 @@ app.post('/api/scope', requireAuth, requireAdmin, async (req, res) => {
     allow_broad_networks: Boolean(b.allow_broad_networks),
     residency_region: VALID_RESIDENCY_REGIONS.has(b.residency_region) ? b.residency_region : platformSettings.residency_region,
   };
-  activeScope.source = 'runtime-updated';
-  await appendAudit({ event: 'scope_updated', target: activeScope.doc.program, authorization_ref: activeScope.doc.authorization_ref, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  const saved = setTenantScope(req, doc);
+  await appendAudit({ event: 'scope_updated', target: doc.program, authorization_ref: doc.authorization_ref, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
-  res.json({ updated: true, scope: activeScope.doc });
+  res.json({ updated: true, workspace_id: saved.tenant_id, scope: saved.doc });
 });
 
 app.post('/api/scope/check', requireAuth, (req, res) => {
   const target = String(req.body?.target || '').trim();
   if (!target) return res.status(400).json({ detail: 'Target URL is required' });
-  const gate = checkScopeGate(target, activeScope.doc);
-  res.json({ target, ...gate, source: activeScope.source });
+  const scope = getTenantScope(req);
+  const gate = checkScopeGate(target, scope.doc);
+  res.json({ target, ...gate, source: scope.source, workspace_id: scope.tenant_id });
 });
 
 app.get('/api/adapters', requireAuth, (_req, res) => {
@@ -1318,7 +1354,9 @@ app.post('/api/assess', requireAuth, async (req, res) => {
     return res.status(400).json({ detail: `Unknown profile '${profile}'; choose from ${Object.keys(PROFILES).sort().join(', ')}` });
   }
 
-  let scopeDoc = activeScope.doc;
+  const tenantScope = getTenantScope(req);
+  let scopeDoc = tenantScope.doc;
+  let scopeSource = tenantScope.source;
   if (req.body?.policy_id) {
     const pol = getVisibleRecord(policies, req, String(req.body.policy_id));
     if (!pol) return res.status(404).json({ detail: 'Unknown policy' });
@@ -1327,6 +1365,15 @@ app.post('/api/assess', requireAuth, async (req, res) => {
       exclude: pol.exclude || [],
       allowed_ports: pol.allowed_ports || [80, 443],
     };
+    scopeSource = pol.policy_id;
+  }
+
+  const entitlements = getEntitlementsForTier(req.tenant.tier);
+  const existingTargets = new Set(visibleValues(jobs, req).map((j) => j.target));
+  if (!existingTargets.has(target) && existingTargets.size >= Number(entitlements.max_targets || 10)) {
+    await appendAudit({ event: 'plan_target_limit_reached', target, tier: req.tenant.tier, limit: entitlements.max_targets, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
+    return res.status(402).json({ detail: `Plan target limit reached (${entitlements.max_targets}). Upgrade to add more targets.` });
   }
 
   const gate = checkScopeGate(target, scopeDoc);
@@ -1353,7 +1400,7 @@ app.post('/api/assess', requireAuth, async (req, res) => {
     target,
     profile,
     time_budget_s: PROFILE_TIME_BUDGETS[profile] || 30,
-    policy: req.body?.policy_id || activeScope.source,
+    policy: req.body?.policy_id || scopeSource,
     priority: String(req.body?.priority || 'normal'),
     state: hasUnavailable ? 'partial' : 'completed',
     clean: false,
@@ -1977,7 +2024,7 @@ app.get('/api/compliance/verify', requireAuth, (_req, res) => {
   res.json(verifyComplianceAccuracy());
 });
 
-app.get('/api/compliance/evidence-pack/:id', requireAuth, (req, res) => {
+app.get('/api/compliance/evidence-pack/:id', requireAuth, requirePlanTier('standard'), (req, res) => {
   const fw = getFrameworkById(req.params.id);
   if (!fw) return res.status(404).json({ detail: 'Framework not found' });
   const locale = req.query.locale === 'ne' ? 'ne' : 'en';
@@ -2042,7 +2089,7 @@ app.post('/api/evidence/generate', requireAuth, (req, res) => {
   const fw = getFrameworkById(frameworkId) || getFrameworkById('nta-2077');
   const partner = partnerId && isAdmin(req) ? partners.get(partnerId) : null;
   const members = {
-    'scope.json': JSON.stringify(activeScope.doc || {}, null, 2),
+    'scope.json': JSON.stringify(getTenantScope(req).doc || {}, null, 2),
     'assessment.json': JSON.stringify({ id: job.id, target: job.target, profile: job.profile, state: job.state, verdict: job.verdict, findings_count: job.findings.length }, null, 2),
     'findings.json': JSON.stringify(job.findings || [], null, 2),
     'compliance.json': JSON.stringify(evaluateFrameworkCoverage(fw, computeComplianceContext(req)), null, 2),
@@ -2162,12 +2209,12 @@ app.post('/api/report', requireAuth, (req, res) => {
 // ============================================================================
 // HUMAN VALIDATION / PTaaS WORKFLOW
 // ============================================================================
-app.get('/api/ptaas/reviews', requireAuth, (req, res) => {
+app.get('/api/ptaas/reviews', requireAuth, requirePlanTier('pro'), (req, res) => {
   const items = visibleValues(ptaasReviews, req).reverse();
   res.json({ items, total: items.length, retest_credits: platformSettings.retest_credits });
 });
 
-app.post('/api/ptaas/reviews', requireAuth, (req, res) => {
+app.post('/api/ptaas/reviews', requireAuth, requirePlanTier('pro'), (req, res) => {
   const b = req.body || {};
   const findingFp = String(b.finding_fingerprint || '').trim();
   const reviewer = String(b.reviewer || '').trim();
@@ -2181,7 +2228,7 @@ app.post('/api/ptaas/reviews', requireAuth, (req, res) => {
     tenant_id: req.tenant.tenant_id,
     finding_fingerprint: findingFp || null,
     job_id: String(b.job_id || '').trim() || null,
-    target: String(b.target || activeScope.doc?.include?.[0] || 'workspace').trim(),
+    target: String(b.target || getTenantScope(req).doc?.include?.[0] || 'workspace').trim(),
     reviewer,
     reviewer_credentials: String(b.reviewer_credentials || 'Independent Security Tester').trim(),
     status: VALID_REVIEW_STATUSES.has(b.status) ? b.status : 'pending_review',
@@ -2196,7 +2243,7 @@ app.post('/api/ptaas/reviews', requireAuth, (req, res) => {
   res.status(201).json(review);
 });
 
-app.patch('/api/ptaas/reviews/:id', requireAuth, async (req, res) => {
+app.patch('/api/ptaas/reviews/:id', requireAuth, requirePlanTier('pro'), async (req, res) => {
   const review = getVisibleRecord(ptaasReviews, req, req.params.id);
   if (!review) return res.status(404).json({ detail: 'Review item not found' });
   const b = req.body || {};
@@ -2246,7 +2293,7 @@ app.get('/api/integrations', requireAuth, requireAdmin, (_req, res) => {
   res.json({ items: Array.from(integrations.values()).map(sanitizeIntegration) });
 });
 
-app.put('/api/integrations/:id', requireAuth, requireAdmin, async (req, res) => {
+app.put('/api/integrations/:id', requireAuth, requireAdmin, requirePlanTier('standard'), async (req, res) => {
   const rec = integrations.get(req.params.id);
   if (!rec) return res.status(404).json({ detail: 'Unknown integration' });
   const b = req.body || {};
@@ -2269,7 +2316,7 @@ app.put('/api/integrations/:id', requireAuth, requireAdmin, async (req, res) => 
   res.json(sanitizeIntegration(rec));
 });
 
-app.post('/api/integrations/:id/test', requireAuth, requireAdmin, async (req, res) => {
+app.post('/api/integrations/:id/test', requireAuth, requireAdmin, requirePlanTier('standard'), async (req, res) => {
   const rec = integrations.get(req.params.id);
   if (!rec) return res.status(404).json({ detail: 'Unknown integration' });
   if (!rec.url) return res.status(400).json({ detail: `Configure a valid ${rec.name} URL first.` });
@@ -2364,11 +2411,11 @@ app.post('/api/licensing/orders', requireAuth, (req, res) => {
   res.status(201).json(order);
 });
 
-app.get('/api/partners', requireAuth, requireAdmin, (_req, res) => {
+app.get('/api/partners', requireAuth, requireAdmin, requirePlanTier('enterprise'), (_req, res) => {
   res.json({ items: Array.from(partners.values()).reverse() });
 });
 
-app.post('/api/partners', requireAuth, requireAdmin, (req, res) => {
+app.post('/api/partners', requireAuth, requireAdmin, requirePlanTier('enterprise'), (req, res) => {
   const b = req.body || {};
   const name = String(b.name || '').trim();
   const brandName = String(b.brand_name || name).trim();
@@ -2390,7 +2437,7 @@ app.post('/api/partners', requireAuth, requireAdmin, (req, res) => {
   res.status(201).json(partner);
 });
 
-app.delete('/api/partners/:id', requireAuth, requireAdmin, (req, res) => {
+app.delete('/api/partners/:id', requireAuth, requireAdmin, requirePlanTier('enterprise'), (req, res) => {
   if (!partners.delete(req.params.id)) return res.status(404).json({ detail: 'Partner not found' });
   appendAudit({ event: 'partner_deleted', target: req.params.id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.json({ id: req.params.id, deleted: true });
@@ -2548,14 +2595,14 @@ app.get('/api/public/passport/:id', (req, res) => {
 });
 
 // 6-Hour Emergency Roll-Call Command Center
-app.get('/api/rollcalls', requireAuth, (req, res) => {
+app.get('/api/rollcalls', requireAuth, requirePlanTier('standard'), (req, res) => {
   const items = visibleValues(rollcalls, req)
     .sort((a, b) => b.created_at - a.created_at)
     .map(summarizeRollcall);
   res.json({ items, total: items.length, statuses: Array.from(ROLLCALL_STATUSES) });
 });
 
-app.post('/api/rollcalls', requireAuth, async (req, res) => {
+app.post('/api/rollcalls', requireAuth, requirePlanTier('standard'), async (req, res) => {
   const b = req.body || {};
   const title = String(b.title || '').trim();
   if (!title) return res.status(400).json({ detail: 'Roll-call title is required' });
@@ -2604,13 +2651,13 @@ app.post('/api/rollcalls', requireAuth, async (req, res) => {
   res.status(201).json(summarizeRollcall(rc));
 });
 
-app.get('/api/rollcalls/:id', requireAuth, (req, res) => {
+app.get('/api/rollcalls/:id', requireAuth, requirePlanTier('standard'), (req, res) => {
   const rc = getVisibleRecord(rollcalls, req, req.params.id);
   if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
   res.json(summarizeRollcall(rc));
 });
 
-app.post('/api/rollcalls/:id/respond', requireAuth, async (req, res) => {
+app.post('/api/rollcalls/:id/respond', requireAuth, requirePlanTier('standard'), async (req, res) => {
   const rc = getVisibleRecord(rollcalls, req, req.params.id);
   if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
   const passportId = String(req.body?.passport_id || '').trim();
@@ -2637,7 +2684,7 @@ app.post('/api/rollcalls/:id/respond', requireAuth, async (req, res) => {
   res.json({ attestation, rollcall: summarizeRollcall(rc) });
 });
 
-app.get('/api/rollcalls/:id/dossier', requireAuth, (req, res) => {
+app.get('/api/rollcalls/:id/dossier', requireAuth, requirePlanTier('standard'), (req, res) => {
   const rc = getVisibleRecord(rollcalls, req, req.params.id);
   if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
   const summary = summarizeRollcall(rc);
@@ -2684,7 +2731,7 @@ app.get('/api/rollcalls/:id/dossier', requireAuth, (req, res) => {
 });
 
 // Safe-Harbor Digital Testing Permits
-app.get('/api/permits', requireAuth, (req, res) => {
+app.get('/api/permits', requireAuth, requirePlanTier('standard'), (req, res) => {
   const items = visibleValues(permits, req)
     .sort((a, b) => b.valid_from - a.valid_from)
     .map((p) => ({
@@ -2694,7 +2741,7 @@ app.get('/api/permits', requireAuth, (req, res) => {
   res.json({ items, total: items.length });
 });
 
-app.post('/api/permits', requireAuth, async (req, res) => {
+app.post('/api/permits', requireAuth, requirePlanTier('standard'), async (req, res) => {
   const b = req.body || {};
   const testerName = String(b.tester_name || '').trim();
   const emergencyContact = String(b.emergency_contact || '').trim();
@@ -2705,7 +2752,7 @@ app.post('/api/permits', requireAuth, async (req, res) => {
   if (!hosts.length) return res.status(400).json({ detail: 'At least one authorized host/domain is required' });
   if (!emergencyContact) return res.status(400).json({ detail: 'Emergency stop contact is required' });
   const permit = issueTestingPermit({
-    program: String(b.program || activeScope.doc?.program || 'Authorized Security Assessment').slice(0, 140),
+    program: String(b.program || getTenantScope(req).doc?.program || 'Authorized Security Assessment').slice(0, 140),
     issuedBy: String(b.issued_by || platformSettings.org_name || 'CISO Office').slice(0, 120),
     testerName: testerName.slice(0, 120),
     testerOrg: String(b.tester_org || 'Independent Researcher').slice(0, 120),
@@ -2721,12 +2768,12 @@ app.post('/api/permits', requireAuth, async (req, res) => {
   res.status(201).json(stored);
 });
 
-app.post('/api/permits/verify', requireAuth, (req, res) => {
+app.post('/api/permits/verify', requireAuth, requirePlanTier('standard'), (req, res) => {
   const result = verifyPermitToken(req.body?.token, revokedPermits);
   res.status(result.valid ? 200 : 400).json(result);
 });
 
-app.post('/api/permits/:id/revoke', requireAuth, async (req, res) => {
+app.post('/api/permits/:id/revoke', requireAuth, requirePlanTier('standard'), async (req, res) => {
   const p = getVisibleRecord(permits, req, req.params.id);
   if (!p) return res.status(404).json({ detail: 'Permit not found' });
   revokedPermits.add(p.id);

@@ -4,6 +4,8 @@
 
 ### Security & Honesty Fixes (2026-12-22)
 
+- Authorization scopes are now per workspace (`scopes` collection); `GET/POST /api/scope`, `POST /api/scope/check`, assessments, permits, PTaaS defaults, and evidence bundle `scope.json` use the caller workspace scope. The admin workspace keeps `active_scope`; a workspace can no longer affect another workspace's scope.
+- Enforced plan-tier entitlements from `COMMERCIAL_PLANS`: compliance pack export, roll-calls, permits, and integrations need `standard`+; PTaaS review queue needs `pro`+; white-label partners need `enterprise`+; assessment creation enforces `max_targets` per tier with HTTP `402`. Added `getEntitlementsForTier()` in `lib/licensing.js`.
 - Enforced workspace isolation across assessments, findings, assets, policies, Trust Passports, roll-calls, permits, evidence bundles, PTaaS reviews, API keys, orders, organizations, and audit reads. Global scope, platform settings, tenant creation, integrations, partners, license keys, and workspace reset now require the admin workspace. Org routes enforce membership plus minimum roles (`team_lead` / `org_admin`) and role-assignment limits.
 - Issued API keys are now stored as SHA-256 hashes; raw secrets are returned only at creation and omitted from listings. Legacy plaintext keys are migrated on first successful use.
 - Firebase Google Sign-In no longer maps every verified user to the admin workspace: admin requires `ISHASTRA_ADMIN_EMAILS` or a workspace owner-email match; other users get a personal non-admin workspace (optional `ISHASTRA_ALLOWED_EMAILS` / `ISHASTRA_ALLOWED_DOMAINS` allowlist).

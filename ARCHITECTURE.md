@@ -40,12 +40,13 @@ flowchart LR
 
 ## Security Boundaries & Design Guarantees
 
-1. **Authorization Before Assessment (`checkScopeGate`)**: Every assessment target is normalized and matched against explicit `exclude` patterns, `include` patterns (exact or `*.domain`), and `allowed_ports` in `activeScope`. Unauthorized targets receive HTTP `403` and emit an audited `scope_gate_denied` record.
+1. **Authorization Before Assessment (`checkScopeGate`)**: Every assessment target is normalized and matched against explicit `exclude` patterns, `include` patterns (exact or `*.domain`), and `allowed_ports` in the caller workspace's scope document (`scopes` collection per workspace; admin workspace scope in `active_scope`). Unauthorized targets receive HTTP `403` and emit an audited `scope_gate_denied` record.
 2. **SSRF Guard (`validateExternalUrl` & `runSafeHeaderProbe`)**: Webhook endpoints and Trust Passport header probes permit only `http:`/`https:`, reject loopback, RFC 1918, carrier-grade NAT (`100.64.0.0/10`), IPv6 ULA/link-local, numeric IPs, and cloud metadata (`169.254.169.254`), validate all resolved DNS addresses, and then connect using the validated IP with a pinned `lookup` (no second DNS resolution) and no redirect following.
 3. **Token, Secret Hygiene & Tenant Isolation**:
    - Browser clients obtain short-lived Firebase ID tokens on demand via `getFreshIdToken()` and never persist auth tokens in browser storage.
    - Issued API keys are stored as SHA-256 hashes; the raw secret is returned once. Legacy plaintext keys are migrated on first successful use. Integration secrets are masked on read (`secret_configured: true`).
-   - Jobs, findings, assets, policies, Trust Passports, roll-calls, permits, evidence bundles, PTaaS reviews, API keys, orders, and audit reads are filtered to the caller's workspace (admin workspace sees all). Platform settings, tenants, global scope, integrations, partners, license keys, and workspace reset are admin-only.
+   - Jobs, findings, assets, policies, scopes, Trust Passports, roll-calls, permits, evidence bundles, PTaaS reviews, API keys, orders, and audit reads are filtered to the caller's workspace (admin workspace sees all). Platform settings, tenants, integrations, partners, license keys, and workspace reset are admin-only.
+   - Workspace tiers map to plan entitlements: `standard`+ for compliance pack export, roll-calls, permits, and integrations; `pro`+ for PTaaS reviews; `enterprise`+ for white-label partners. Assessment creation enforces `max_targets` per tier with HTTP `402`.
    - Database errors are logged server-side and returned to API callers only as generic non-leaky HTTP messages.
 4. **Tamper-Evident Audit & Signed Artifacts**:
    - Every audit entry links `prev_hash` → `chain_hash` using SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable via `GET /api/audit/verify`.

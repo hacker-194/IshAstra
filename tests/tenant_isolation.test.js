@@ -74,23 +74,39 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
       assert.equal(k.secret_hash, undefined);
     }
 
-    // Admin scope is shared; tenant B cannot rewrite it
-    const scopeRes = await fetch(`${baseUrl}/api/scope`, {
-      method: 'POST',
-      headers: adminHeaders,
-      body: JSON.stringify({ program: 'Isolation Scope', include: ['app.internal.test'], allowed_ports: [443] }),
-    });
-    assert.equal(scopeRes.status, 200);
-    const scopeForbidden = await fetch(`${baseUrl}/api/scope`, {
-      method: 'POST',
-      headers: jsonHeaders(keyA.key),
-      body: JSON.stringify({ include: ['evil.internal.test'] }),
-    });
-    assert.equal(scopeForbidden.status, 403);
-
-    // Tenant A creates asset, policy, passport, assessment
+    // Scopes are per workspace: tenant A can set its own scope, tenant B cannot use it, and admin scope is unchanged
     const headersA = jsonHeaders(keyA.key);
     const headersB = jsonHeaders(keyB.key);
+    const adminScope = await fetch(`${baseUrl}/api/scope`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ program: 'Admin Scope', include: ['admin.internal.test'], allowed_ports: [443] }),
+    });
+    assert.equal(adminScope.status, 200);
+    const scopeA = await fetch(`${baseUrl}/api/scope`, {
+      method: 'POST',
+      headers: headersA,
+      body: JSON.stringify({ program: 'A Scope', include: ['app.internal.test'], allowed_ports: [443] }),
+    });
+    assert.equal(scopeA.status, 200);
+    assert.equal((await scopeA.json()).workspace_id, 'tenant-a');
+
+    const deniedB = await fetch(`${baseUrl}/api/assess`, {
+      method: 'POST', headers: headersB, body: JSON.stringify({ target: 'https://app.internal.test', profile: 'cloud-config' }),
+    });
+    assert.equal(deniedB.status, 403, 'tenant B must not inherit tenant A scope');
+    const checkB = await (await fetch(`${baseUrl}/api/scope/check`, {
+      method: 'POST', headers: headersB, body: JSON.stringify({ target: 'https://app.internal.test' }),
+    })).json();
+    assert.equal(checkB.allowed, false);
+    const scopeB = await (await fetch(`${baseUrl}/api/scope`, { headers: headersB })).json();
+    assert.equal(scopeB.configured, false);
+    const scopeARead = await (await fetch(`${baseUrl}/api/scope`, { headers: headersA })).json();
+    assert.equal(scopeARead.program, 'A Scope');
+    const adminScopeRead = await (await fetch(`${baseUrl}/api/scope`, { headers: adminHeaders })).json();
+    assert.equal(adminScopeRead.program, 'Admin Scope');
+
+    // Tenant A creates asset, policy, passport, assessment
     const assetA = await (await fetch(`${baseUrl}/api/assets`, {
       method: 'POST', headers: headersA, body: JSON.stringify({ asset: 'https://app.internal.test' }),
     })).json();
@@ -144,6 +160,31 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
     // Tenant listing is scoped to own workspace for non-admin
     const tenantsB = await (await fetch(`${baseUrl}/api/tenants`, { headers: headersB })).json();
     assert.deepEqual(Object.keys(tenantsB.tenants), ['tenant-b']);
+
+    // Plan-tier enforcement: standard tenant gets compliance pack but not PTaaS; free tenant gets neither
+    const packRes = await fetch(`${baseUrl}/api/compliance/evidence-pack/nta-2077`, { headers: headersA });
+    assert.equal(packRes.status, 200);
+    assert.equal((await fetch(`${baseUrl}/api/ptaas/reviews`, { headers: headersA })).status, 402);
+    const permitRes = await fetch(`${baseUrl}/api/permits`, {
+      method: 'POST', headers: headersA,
+      body: JSON.stringify({ tester_name: 'Tester A', hosts: ['app.internal.test'], emergency_contact: 'sec@a.test' }),
+    });
+    assert.equal(permitRes.status, 201);
+    const rollcallRes = await fetch(`${baseUrl}/api/rollcalls`, {
+      method: 'POST', headers: headersA, body: JSON.stringify({ title: 'A rollcall' }),
+    });
+    assert.equal(rollcallRes.status, 201);
+
+    const freeTenant = await fetch(`${baseUrl}/api/tenants`, {
+      method: 'POST', headers: adminHeaders, body: JSON.stringify({ tenant_id: 'tenant-free', display_name: 'Free', tier: 'free' }),
+    });
+    assert.equal(freeTenant.status, 201);
+    const keyFree = await issueKey('tenant-free');
+    const headersFree = jsonHeaders(keyFree.key);
+    assert.equal((await fetch(`${baseUrl}/api/compliance/evidence-pack/nta-2077`, { headers: headersFree })).status, 402);
+    assert.equal((await fetch(`${baseUrl}/api/permits`, { headers: headersFree })).status, 402);
+    assert.equal((await fetch(`${baseUrl}/api/rollcalls`, { headers: headersFree })).status, 402);
+    assert.equal((await fetch(`${baseUrl}/api/ptaas/reviews`, { headers: headersFree })).status, 402);
   } finally {
     child.kill('SIGTERM');
     await sleep(100);

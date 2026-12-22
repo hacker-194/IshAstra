@@ -53,6 +53,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Calistoga&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Serif+Devanagari:wght@500;600&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+  <link rel="alternate icon" href="/favicon.ico" />
 </head>
 <body class="theme-light" data-theme="light">
   <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -2480,7 +2481,7 @@
         <h2 id="schedules-title">Continuous Posture &amp; Automated Scans</h2>
         <button class="modal-close" type="button" data-modal-close="modal-schedules" aria-label="Close">×</button>
       </header>
-      <div class="modal-body" id="schedules-modal-body">
+      <div class="modal-body" id="schedules-modal-body" style="max-height: 70vh; overflow-y: auto;">
         <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 16px;">
           IshAstra autonomously probes your authorized in-scope assets on an automated recurring schedule and logs each evaluation directly to Cloud SQL PostgreSQL.
         </p>
@@ -2500,16 +2501,18 @@
           <div class="form-group">
             <label class="form-label" for="sched-profile">Assessment Profile</label>
             <select class="select" id="sched-profile">
-              <option value="quick-evidence">quick-evidence (Headers, SSL, CSP, OWASP Quick)</option>
-              <option value="safe-passive">safe-passive (Passive Surface Recon)</option>
-              <option value="api-security">api-security (REST/OpenAPI Specification &amp; Auth)</option>
-              <option value="ports">ports (Authorized Port Probe)</option>
+              <option value="quick-evidence">quick-evidence (Headers, Git &amp; Config Exposure — 15s)</option>
+              <option value="web">web (Baseline HTTP/TLS Headers &amp; Config — 20s)</option>
+              <option value="web-crawl">web-crawl (Same-Origin Crawl &amp; Headers — 35s)</option>
+              <option value="api">api (OpenAPI &amp; Baseline Security — 25s)</option>
+              <option value="ports">ports (Authorized TCP Port Probe — 60s)</option>
+              <option value="network">network (Web + TCP/Nmap + Exposure — 90s)</option>
             </select>
           </div>
           <div id="sched-status-box" style="background: var(--bg-surface); padding: 12px; border-radius: 6px; font-size: 12px; border: 1px solid var(--border-subtle);">
             <div><strong>Next Automated Run:</strong> <span id="sched-next-run">—</span></div>
             <div><strong>Last Scan Run:</strong> <span id="sched-last-run">—</span></div>
-            <div><strong>Storage Engine:</strong> Cloud SQL PostgreSQL (asia-south1)</div>
+            <div><strong>Storage Engine:</strong> <span id="sched-storage-engine">Cloud SQL PostgreSQL</span></div>
           </div>
           <div class="form-actions" style="margin-top: 8px; display: flex; justify-content: space-between;">
             <button class="btn btn-secondary btn-sm" id="btn-trigger-schedule-now" type="button">Trigger Scan Now</button>

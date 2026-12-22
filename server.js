@@ -1521,6 +1521,8 @@ app.get('/api/schedules', requireAuth, (req, res) => {
     next_run_iso: nextRunIso,
     last_run_iso: lastRunIso,
     residency_region: platformSettings.residency_region,
+    storage_engine: dbActive ? 'Cloud SQL (PostgreSQL)' : 'In-Memory Workspace Ledger',
+    cloud_persistence: dbActive,
   });
 });
 
@@ -2969,6 +2971,14 @@ app.get('/robots.txt', (req, res) => {
 app.get('/sitemap.xml', (req, res) => {
   const origin = getPublicOrigin(req);
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${origin}/</loc>\n    <changefreq>weekly</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`);
+});
+
+app.get('/favicon.ico', (_req, res) => {
+  const icoPath = path.join(PUBLIC_DIR, 'favicon.ico');
+  if (fs.existsSync(icoPath)) {
+    return res.sendFile(icoPath);
+  }
+  return res.sendFile(path.join(PUBLIC_DIR, 'favicon.svg'));
 });
 
 app.use('/static', express.static(PUBLIC_DIR, { etag: true, maxAge: '1h', index: false }));

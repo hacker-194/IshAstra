@@ -16,6 +16,7 @@ const state = {
   activeModal: null,
   bulkFindings: new Set(),
   orgState: { orgs: [], activeOrg: null, role: null, teams: [], members: [] },
+  latestExecutiveReport: null,
 };
 
 
@@ -1572,6 +1573,227 @@ async function loadPermits() {
   });
 }
 
+function renderExecutiveReportPreview(report) {
+  const container = document.getElementById('executive-report-content');
+  if (!container) return;
+  const sev = report.posture?.severities || {};
+  const cryptoInfo = report.cryptographic_integrity || {};
+  const infra = report.sovereign_infrastructure || {};
+  const posture = report.posture || {};
+  const topFindings = report.top_findings || [];
+  const frameworks = report.framework_compliance || [];
+
+  container.innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;padding:14px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);">
+        <div>
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.6px;color:var(--text-secondary);">Official Audit Dossier</div>
+          <div style="font-family:var(--font-mono);font-size:13px;font-weight:600;margin-top:2px;">${escapeHtml(report.report_id)}</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">
+            BS: ${escapeHtml(report.bs_date_en || '--')} · Tenant: <code>${escapeHtml(report.tenant_id)}</code> (${escapeHtml(report.tenant_tier)})
+          </div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:32px;font-weight:800;line-height:1;color:${escapeHtml(posture.rating_color || '#10b981')};">${Number(posture.score) || 0}<span style="font-size:14px;color:var(--text-secondary);font-weight:500;">/100</span></div>
+          <div style="margin-top:6px;"><span class="badge ${posture.score >= 70 ? 'severity-low' : 'severity-high'}">${escapeHtml(posture.rating || 'EVALUATED')}</span></div>
+        </div>
+      </div>
+
+      <div class="kpi-row" style="grid-template-columns:repeat(auto-fit, minmax(80px, 1fr));gap:8px;">
+        <div class="kpi-card" style="padding:10px;"><div class="kpi-label">Critical</div><div class="kpi-value" style="font-size:20px;color:#dc2626;">${Number(sev.critical) || 0}</div></div>
+        <div class="kpi-card" style="padding:10px;"><div class="kpi-label">High</div><div class="kpi-value" style="font-size:20px;color:#ea580c;">${Number(sev.high) || 0}</div></div>
+        <div class="kpi-card" style="padding:10px;"><div class="kpi-label">Medium</div><div class="kpi-value" style="font-size:20px;color:#d97706;">${Number(sev.medium) || 0}</div></div>
+        <div class="kpi-card" style="padding:10px;"><div class="kpi-label">Low</div><div class="kpi-value" style="font-size:20px;color:#16a34a;">${Number(sev.low) || 0}</div></div>
+        <div class="kpi-card" style="padding:10px;"><div class="kpi-label">Info</div><div class="kpi-value" style="font-size:20px;color:#0284c7;">${Number(sev.info) || 0}</div></div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:12px;">
+        <div style="padding:12px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);font-size:12px;">
+          <div style="font-weight:700;margin-bottom:6px;">Cryptographic Audit Chain</div>
+          <div>Status: <span class="badge ${cryptoInfo.valid ? 'severity-low' : 'severity-high'}">${cryptoInfo.valid ? 'VERIFIED' : 'INVALID'}</span> (${Number(cryptoInfo.chain_length) || 0} blocks)</div>
+          <div style="margin-top:6px;word-break:break-all;font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);">Head: ${escapeHtml(String(cryptoInfo.head_hash || '').slice(0, 32))}…</div>
+        </div>
+        <div style="padding:12px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-surface);font-size:12px;">
+          <div style="font-weight:700;margin-bottom:6px;">Sovereign Infrastructure</div>
+          <div>Engine: <strong>${escapeHtml(infra.storage_engine || '--')}</strong></div>
+          <div>Residency: <code>${escapeHtml(infra.residency_region || '--')}</code> · MFA: ${infra.mfa_enforced ? 'Enabled' : 'Optional'}</div>
+        </div>
+      </div>
+
+      <div>
+        <h3 style="font-size:13px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">Top Open Findings (${topFindings.length})</h3>
+        ${topFindings.length ? `
+          <div class="table-wrapper" style="overflow-x:auto;">
+            <table class="data-table" style="width:100%;table-layout:fixed;">
+              <thead>
+                <tr>
+                  <th style="width:36%;">Finding</th>
+                  <th style="width:16%;">Severity</th>
+                  <th style="width:32%;">Asset</th>
+                  <th style="width:16%;">CWE</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${topFindings.slice(0, 8).map((f) => `
+                  <tr>
+                    <td style="word-break:break-word;overflow-wrap:anywhere;">${escapeHtml(f.title)}</td>
+                    <td><span class="badge severity-${escapeHtml(f.severity)}">${escapeHtml(String(f.severity || '').toUpperCase())}</span></td>
+                    <td style="word-break:break-word;overflow-wrap:anywhere;"><code style="word-break:break-all;overflow-wrap:anywhere;white-space:normal;">${escapeHtml(f.asset)}</code></td>
+                    <td style="white-space:nowrap;"><code>${escapeHtml(f.cwe || 'N/A')}</code></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : '<p class="card-subtitle">No active open security findings across monitored assets.</p>'}
+      </div>
+
+      <div>
+        <h3 style="font-size:13px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">Compliance Benchmarks (${frameworks.length})</h3>
+        <div class="table-wrapper">
+          <table class="data-table">
+            <thead><tr><th>Framework</th><th>Pass</th><th>Fail</th><th>Pending</th><th>Score</th></tr></thead>
+            <tbody>
+              ${frameworks.slice(0, 6).map((c) => `
+                <tr>
+                  <td>${escapeHtml(c.name)}</td>
+                  <td>${Number(c.passing) || 0}</td>
+                  <td>${Number(c.failing) || 0}</td>
+                  <td>${Number(c.pending) || 0}</td>
+                  <td><strong>${Number(c.compliance_percentage) || 0}%</strong></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);word-break:break-all;">
+        HMAC-SHA256 Seal: ${escapeHtml(String(report.signature || '').slice(0, 48))}…
+      </div>
+    </div>
+  `;
+}
+
+async function openExecutiveReportModal() {
+  if (isSignedOutGate()) {
+    openModal('modal-signin');
+    return;
+  }
+  const container = document.getElementById('executive-report-content');
+  if (container) {
+    container.innerHTML = '<div style="text-align:center;padding:24px;color:var(--text-secondary);">Generating signed Executive Audit Dossier…</div>';
+  }
+  openModal('modal-executive-report');
+  const report = await apiFetch('/api/reports/executive?format=json');
+  state.latestExecutiveReport = report;
+  renderExecutiveReportPreview(report);
+}
+
+async function printExecutiveReport() {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/reports/executive?format=html', { headers });
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.detail || `Failed to load printable dossier (${res.status})`);
+  }
+  const html = await res.text();
+  let frame = document.getElementById('exec-report-print-frame');
+  if (!frame) {
+    frame = document.createElement('iframe');
+    frame.id = 'exec-report-print-frame';
+    frame.setAttribute('aria-hidden', 'true');
+    frame.style.position = 'fixed';
+    frame.style.width = '0';
+    frame.style.height = '0';
+    frame.style.border = '0';
+    frame.style.opacity = '0';
+    frame.style.pointerEvents = 'none';
+    document.body.appendChild(frame);
+  }
+  frame.onload = () => {
+    try {
+      frame.contentWindow?.focus();
+      frame.contentWindow?.print();
+    } catch {
+      showToast('Print dialog blocked by browser; use Export JSON instead.', 'info');
+    }
+  };
+  frame.srcdoc = html;
+}
+
+async function downloadExecutiveReportJson() {
+  const report = state.latestExecutiveReport || await apiFetch('/api/reports/executive?format=json');
+  state.latestExecutiveReport = report;
+  downloadJsonFile(`ishastra-executive-report-${Date.now()}.json`, report);
+  showToast('Executive audit report exported (JSON)', 'success');
+}
+
+function applyScheduleDataToModal(data) {
+  const enabledEl = document.getElementById('sched-enabled');
+  const freqEl = document.getElementById('sched-frequency');
+  const profEl = document.getElementById('sched-profile');
+  if (enabledEl) enabledEl.checked = Boolean(data.enabled);
+  if (freqEl && data.frequency) freqEl.value = data.frequency;
+  if (profEl && data.profile) {
+    const hasOption = Array.from(profEl.options).some((opt) => opt.value === data.profile);
+    if (hasOption) profEl.value = data.profile;
+  }
+  const nextIso = data.next_run_iso || (data.next_run_at ? new Date(Number(data.next_run_at) * 1000).toISOString() : null);
+  const lastIso = data.last_run_iso || (data.last_run_at ? new Date(Number(data.last_run_at) * 1000).toISOString() : null);
+  setElementText('sched-next-run', nextIso ? new Date(nextIso).toLocaleString() : (data.enabled ? 'Pending next interval' : 'Disabled'));
+  setElementText('sched-last-run', lastIso ? new Date(lastIso).toLocaleString() : 'Never executed');
+  if (data.storage_engine) {
+    setElementText('sched-storage-engine', `${data.storage_engine} (${data.residency_region || 'nepal-onprem'})`);
+  }
+}
+
+async function openSchedulesModal() {
+  if (isSignedOutGate()) {
+    openModal('modal-signin');
+    return;
+  }
+  openModal('modal-schedules');
+  const data = await apiFetch('/api/schedules');
+  applyScheduleDataToModal(data);
+}
+
+async function saveScheduleSettings(e) {
+  e.preventDefault();
+  const enabled = Boolean(document.getElementById('sched-enabled')?.checked);
+  const frequency = document.getElementById('sched-frequency')?.value || 'daily';
+  const profile = document.getElementById('sched-profile')?.value || 'quick-evidence';
+  const res = await apiFetch('/api/schedules', {
+    method: 'POST',
+    body: JSON.stringify({ enabled, frequency, profile }),
+  });
+  if (res.schedule) applyScheduleDataToModal(res.schedule);
+  showToast('Continuous audit schedule saved', 'success');
+}
+
+async function triggerScheduleNow() {
+  const btn = document.getElementById('btn-trigger-schedule-now');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Running…';
+  }
+  try {
+    const res = await apiFetch('/api/schedules/run', { method: 'POST' });
+    const summary = res.summary || {};
+    showToast(`Scheduled scan finished: ${summary.success_count ?? 0}/${summary.target_count ?? 0} target(s) evaluated`, 'success');
+    const latest = await apiFetch('/api/schedules');
+    applyScheduleDataToModal(latest);
+    if (state.currentView === 'dashboard' || state.currentView === 'assessments') {
+      await loadViewData(state.currentView);
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Trigger Scan Now';
+    }
+  }
+}
+
 
 function initSettingsNav() {
   const navItems = document.querySelectorAll('.settings-nav-item');
@@ -2258,6 +2480,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.querySelectorAll('[data-modal-close]').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(btn.dataset.modalClose));
   });
+
+  document.getElementById('btn-header-executive-report')?.addEventListener('click', () => openExecutiveReportModal().catch((err) => showToast(err.message, 'error')));
+  document.getElementById('btn-executive-report')?.addEventListener('click', () => openExecutiveReportModal().catch((err) => showToast(err.message, 'error')));
+  document.getElementById('btn-print-executive-report')?.addEventListener('click', () => printExecutiveReport().catch((err) => showToast(err.message, 'error')));
+  document.getElementById('btn-download-executive-json')?.addEventListener('click', () => downloadExecutiveReportJson().catch((err) => showToast(err.message, 'error')));
+
+  document.getElementById('btn-header-schedules')?.addEventListener('click', () => openSchedulesModal().catch((err) => showToast(err.message, 'error')));
+  document.getElementById('btn-open-schedules')?.addEventListener('click', () => openSchedulesModal().catch((err) => showToast(err.message, 'error')));
+  document.getElementById('form-schedule-settings')?.addEventListener('submit', (e) => saveScheduleSettings(e).catch((err) => showToast(err.message, 'error')));
+  document.getElementById('btn-trigger-schedule-now')?.addEventListener('click', () => triggerScheduleNow().catch((err) => showToast(err.message, 'error')));
 
   const updateAuthChrome = (user) => {
     const signInBtn = document.getElementById('btn-google-signin');

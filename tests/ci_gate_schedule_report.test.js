@@ -1,8 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import {
+  buildExecutiveReportData,
+  computeExecutiveScore,
+  renderExecutiveReportHtml,
+} from '../lib/executive_report.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('Executive report scoring and HTML XSS escaping', () => {
+  const findingsList = [
+    { fingerprint: 'fp1', title: 'Missing HSTS', severity: 'medium', status: 'open', asset: 'https://example.com', cwe: 'CWE-319' },
+    { fingerprint: 'fp2', title: 'Fixed Critical', severity: 'critical', status: 'resolved', asset: 'https://example.com', cwe: 'CWE-89' },
+  ];
+  assert.equal(computeExecutiveScore(findingsList, true, true), 100);
+  assert.equal(computeExecutiveScore([{ severity: 'critical', status: 'open' }], false, false), 85);
+
+  const report = buildExecutiveReportData({
+    tenantId: 'tenant<script>alert(1)</script>',
+    tenantTier: 'pro',
+    jobsList: [],
+    findingsList,
+    assetsList: [{ asset: 'https://x.test/<img src=x onerror=alert(1)>', asset_type: 'web<svg>', open_finding_count: 1 }],
+    activeScope: { include: ['*.example.com', '<script>xss</script>'], exclude: [], allowed_ports: [80, 443] },
+    platformSettings: { residency_region: 'nepal-onprem', audit_retention_days: 2555 },
+    scheduleSettings: { enabled: true, frequency: 'daily', profile: 'quick-evidence' },
+    dbActive: false,
+    auditCheck: { valid: true, length: 4 },
+    lastAuditHash: 'abc123',
+    evaluatedFrameworks: [{ id: 'nta-2077', name: 'NTA Byelaw', category: 'Reg<script>', controls: 10, passing: 8, failing: 1, pending: 1 }],
+    mfaEnabled: true,
+    version: '4.0.2',
+    signFn: () => 'deadbeef'.repeat(8),
+  });
+
+  const html = renderExecutiveReportHtml(report);
+  assert.ok(!html.includes('<script>alert(1)</script>'));
+  assert.ok(!html.includes('<script>xss</script>'));
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(html.includes('Sovereign Workspace Ledger'));
+});
 
 test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', async () => {
   const port = String(3400 + Math.floor(Math.random() * 500));
@@ -109,10 +147,11 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.ok(reportJson.report_id.startsWith('ISHASTRA-AUD-'));
     assert.equal(typeof reportJson.posture.score, 'number');
     assert.equal(typeof reportJson.posture.rating, 'string');
-    assert.equal(typeof reportJson.cryptographic_integrity.valid, 'boolean');
+    assert.equal(reportJson.cryptographic_integrity.valid, true);
+    assert.ok(reportJson.cryptographic_integrity.chain_length > 0, 'chain_length must reflect verified audit entries');
     assert.equal(typeof reportJson.signature, 'string');
 
-    // 6. Test Executive Report HTML
+    // 6. Test Executive Report HTML (CSP-safe print handler + no inline scripts)
     const reportHtmlRes = await fetch(`${baseUrl}/api/reports/executive?format=html`, {
       headers: authHeaders,
     });
@@ -121,8 +160,14 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     const reportHtml = await reportHtmlRes.text();
     assert.ok(reportHtml.includes('EXECUTIVE SECURITY AUDIT DOSSIER'));
     assert.ok(reportHtml.includes('Posture Index'));
-    assert.ok(reportHtml.includes('window.print()'));
+    assert.ok(reportHtml.includes('id="btn-exec-print"'));
+    assert.ok(reportHtml.includes('/static/executive-report.js'));
+    assert.ok(!reportHtml.includes('onclick="window.print()"'));
     assert.ok(reportHtml.includes('ISHASTRA-AUD-'));
+
+    // 7. Test favicon.ico route returns 200
+    const favRes = await fetch(`${baseUrl}/favicon.ico`);
+    assert.equal(favRes.status, 200);
   } finally {
     child.kill('SIGTERM');
   }

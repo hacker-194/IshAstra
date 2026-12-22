@@ -51,8 +51,9 @@ There is currently **no paid cash bug bounty program** or commercial SLA; resear
 | Control | Implementation |
 |---|---|
 | **Default-Deny Scope Gate** | `checkScopeGate()` in `lib/scope_gate.js` validates normalized URLs, hosts (`include`/`exclude` + wildcards), and `allowed_ports` before assessment creation; out-of-scope calls return `403` and record `scope_gate_denied`. |
-| **SSRF Protection** | `validateExternalUrl()` and `runSafeHeaderProbe()` in `lib/ssrf_guard.js` restrict webhooks and vendor probes to `http:`/`https:`, block RFC 1918, loopback, link-local (`169.254.169.254`), CGNAT, and private IPv6 ranges, resolve DNS prior to connection, and disable HTTP redirects. |
-| **Authentication, RBAC & MFA** | Server-side Firebase Admin ID-token verification (`src/lib/firebase-admin.ts`), timing-safe Bearer API key matching (`ISHASTRA_API_KEY` / `/api/auth/api-keys`), anti-escalation org role checks (`lib/permissions.js`), and RFC 6238 TOTP MFA (`lib/mfa.js`) with `scrypt`-hashed recovery codes. |
+| **SSRF Protection** | `validateExternalUrl()` and `runSafeHeaderProbe()` in `lib/ssrf_guard.js` restrict webhooks and vendor probes to `http:`/`https:`, block RFC 1918, loopback, link-local (`169.254.169.254`), CGNAT, and private IPv6 ranges, and connect to the validated DNS address via a pinned lookup (no second resolution, no redirects). |
+| **Authentication, RBAC & MFA** | Server-side Firebase Admin ID-token verification (`src/lib/firebase-admin.ts`); issued API keys stored as SHA-256 hashes (raw secret returned once, legacy plaintext migrated on use); non-admin Firebase users get a personal non-admin workspace, admin access requires `ISHASTRA_ADMIN_EMAILS` or matching workspace owner email, optional `ISHASTRA_ALLOWED_EMAILS` / `ISHASTRA_ALLOWED_DOMAINS` allowlist; RFC 6238 TOTP MFA state per workspace (`lib/mfa.js`); org memberships require minimum roles and anti-escalation checks (`lib/permissions.js`). |
+| **Tenant Isolation** | Assessment jobs, findings, assets, policies, Trust Passports, roll-calls, permits, evidence bundles, PTaaS reviews, API key listings, orders, and audit reads are scoped to the caller's workspace (admin workspace sees all). Platform settings, tenant creation, global scope, integrations, partners, license keys, and workspace reset require the admin workspace. |
 | **SQL Safety** | Drizzle ORM parameterized queries (`src/db/store.ts`) against PostgreSQL; generic sanitized client errors so SQL details never reach callers. |
 | **Audit Integrity & SIEM Export** | Hash-chained `audit_entries` (`prev_hash` → `chain_hash`) sealed with SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable via `/api/audit/verify` and streamable as NDJSON/CEF via `/api/audit/export`. |
 | **Signed Artifacts** | Purpose-separated HMAC signatures for evidence bundles (`ISHASTRA_BUNDLE_SECRET`), Trust Passports & Roll-Call attestations (`ISHASTRA_PASSPORT_SECRET`), Safe-Harbor permits (`PERMIT.*` with DB revocation list), and commercial licenses (`ISHASTRA_LICENSE_SECRET`). |
@@ -64,13 +65,15 @@ See [CLAIMS.md](CLAIMS.md) for the complete matrix:
 - **No third-party security audit or compliance certificate** (no SOC 2, ISO 27001, or PCI DSS attestation yet; external pentest targeted Q2 2027).
 - **Compliance outputs are control mappings**, not regulatory sign-off.
 - **Single-writer PostgreSQL baseline**: Designed for single-host Cloud SQL / PostgreSQL rather than multi-writer distributed active/active clustering.
-- **Optional external scanner binaries**: When `nmap`, `nuclei`, `nikto`, or `sqlmap` are absent, IshAstra executes safe baseline checks and explicitly marks external adapters unavailable.
+- **Assessment adapters**: Only the live HTTP/TLS security-header baseline is implemented. All other built-in and external adapters are reported as `unavailable` / `not_run` (no fabricated findings or timings), and such jobs are marked `partial` rather than `completed`.
+- **Platform settings are workspace-wide**: `mfa_required`, residency, and retest credits are platform-level settings managed by the admin workspace; per-workspace MFA enrollment and state are isolated.
 
 ## Operator Hardening Checklist
 
 - [ ] Set `NODE_ENV=production` and populate unique 32-byte secrets for `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, and `ISHASTRA_PASSPORT_SECRET`
 - [ ] Configure PostgreSQL (`SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`) and push schema with `drizzle-kit`
 - [ ] Restrict `scope.example.json` (`ISHASTRA_SCOPE_FILE`) strictly to authorized hostnames and ports
+- [ ] Set `ISHASTRA_ADMIN_EMAILS` (and optionally `ISHASTRA_ALLOWED_EMAILS` / `ISHASTRA_ALLOWED_DOMAINS`) before enabling Google Sign-In in production
 - [ ] Terminate HTTPS TLS at your reverse proxy or ingress in front of port `3000`
 - [ ] Configure automated off-host `pg_dump` backups and test a restore before go-live
 - [ ] Verify `/api/ready`, `/api/compliance/verify`, and `/api/audit/verify` after deployment

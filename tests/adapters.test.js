@@ -21,11 +21,26 @@ test('Every declared profile maps strictly to registered adapters with explicit 
   }
 });
 
-test('evaluateAdapterRuns reports unavailable external binaries honestly and never fakes clean runs', () => {
+test('evaluateAdapterRuns reports unavailable adapters honestly and never fakes clean runs or timings', () => {
   const quick = evaluateAdapterRuns('quick-evidence');
-  assert.equal(quick.okCount, 2);
+  assert.equal(quick.okCount, 0);
   assert.equal(quick.totalCount, 2);
-  assert.equal(quick.hasUnavailable, false);
+  assert.equal(quick.hasUnavailable, true);
+  const http = quick.runs.find((r) => r.adapter === 'ishastra-http');
+  assert.equal(http?.state, 'not_run');
+  assert.equal(http?.elapsed_ms, 0);
+  const gitExposure = quick.runs.find((r) => r.adapter === 'ishastra-git-exposure');
+  assert.equal(gitExposure?.state, 'unavailable');
+  assert.equal(gitExposure?.elapsed_ms, 0);
+
+  const withProbe = evaluateAdapterRuns('quick-evidence', {
+    mode: 'live_checked',
+    status_code: 200,
+    elapsed_ms: 123,
+    headers_score: 75,
+  });
+  assert.equal(withProbe.okCount, 1);
+  assert.equal(withProbe.hasUnavailable, true);
 
   const deep = evaluateAdapterRuns('web-full');
   assert.equal(deep.hasUnavailable, true);

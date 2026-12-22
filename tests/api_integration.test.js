@@ -78,7 +78,7 @@ test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI sum
     });
     assert.equal(jobRes.status, 201);
     const job = await jobRes.json();
-    assert.equal(job.state, 'completed');
+    assert.equal(job.state, 'partial');
     assert.ok(job.findings.length >= 1);
 
     const sarif = await (await fetch(`${baseUrl}${job.sarif_url}`, { headers: authHeaders })).json();

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Security & Honesty Fixes (2026-12-22)
+
+- Enforced workspace isolation across assessments, findings, assets, policies, Trust Passports, roll-calls, permits, evidence bundles, PTaaS reviews, API keys, orders, organizations, and audit reads. Global scope, platform settings, tenant creation, integrations, partners, license keys, and workspace reset now require the admin workspace. Org routes enforce membership plus minimum roles (`team_lead` / `org_admin`) and role-assignment limits.
+- Issued API keys are now stored as SHA-256 hashes; raw secrets are returned only at creation and omitted from listings. Legacy plaintext keys are migrated on first successful use.
+- Firebase Google Sign-In no longer maps every verified user to the admin workspace: admin requires `ISHASTRA_ADMIN_EMAILS` or a workspace owner-email match; other users get a personal non-admin workspace (optional `ISHASTRA_ALLOWED_EMAILS` / `ISHASTRA_ALLOWED_DOMAINS` allowlist).
+- MFA state is now stored per workspace (`mfa_states`) instead of one global state; legacy `mfa_state` is hydrated for the admin workspace only.
+- Assessment adapters no longer fabricate `ok` results or random elapsed times: only `ishastra-http` performs a live check, all others report `unavailable` / `not_run` with zero elapsed time, and affected jobs are marked `partial`.
+- Header probes now connect to the already-validated DNS IP with a pinned lookup (prevents DNS rebinding).
+- Trust Passports now state `attestation_basis: self_reported_controls`; docs clarify that the `20/20` compliance verifier checks the registry/citations, not legal compliance.
+- Added `tests/tenant_isolation.test.js` covering cross-workspace access, API key hashing/list scoping, and admin-only routes.
+
 ### Cleanup (2026-12-22)
 
 - Removed leftover AI Studio artifacts (`public/assets/aistudio/`, `metadata.json`, unused `deploy/` stubs) and renamed `firebase-applet-config.json` to `firebase-config.json`.

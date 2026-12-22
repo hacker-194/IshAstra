@@ -8,7 +8,7 @@ IshAstra is an **authorization-first security assessment, audit-evidence, and su
 |---|---|---|
 | **API Server & Scope Gate** | `server.js`, `scope.example.json` | Express 5 REST API on port `3000`, default-deny Scope Gate enforcement, SSRF destination validator, security headers (`Permissions-Policy`, `COOP`, `nosniff`, `Referrer-Policy`, `no-store` on APIs), sanitized `X-Request-ID`, clean JSON errors, lazy DB hydration, and graceful `SIGTERM`/`SIGINT` shutdown. |
 | **Database & Persistence** | `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `src/db/drizzle.config.ts` | Drizzle ORM backed by `pg.Pool` (`SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`). Persists `users`, `workspace_state`, `workspace_records`, `audit_entries`, and `revoked_permit_ids` with parameterized queries and sanitized error handling. Falls back automatically to clean in-memory storage if `SQL_*` vars are omitted. |
-| **Identity & MFA** | `src/lib/firebase-admin.ts`, `public/auth.js`, `lib/mfa.js`, `firebase-config.json` | Firebase Admin ID token verification (Google Sign-In popup on frontend; tokens never stored in `localStorage`/`sessionStorage`), Bearer API key auth, and pure-Node RFC 6238 TOTP MFA with `scrypt`-hashed recovery codes. |
+| **Identity, Tenant Isolation & MFA** | `src/lib/firebase-admin.ts`, `public/auth.js`, `lib/mfa.js`, `lib/permissions.js`, `firebase-config.json` | Firebase Admin ID token verification (tokens never stored in browser storage), SHA-256-hashed Bearer API keys, per-workspace RFC 6238 TOTP MFA with `scrypt`-hashed recovery codes, and workspace-scoped record access with admin-only platform routes. Unknown Firebase users map to personal non-admin workspaces; admin mapping needs `ISHASTRA_ADMIN_EMAILS` or workspace owner-email match. |
 | **Compliance Engine** | `lib/compliance.js` | Source-aligned NTA Byelaw 2077 (clauses 31, 49, 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2023, and 7 regional Asian frameworks plus automated `20/20` accuracy & brand-hygiene verifier. |
 | **Trust Network & Permits** | `lib/trust_network.js` | Trust Passport (`PASSPORT.*`) due-care scoring/signing, SSRF-blocked safe header probes, 6-Hour Emergency Roll-Call (`ATTEST.*`) coordination, regulator dossier exports, and Safe-Harbor Digital Testing Permits (`PERMIT.*`) with persisted kill-switch revocation. |
 | **Licensing & Commercial** | `lib/licensing.js` | Commercial tiers (NPR/USD), offline HMAC license key generation/verification, and payment order workflow. |
@@ -33,18 +33,19 @@ flowchart LR
 | Table | Purpose |
 |---|---|
 | `users` | Authenticated operator identities (`uid`, `email`, `display_name`, `role`, timestamps). |
-| `workspace_state` | Key/value JSONB singletons (`platform_settings`, `mfa_state`, `compliance_reports`, `active_scope`). |
-| `workspace_records` | Collections keyed by `(collection, record_id)` for tenants, API keys, policies, organizations, teams, memberships, jobs, assets, findings, evidence bundles, PTaaS reviews, partners, licenses, orders, integrations, passports, roll-calls, and permits. |
+| `workspace_state` | Key/value JSONB singletons (`platform_settings`, legacy admin `mfa_state`, `compliance_reports`, `active_scope`). |
+| `workspace_records` | Collections keyed by `(collection, record_id)` for tenants, per-workspace MFA states, API keys (hashed secrets), policies, organizations, teams, memberships, jobs, assets, findings, evidence bundles, PTaaS reviews, partners, licenses, orders, integrations, passports, roll-calls, and permits. |
 | `audit_entries` | Hash-chained audit log (`seq`, `entry_id`, `event`, `target`, `tenant_id`, `actor_uid`, `prev_hash`, `chain_hash`, JSONB `payload`). |
 | `revoked_permit_ids` | Persistent kill-switch revocation registry for `PERMIT.*` tokens. |
 
 ## Security Boundaries & Design Guarantees
 
 1. **Authorization Before Assessment (`checkScopeGate`)**: Every assessment target is normalized and matched against explicit `exclude` patterns, `include` patterns (exact or `*.domain`), and `allowed_ports` in `activeScope`. Unauthorized targets receive HTTP `403` and emit an audited `scope_gate_denied` record.
-2. **SSRF Guard (`validateExternalUrl` & `runSafeHeaderProbe`)**: Webhook endpoints and Trust Passport header probes permit only `http:`/`https:`, reject loopback, RFC 1918, carrier-grade NAT (`100.64.0.0/10`), IPv6 ULA/link-local, numeric IPs, and cloud metadata (`169.254.169.254`), and verify all resolved DNS IP records before fetching with redirects disabled (`redirect: 'manual'`).
-3. **Token & Secret Hygiene**:
-   - Browser clients obtain short-lived Firebase ID tokens on demand via `getFreshIdToken()` and never persist auth tokens in `localStorage` or `sessionStorage`.
-   - API keys entered interactively stay only in in-memory SPA state; integration secrets are masked on read (`secret_configured: true`).
+2. **SSRF Guard (`validateExternalUrl` & `runSafeHeaderProbe`)**: Webhook endpoints and Trust Passport header probes permit only `http:`/`https:`, reject loopback, RFC 1918, carrier-grade NAT (`100.64.0.0/10`), IPv6 ULA/link-local, numeric IPs, and cloud metadata (`169.254.169.254`), validate all resolved DNS addresses, and then connect using the validated IP with a pinned `lookup` (no second DNS resolution) and no redirect following.
+3. **Token, Secret Hygiene & Tenant Isolation**:
+   - Browser clients obtain short-lived Firebase ID tokens on demand via `getFreshIdToken()` and never persist auth tokens in browser storage.
+   - Issued API keys are stored as SHA-256 hashes; the raw secret is returned once. Legacy plaintext keys are migrated on first successful use. Integration secrets are masked on read (`secret_configured: true`).
+   - Jobs, findings, assets, policies, Trust Passports, roll-calls, permits, evidence bundles, PTaaS reviews, API keys, orders, and audit reads are filtered to the caller's workspace (admin workspace sees all). Platform settings, tenants, global scope, integrations, partners, license keys, and workspace reset are admin-only.
    - Database errors are logged server-side and returned to API callers only as generic non-leaky HTTP messages.
 4. **Tamper-Evident Audit & Signed Artifacts**:
    - Every audit entry links `prev_hash` → `chain_hash` using SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable via `GET /api/audit/verify`.
@@ -53,5 +54,5 @@ flowchart LR
 ## Deployment Constraints
 
 - **Database Topology**: Designed for single-host PostgreSQL / Cloud SQL (`SQL_POOL_MAX`, default 20 pool connections). Multi-writer horizontal scaling across separate in-memory caches is not supported yet; run a single authoritative app writer behind your TLS reverse proxy.
-- **No Unaudited Network Sandbox for External Scanners**: Built-in baseline checks are sandbox-safe; external scanner binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) remain marked unavailable unless deployed with an operator-managed network boundary.
+- **Assessment Coverage Is Honest, Not Broad**: Only `ishastra-http` runs a live scope-gated header probe. Other built-in adapters and external scanner binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) report `unavailable` / `not_run` with zero elapsed time, so affected jobs are marked `partial` and never reported as clean.
 - **TLS Termination**: Terminate TLS at the ingress/reverse proxy or Cloud Run proxy and pass HTTP traffic to port `3000`.

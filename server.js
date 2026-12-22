@@ -61,6 +61,7 @@ import {
   TIER_ORDER,
   VALID_MEMBER_STATUSES,
   canAssignRole,
+  hasMinimumRole,
   resolveOrgRole,
 } from './lib/permissions.js';
 import { closePool, isDatabaseConfigured, pingDatabase } from './src/db/index.ts';
@@ -95,6 +96,10 @@ const AUDIT_HMAC_KEY = (process.env.ISHASTRA_AUDIT_HMAC_KEY || '').trim();
 const BUNDLE_SIGNING_KEY = (process.env.ISHASTRA_BUNDLE_SECRET || '').trim()
   || crypto.randomBytes(32).toString('hex');
 const DEFAULT_TENANT_ID = 'admin';
+const parseCsvList = (raw) => String(raw || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+const ALLOWED_FIREBASE_EMAILS = new Set(parseCsvList(process.env.ISHASTRA_ALLOWED_EMAILS));
+const ALLOWED_FIREBASE_DOMAINS = new Set(parseCsvList(process.env.ISHASTRA_ALLOWED_DOMAINS));
+const ADMIN_FIREBASE_EMAILS = new Set(parseCsvList(process.env.ISHASTRA_ADMIN_EMAILS));
 
 const VALID_FINDING_STATUSES = new Set(['open', 'in_progress', 'resolved', 'false_positive', 'risk_accepted']);
 const VALID_REVIEW_STATUSES = new Set(['pending_review', 'verified', 'false_positive', 'risk_accepted', 'retest_requested']);
@@ -222,14 +227,24 @@ const platformSettings = {
   retest_credits: 5,
 };
 
-const mfaState = {
+const mfaStates = new DbMap('mfa_states');
+const emptyMfaState = () => ({
   enabled: false,
   pending_secret: null,
   secret: null,
   recovery_codes_hashed: [],
   enrolled_at: null,
   last_verified_at: null,
-};
+});
+function getMfaState(tenantId = DEFAULT_TENANT_ID) {
+  const key = tenantId || DEFAULT_TENANT_ID;
+  let state = mfaStates.get(key);
+  if (!state) {
+    state = emptyMfaState();
+    mfaStates.set(key, state);
+  }
+  return state;
+}
 
 const apiKeys = new DbMap('api_keys');
 const policies = new DbMap('policies');
@@ -262,8 +277,8 @@ const revokedPermits = new Set();
 
 function seedDefaultEcosystemInMemory() {
   const seeded = seedSampleEcosystem();
-  for (const p of seeded.samplePassports) passports.set(p.id, p);
-  rollcalls.set(seeded.sampleRollcall.id, seeded.sampleRollcall);
+  for (const p of seeded.samplePassports) passports.set(p.id, { ...p, tenant_id: DEFAULT_TENANT_ID });
+  rollcalls.set(seeded.sampleRollcall.id, { ...seeded.sampleRollcall, tenant_id: DEFAULT_TENANT_ID });
   return seeded;
 }
 
@@ -275,7 +290,7 @@ async function persistSingletonsAsync() {
   if (!dbActive || dbHydrating) return;
   await Promise.allSettled([
     saveState('platform_settings', platformSettings),
-    saveState('mfa_state', mfaState),
+    saveState('mfa_state', mfaStates.get(DEFAULT_TENANT_ID) || emptyMfaState()),
     saveState('compliance_reports', complianceReports.slice(-200)),
     saveState('active_scope', activeScope),
   ]);
@@ -307,7 +322,7 @@ async function hydrateWorkspaceSnapshot() {
       Object.assign(platformSettings, stateObj.platform_settings);
     }
     if (stateObj.mfa_state && typeof stateObj.mfa_state === 'object') {
-      Object.assign(mfaState, stateObj.mfa_state);
+      mfaStates.setRaw(DEFAULT_TENANT_ID, { ...emptyMfaState(), ...stateObj.mfa_state });
     }
     if (Array.isArray(stateObj.compliance_reports)) {
       complianceReports.length = 0;
@@ -420,10 +435,12 @@ function summarizeRollcall(rc) {
 }
 
 function appendAudit(entry) {
+  const inferredTenant = entry.tenant_id
+    || (typeof entry.actor === 'string' && tenants.has(entry.actor) ? entry.actor : DEFAULT_TENANT_ID);
   const record = {
     timestamp: nowEpoch(),
-    tenant_id: DEFAULT_TENANT_ID,
     ...entry,
+    tenant_id: inferredTenant,
   };
 
   if (!dbActive || dbHydrating) {
@@ -495,20 +512,62 @@ async function resolveTenantAsync(req) {
     if (CONFIGURED_API_KEY && safeEqual(token, CONFIGURED_API_KEY)) {
       return { tenant: tenants.get(DEFAULT_TENANT_ID), method: 'api_key', user: null };
     }
+    const tokenHash = sha256Hex(token);
     for (const rec of apiKeys.values()) {
-      if (rec.active && safeEqual(rec.secret, token)) {
-        rec.last_used = nowEpoch();
-        apiKeys.set(rec.id, rec);
-        return { tenant: tenants.get(rec.tenant_id) || tenants.get(DEFAULT_TENANT_ID), method: 'api_key', user: null };
+      const hashMatch = Boolean(rec.secret_hash) && safeEqual(rec.secret_hash, tokenHash);
+      const legacyMatch = !rec.secret_hash && Boolean(rec.secret) && safeEqual(rec.secret, token);
+      if (!rec.active || (!hashMatch && !legacyMatch)) continue;
+      const tenant = tenants.get(rec.tenant_id);
+      if (!tenant || !tenant.active || tenant.status !== 'active') return null;
+      if (legacyMatch) {
+        // ponytail: migrate legacy plaintext keys on first successful use; remove once no old rows remain.
+        rec.secret_hash = tokenHash;
+        delete rec.secret;
       }
+      rec.last_used = nowEpoch();
+      apiKeys.set(rec.id, rec);
+      return { tenant, method: 'api_key', user: null };
     }
     try {
       const decoded = await adminAuth.verifyIdToken(token);
+      const email = String(decoded.email || '').trim().toLowerCase();
+      if (!email) return null;
+      const domain = email.split('@')[1] || '';
+      let tenant = Array.from(tenants.values()).find(
+        (t) => t.active && t.status === 'active' && String(t.owner_email || '').toLowerCase() === email,
+      );
+      if (!tenant && ADMIN_FIREBASE_EMAILS.has(email)) {
+        tenant = tenants.get(DEFAULT_TENANT_ID);
+      }
+      if (!tenant) {
+        const allowlistActive = ALLOWED_FIREBASE_EMAILS.size > 0 || ALLOWED_FIREBASE_DOMAINS.size > 0;
+        if (allowlistActive && !ALLOWED_FIREBASE_EMAILS.has(email) && !ALLOWED_FIREBASE_DOMAINS.has(domain)) {
+          return null;
+        }
+        const tid = `user_${sha256Hex(email).slice(0, 12)}`;
+        tenant = tenants.get(tid);
+        if (!tenant) {
+          tenant = {
+            tenant_id: tid,
+            name: decoded.name || email,
+            email,
+            owner_email: email,
+            tier: 'free',
+            status: 'active',
+            active: true,
+            admin: false,
+            scope: 'write',
+            residency_region: platformSettings.residency_region,
+            created_at: nowEpoch(),
+          };
+          tenants.set(tid, tenant);
+        }
+      }
       if (dbActive) {
         await upsertUser(decoded.uid, decoded.email || '', decoded.name || '');
       }
       return {
-        tenant: tenants.get(DEFAULT_TENANT_ID),
+        tenant,
         method: 'firebase',
         user: {
           uid: decoded.uid,
@@ -542,18 +601,43 @@ async function requireAuth(req, res, next) {
   }
 }
 
+function isAdmin(req) {
+  return Boolean(req.tenant?.admin);
+}
+
+function requireAdmin(req, res, next) {
+  if (!isAdmin(req)) return res.status(403).json({ detail: 'Administrator workspace access required' });
+  return next();
+}
+
+function recordVisible(req, rec) {
+  return Boolean(rec) && (isAdmin(req) || rec.tenant_id === req.tenant.tenant_id);
+}
+
+function visibleValues(map, req) {
+  return Array.from(map.values()).filter((rec) => recordVisible(req, rec));
+}
+
+function getVisibleRecord(map, req, id) {
+  const rec = map.get(id);
+  return recordVisible(req, rec) ? rec : null;
+}
+
 function requireMfaIfEnforced(req, res, next) {
-  if (!platformSettings.mfa_required || !mfaState.enabled) return next();
+  const state = getMfaState(req.tenant?.tenant_id);
+  if (!platformSettings.mfa_required || !state.enabled) return next();
   const code = req.get('x-mfa-code') || req.body?.mfa_code || '';
-  if (code && verifyTotp(mfaState.secret, code)) {
-    mfaState.last_verified_at = nowEpoch();
+  if (code && verifyTotp(state.secret, code)) {
+    state.last_verified_at = nowEpoch();
+    mfaStates.set(req.tenant.tenant_id, state);
     persistSingletons();
     return next();
   }
-  if (code && consumeRecoveryCode(code, mfaState.recovery_codes_hashed)) {
-    mfaState.last_verified_at = nowEpoch();
+  if (code && consumeRecoveryCode(code, state.recovery_codes_hashed)) {
+    state.last_verified_at = nowEpoch();
+    mfaStates.set(req.tenant.tenant_id, state);
     persistSingletons();
-    appendAudit({ event: 'mfa_recovery_code_used', target: req.tenant?.tenant_id || 'admin', actor_uid: req.user?.uid });
+    appendAudit({ event: 'mfa_recovery_code_used', target: req.tenant?.tenant_id || 'admin', tenant_id: req.tenant?.tenant_id || DEFAULT_TENANT_ID, actor_uid: req.user?.uid });
     return next();
   }
   return res.status(403).json({ detail: 'MFA verification required (provide X-MFA-Code header)' });
@@ -580,15 +664,19 @@ function toSarif(job) {
   return buildSarifReport(job, APP_VERSION);
 }
 
-function computeComplianceContext() {
+function computeComplianceContext(req = null) {
   const auditCheck = verifyAuditChain();
+  const visibleJobs = req ? visibleValues(jobs, req) : Array.from(jobs.values());
+  const visibleFindings = req ? visibleValues(findings, req) : Array.from(findings.values());
+  const visibleReviews = req ? visibleValues(ptaasReviews, req) : Array.from(ptaasReviews.values());
+  const visibleBundles = req ? visibleValues(evidenceBundles, req) : Array.from(evidenceBundles.values());
   return {
-    jobs: Array.from(jobs.values()),
-    findings: Array.from(findings.values()),
+    jobs: visibleJobs,
+    findings: visibleFindings,
     auditValid: auditCheck.valid,
-    mfaEnabled: mfaState.enabled,
-    hasReviews: Array.from(ptaasReviews.values()).some((r) => r.status === 'verified'),
-    hasBundles: evidenceBundles.size > 0,
+    mfaEnabled: getMfaState(req ? req.tenant.tenant_id : DEFAULT_TENANT_ID).enabled,
+    hasReviews: visibleReviews.some((r) => r.status === 'verified'),
+    hasBundles: visibleBundles.length > 0,
     residencyRegion: platformSettings.residency_region,
   };
 }
@@ -602,7 +690,7 @@ function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult =
     residencyRegion: platformSettings.residency_region,
   });
   return base.map((item) => {
-    const fingerprint = sha256Hex(`${target}:${item.category}:${item.title}`).slice(0, 16);
+    const fingerprint = sha256Hex(`${tenantId}:${target}:${item.category}:${item.title}`).slice(0, 16);
     const existing = findings.get(fingerprint);
     const rec = {
       fingerprint,
@@ -728,7 +816,7 @@ app.get('/auth/status', async (req, res) => {
         method: resolved.method,
         user: resolved.user,
         auth_required: Boolean(dbActive || CONFIGURED_API_KEY),
-        mfa_enabled: mfaState.enabled,
+        mfa_enabled: getMfaState(resolved.tenant.tenant_id).enabled,
         mfa_required: platformSettings.mfa_required,
         oidc_configured: true,
         saml_configured: false,
@@ -740,7 +828,7 @@ app.get('/auth/status', async (req, res) => {
   return res.json({
     authenticated: false,
     auth_required: Boolean(dbActive || CONFIGURED_API_KEY),
-    mfa_enabled: mfaState.enabled,
+    mfa_enabled: getMfaState(DEFAULT_TENANT_ID).enabled,
     oidc_configured: true,
     saml_configured: false,
   });
@@ -759,28 +847,31 @@ app.get('/api/auth/profile', requireAuth, (req, res) => {
     name: req.user?.name || req.tenant.name,
     picture: req.user?.picture || '',
     auth_method: req.authMethod,
-    mfa_enabled: mfaState.enabled,
+    mfa_enabled: getMfaState(req.tenant.tenant_id).enabled,
     mfa_required: platformSettings.mfa_required,
   });
 });
 
-app.get('/api/auth/mfa/status', requireAuth, (_req, res) => {
+app.get('/api/auth/mfa/status', requireAuth, (req, res) => {
+  const state = getMfaState(req.tenant.tenant_id);
   res.json({
-    enabled: mfaState.enabled,
+    enabled: state.enabled,
     required: platformSettings.mfa_required,
-    enrolled_at: mfaState.enrolled_at,
-    last_verified_at: mfaState.last_verified_at,
-    recovery_codes_remaining: mfaState.recovery_codes_hashed.filter((c) => !c.used).length,
-    pending_setup: Boolean(mfaState.pending_secret),
+    enrolled_at: state.enrolled_at,
+    last_verified_at: state.last_verified_at,
+    recovery_codes_remaining: state.recovery_codes_hashed.filter((c) => !c.used).length,
+    pending_setup: Boolean(state.pending_secret),
   });
 });
 
 app.post('/api/auth/mfa/setup', requireAuth, (req, res) => {
+  const state = getMfaState(req.tenant.tenant_id);
   const secret = generateTotpSecret();
-  mfaState.pending_secret = secret;
+  state.pending_secret = secret;
+  mfaStates.set(req.tenant.tenant_id, state);
   const account = `${req.tenant.tenant_id}@ishastra`;
   const otpauth_uri = buildOtpAuthUri({ secret, account, issuer: 'IshAstra' });
-  appendAudit({ event: 'mfa_setup_initiated', target: req.tenant.tenant_id });
+  appendAudit({ event: 'mfa_setup_initiated', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
   res.json({
     secret,
     otpauth_uri,
@@ -792,21 +883,23 @@ app.post('/api/auth/mfa/setup', requireAuth, (req, res) => {
 });
 
 app.post('/api/auth/mfa/enable', requireAuth, (req, res) => {
+  const state = getMfaState(req.tenant.tenant_id);
   const code = String(req.body?.code || '').trim();
-  if (!mfaState.pending_secret) {
+  if (!state.pending_secret) {
     return res.status(400).json({ detail: 'No pending MFA setup found. Call setup first.' });
   }
-  if (!verifyTotp(mfaState.pending_secret, code)) {
+  if (!verifyTotp(state.pending_secret, code)) {
     return res.status(400).json({ detail: 'Invalid 6-digit TOTP code' });
   }
   const recovery = generateRecoveryCodes(8);
-  mfaState.secret = mfaState.pending_secret;
-  mfaState.pending_secret = null;
-  mfaState.enabled = true;
-  mfaState.enrolled_at = nowEpoch();
-  mfaState.last_verified_at = nowEpoch();
-  mfaState.recovery_codes_hashed = recovery.hashed;
-  appendAudit({ event: 'mfa_enabled', target: req.tenant.tenant_id });
+  state.secret = state.pending_secret;
+  state.pending_secret = null;
+  state.enabled = true;
+  state.enrolled_at = nowEpoch();
+  state.last_verified_at = nowEpoch();
+  state.recovery_codes_hashed = recovery.hashed;
+  mfaStates.set(req.tenant.tenant_id, state);
+  appendAudit({ event: 'mfa_enabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
   res.json({
     enabled: true,
     recovery_codes: recovery.plain,
@@ -815,43 +908,47 @@ app.post('/api/auth/mfa/enable', requireAuth, (req, res) => {
 });
 
 app.post('/api/auth/mfa/verify', requireAuth, (req, res) => {
+  const state = getMfaState(req.tenant.tenant_id);
   const code = String(req.body?.code || '').trim();
-  if (!mfaState.enabled || !mfaState.secret) {
+  if (!state.enabled || !state.secret) {
     return res.status(400).json({ detail: 'MFA is not enabled' });
   }
-  const validTotp = verifyTotp(mfaState.secret, code);
-  const validRecovery = !validTotp && consumeRecoveryCode(code, mfaState.recovery_codes_hashed);
+  const validTotp = verifyTotp(state.secret, code);
+  const validRecovery = !validTotp && consumeRecoveryCode(code, state.recovery_codes_hashed);
   if (!validTotp && !validRecovery) {
-    appendAudit({ event: 'mfa_verify_failed', target: req.tenant.tenant_id });
+    appendAudit({ event: 'mfa_verify_failed', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
     return res.status(401).json({ valid: false, detail: 'Invalid MFA or recovery code' });
   }
-  mfaState.last_verified_at = nowEpoch();
-  appendAudit({ event: 'mfa_verified', target: req.tenant.tenant_id, method: validTotp ? 'totp' : 'recovery_code' });
+  state.last_verified_at = nowEpoch();
+  mfaStates.set(req.tenant.tenant_id, state);
+  appendAudit({ event: 'mfa_verified', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, method: validTotp ? 'totp' : 'recovery_code' });
   res.json({
     valid: true,
     method: validTotp ? 'totp' : 'recovery_code',
-    recovery_codes_remaining: mfaState.recovery_codes_hashed.filter((c) => !c.used).length,
+    recovery_codes_remaining: state.recovery_codes_hashed.filter((c) => !c.used).length,
   });
 });
 
 app.post('/api/auth/mfa/disable', requireAuth, (req, res) => {
-  if (mfaState.enabled && mfaState.secret) {
+  const state = getMfaState(req.tenant.tenant_id);
+  if (state.enabled && state.secret) {
     const code = String(req.body?.code || '').trim();
-    const ok = verifyTotp(mfaState.secret, code) || consumeRecoveryCode(code, mfaState.recovery_codes_hashed);
+    const ok = verifyTotp(state.secret, code) || consumeRecoveryCode(code, state.recovery_codes_hashed);
     if (!ok) return res.status(403).json({ detail: 'Valid TOTP or recovery code required to disable MFA' });
   }
-  mfaState.enabled = false;
-  mfaState.secret = null;
-  mfaState.pending_secret = null;
-  mfaState.recovery_codes_hashed = [];
-  mfaState.enrolled_at = null;
-  platformSettings.mfa_required = false;
-  appendAudit({ event: 'mfa_disabled', target: req.tenant.tenant_id });
+  state.enabled = false;
+  state.secret = null;
+  state.pending_secret = null;
+  state.recovery_codes_hashed = [];
+  state.enrolled_at = null;
+  mfaStates.set(req.tenant.tenant_id, state);
+  if (req.tenant.admin) platformSettings.mfa_required = false;
+  appendAudit({ event: 'mfa_disabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
   res.json({ enabled: false });
 });
 
-app.get('/api/auth/api-keys', requireAuth, (_req, res) => {
-  const keys = Array.from(apiKeys.values()).map(({ secret: _s, ...rest }) => rest);
+app.get('/api/auth/api-keys', requireAuth, (req, res) => {
+  const keys = visibleValues(apiKeys, req).map(({ secret: _s, secret_hash: _h, ...rest }) => rest);
   res.json({ keys });
 });
 
@@ -860,8 +957,12 @@ app.post('/api/auth/api-keys', requireAuth, requireMfaIfEnforced, (req, res) => 
   if (!name) return res.status(400).json({ detail: 'API key name is required' });
   const id = `key_${crypto.randomBytes(6).toString('hex')}`;
   const raw = `ishastra_${crypto.randomBytes(24).toString('hex')}`;
-  const targetTenantId = req.tenant.admin && req.body?.tenant_id && tenants.has(req.body.tenant_id)
-    ? String(req.body.tenant_id)
+  const bodyTenant = req.body?.tenant_id ? String(req.body.tenant_id) : null;
+  if (bodyTenant && bodyTenant !== req.tenant.tenant_id && !isAdmin(req)) {
+    return res.status(403).json({ detail: 'Only an administrator can issue keys for another workspace' });
+  }
+  const targetTenantId = isAdmin(req) && bodyTenant && tenants.has(bodyTenant)
+    ? bodyTenant
     : req.tenant.tenant_id;
   const record = {
     id,
@@ -872,19 +973,19 @@ app.post('/api/auth/api-keys', requireAuth, requireMfaIfEnforced, (req, res) => 
     active: true,
     created_at: nowEpoch(),
     last_used: null,
-    secret: raw,
+    secret_hash: sha256Hex(raw),
   };
   apiKeys.set(id, record);
-  appendAudit({ event: 'api_key_created', target: id, name });
-  res.status(201).json({ ...record, key: raw, secret: undefined });
+  appendAudit({ event: 'api_key_created', target: id, name, tenant_id: targetTenantId, actor: req.tenant.tenant_id });
+  res.status(201).json({ ...record, secret_hash: undefined, key: raw });
 });
 
 app.delete('/api/auth/api-keys/:keyId', requireAuth, requireMfaIfEnforced, async (req, res) => {
-  const record = apiKeys.get(req.params.keyId);
+  const record = getVisibleRecord(apiKeys, req, req.params.keyId);
   if (!record) return res.status(404).json({ detail: 'API key not found' });
   record.active = false;
   apiKeys.set(record.id, record);
-  await appendAudit({ event: 'api_key_revoked', target: req.params.keyId });
+  await appendAudit({ event: 'api_key_revoked', target: req.params.keyId, tenant_id: record.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ id: req.params.keyId, revoked: true });
 });
@@ -938,22 +1039,22 @@ app.get('/api/ready', async (_req, res) => {
     cluster_revision: dbActive ? localClusterRev : null,
     audit_chain: chain.valid,
     scope_configured: Boolean(activeScope.doc),
-    mfa_enabled: mfaState.enabled,
+    mfa_enabled: getMfaState(DEFAULT_TENANT_ID).enabled,
     residency_region: platformSettings.residency_region,
   });
 });
 
-app.get('/api/settings', requireAuth, (_req, res) => {
+app.get('/api/settings', requireAuth, (req, res) => {
   res.json({
     ...platformSettings,
-    mfa_enabled: mfaState.enabled,
+    mfa_enabled: getMfaState(req.tenant.tenant_id).enabled,
     bs_today_en: formatBikramSambat(new Date(), 'en'),
     bs_today_ne: formatBikramSambat(new Date(), 'ne'),
     available_regions: Array.from(VALID_RESIDENCY_REGIONS),
   });
 });
 
-app.patch('/api/settings', requireAuth, async (req, res) => {
+app.patch('/api/settings', requireAuth, requireAdmin, async (req, res) => {
   const b = req.body || {};
   if (typeof b.org_name === 'string' && b.org_name.trim()) platformSettings.org_name = b.org_name.trim().slice(0, 120);
   if (typeof b.timezone === 'string' && b.timezone.trim()) platformSettings.timezone = b.timezone.trim().slice(0, 64);
@@ -970,14 +1071,14 @@ app.patch('/api/settings', requireAuth, async (req, res) => {
     platformSettings.session_timeout_minutes = Math.min(480, Math.max(15, Number(b.session_timeout_minutes)));
   }
   if (typeof b.mfa_required === 'boolean') {
-    if (b.mfa_required && !mfaState.enabled) {
+    if (b.mfa_required && !getMfaState(req.tenant.tenant_id).enabled) {
       return res.status(400).json({ detail: 'Enroll TOTP MFA before enabling "Require MFA".' });
     }
     platformSettings.mfa_required = b.mfa_required;
   }
-  await appendAudit({ event: 'settings_updated', target: 'platform', residency: platformSettings.residency_region });
+  await appendAudit({ event: 'settings_updated', target: 'platform', residency: platformSettings.residency_region, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
-  res.json({ ...platformSettings, mfa_enabled: mfaState.enabled });
+  res.json({ ...platformSettings, mfa_enabled: getMfaState(req.tenant.tenant_id).enabled });
 });
 
 app.get('/api/trust', requireAuth, (_req, res) => {
@@ -1016,18 +1117,22 @@ app.get('/api/trust', requireAuth, (_req, res) => {
 
 app.get('/api/overview', requireAuth, (req, res) => {
   const tenantId = req.tenant.tenant_id;
-  const tenantJobs = Array.from(jobs.values()).filter((j) => j.tenant_id === tenantId);
+  const tenantJobs = visibleValues(jobs, req);
+  const tenantFindings = visibleValues(findings, req);
+  const tenantAssets = visibleValues(assets, req);
+  const tenantPassports = visibleValues(passports, req);
+  const tenantPermits = visibleValues(permits, req);
   const targetList = Array.from(new Set(tenantJobs.map((j) => j.target)));
-  const totalFindings = Array.from(findings.values()).filter((f) => f.tenant_id === tenantId && f.status !== 'resolved' && f.status !== 'false_positive').length;
-  const ctx = computeComplianceContext();
+  const totalFindings = tenantFindings.filter((f) => f.status !== 'resolved' && f.status !== 'false_positive').length;
+  const ctx = computeComplianceContext(req);
   const nta = evaluateFrameworkCoverage(getFrameworkById('nta-2077'), ctx);
   const nrb = evaluateFrameworkCoverage(getFrameworkById('nrb-crg-2023'), ctx);
   const avgCoverage = Math.round((nta.coverage + nrb.coverage) / 2);
 
-  const allRollcalls = Array.from(rollcalls.values()).map(summarizeRollcall);
+  const allRollcalls = visibleValues(rollcalls, req).map(summarizeRollcall);
   const pendingRollcallVendors = allRollcalls.reduce((sum, rc) => sum + rc.pending_count, 0);
-  const activePermits = Array.from(permits.values()).filter((p) => p.status === 'active' && !revokedPermits.has(p.id) && p.valid_until >= nowEpoch()).length;
-  const verifiedPassports = Array.from(passports.values()).filter((p) => p.score >= 70).length;
+  const activePermits = tenantPermits.filter((p) => p.status === 'active' && !revokedPermits.has(p.id) && p.valid_until >= nowEpoch()).length;
+  const verifiedPassports = tenantPassports.filter((p) => p.score >= 70).length;
 
   res.json({
     tenant_id: tenantId,
@@ -1035,16 +1140,16 @@ app.get('/api/overview', requireAuth, (req, res) => {
     total_jobs: tenantJobs.length,
     total_findings: totalFindings,
     targets: targetList.slice(0, 10),
-    total_targets: Math.max(targetList.length, assets.size),
-    total_tenants: tenants.size,
+    total_targets: Math.max(targetList.length, tenantAssets.length),
+    total_tenants: isAdmin(req) ? tenants.size : 1,
     audit_events: auditLogs.length,
     compliance_score: avgCoverage,
-    mfa_enabled: mfaState.enabled,
+    mfa_enabled: getMfaState(tenantId).enabled,
     retest_credits: platformSettings.retest_credits,
     residency_region: platformSettings.residency_region,
     bs_date_en: formatBikramSambat(new Date(), 'en'),
     bs_date_ne: formatBikramSambat(new Date(), 'ne'),
-    passports_total: passports.size,
+    passports_total: tenantPassports.length,
     passports_verified: verifiedPassports,
     active_rollcalls: allRollcalls.filter((r) => r.pending_count > 0).length,
     vendors_pending_rollcall: pendingRollcallVendors,
@@ -1083,7 +1188,7 @@ app.get('/api/scope', requireAuth, (_req, res) => {
   });
 });
 
-app.post('/api/scope', requireAuth, async (req, res) => {
+app.post('/api/scope', requireAuth, requireAdmin, async (req, res) => {
   const b = req.body || {};
   const include = Array.isArray(b.include) ? b.include.map((s) => String(s).trim()).filter(Boolean) : [];
   if (include.length === 0) {
@@ -1106,7 +1211,7 @@ app.post('/api/scope', requireAuth, async (req, res) => {
     residency_region: VALID_RESIDENCY_REGIONS.has(b.residency_region) ? b.residency_region : platformSettings.residency_region,
   };
   activeScope.source = 'runtime-updated';
-  await appendAudit({ event: 'scope_updated', target: activeScope.doc.program, authorization_ref: activeScope.doc.authorization_ref });
+  await appendAudit({ event: 'scope_updated', target: activeScope.doc.program, authorization_ref: activeScope.doc.authorization_ref, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ updated: true, scope: activeScope.doc });
 });
@@ -1133,7 +1238,9 @@ app.get('/api/audit', requireAuth, (req, res) => {
   const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
   const q = String(req.query.q || '').trim().toLowerCase();
   const eventFilter = String(req.query.event || '').trim().toLowerCase();
-  let filtered = auditLogs;
+  let filtered = isAdmin(req)
+    ? auditLogs
+    : auditLogs.filter((entry) => entry.tenant_id === req.tenant.tenant_id || entry.actor === req.tenant.tenant_id);
   if (eventFilter && eventFilter !== 'all') {
     filtered = filtered.filter((entry) => String(entry.event || '').toLowerCase() === eventFilter);
   }
@@ -1162,7 +1269,10 @@ app.get('/api/audit/verify', requireAuth, (_req, res) => {
 app.get('/api/audit/export', requireAuth, (req, res) => {
   const format = String(req.query.format || 'ndjson').trim().toLowerCase();
   const limit = Math.min(2000, Math.max(1, Number(req.query.limit) || 500));
-  const slice = auditLogs.slice(-limit);
+  const scopedLogs = isAdmin(req)
+    ? auditLogs
+    : auditLogs.filter((entry) => entry.tenant_id === req.tenant.tenant_id || entry.actor === req.tenant.tenant_id);
+  const slice = scopedLogs.slice(-limit);
   if (format === 'cef') {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="ishastra-audit.cef"');
@@ -1182,7 +1292,7 @@ app.get('/api/audit/export', requireAuth, (req, res) => {
 app.get('/api/assess', requireAuth, (req, res) => {
   const stateFilter = String(req.query.state || '').trim().toLowerCase();
   const q = String(req.query.q || '').trim().toLowerCase();
-  let list = Array.from(jobs.values()).reverse();
+  let list = visibleValues(jobs, req).reverse();
   if (stateFilter && stateFilter !== 'all') {
     list = list.filter((j) => j.state === stateFilter);
   }
@@ -1209,8 +1319,9 @@ app.post('/api/assess', requireAuth, async (req, res) => {
   }
 
   let scopeDoc = activeScope.doc;
-  if (req.body?.policy_id && policies.has(req.body.policy_id)) {
-    const pol = policies.get(req.body.policy_id);
+  if (req.body?.policy_id) {
+    const pol = getVisibleRecord(policies, req, String(req.body.policy_id));
+    if (!pol) return res.status(404).json({ detail: 'Unknown policy' });
     scopeDoc = {
       include: pol.include || [],
       exclude: pol.exclude || [],
@@ -1247,7 +1358,7 @@ app.post('/api/assess', requireAuth, async (req, res) => {
     state: hasUnavailable ? 'partial' : 'completed',
     clean: false,
     verdict: hasUnavailable
-      ? `Scope gate passed. ${okCount}/${runs.length} built-in checks finished within budget; external binaries unavailable (never reported as clean).`
+      ? `Scope gate passed. ${okCount}/${runs.length} checks ran; other checks are unavailable or not implemented (never reported as clean).`
       : `Scope gate passed. ${okCount}/${runs.length} checks finished within ${PROFILE_TIME_BUDGETS[profile] || 30}s budget with ${jobFindings.length} item(s) for review.`,
     http_probe: httpProbe,
     findings: jobFindings,
@@ -1265,12 +1376,13 @@ app.post('/api/assess', requireAuth, async (req, res) => {
   };
   jobs.set(id, job);
 
-  const assetKey = sha256Hex(target.toLowerCase()).slice(0, 16);
+  const assetKey = sha256Hex(`${req.tenant.tenant_id}:${target.toLowerCase()}`).slice(0, 16);
   const existingAsset = assets.get(assetKey);
-  const allForAsset = Array.from(findings.values()).filter((f) => f.asset.toLowerCase() === target.toLowerCase());
+  const allForAsset = Array.from(findings.values()).filter((f) => f.tenant_id === req.tenant.tenant_id && f.asset.toLowerCase() === target.toLowerCase());
   const openForAsset = allForAsset.filter((f) => f.status !== 'resolved' && f.status !== 'false_positive');
   assets.set(assetKey, {
     asset_key: assetKey,
+    tenant_id: req.tenant.tenant_id,
     asset: target,
     asset_type: profile.startsWith('api') ? 'api' : profile === 'mobile' ? 'mobile' : profile === 'cloud-config' ? 'cloud' : profile === 'ports' ? 'network' : 'web',
     owner: existingAsset?.owner || 'unassigned',
@@ -1291,6 +1403,7 @@ app.post('/api/assess', requireAuth, async (req, res) => {
     findings_count: jobFindings.length,
     probe_mode: httpProbe?.mode || null,
     actor: req.tenant.tenant_id,
+    tenant_id: req.tenant.tenant_id,
   });
   await commitWorkspaceChanges();
 
@@ -1298,30 +1411,30 @@ app.post('/api/assess', requireAuth, async (req, res) => {
 });
 
 app.get('/api/assess/:jobId', requireAuth, (req, res) => {
-  const job = jobs.get(req.params.jobId);
+  const job = getVisibleRecord(jobs, req, req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
   res.json(job);
 });
 
 app.post('/api/assess/:jobId/cancel', requireAuth, async (req, res) => {
-  const job = jobs.get(req.params.jobId);
+  const job = getVisibleRecord(jobs, req, req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
   job.state = 'cancelled';
   jobs.set(job.id, job);
-  await appendAudit({ event: 'assessment_cancelled', target: job.id, actor: req.tenant.tenant_id });
+  await appendAudit({ event: 'assessment_cancelled', target: job.id, actor: req.tenant.tenant_id, tenant_id: job.tenant_id });
   await commitWorkspaceChanges();
   res.json({ id: job.id, state: job.state });
 });
 
 app.get('/api/assess/:jobId/sarif', requireAuth, (req, res) => {
-  const job = jobs.get(req.params.jobId);
+  const job = getVisibleRecord(jobs, req, req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
   res.setHeader('Content-Disposition', `attachment; filename="ishastra-${job.id}.sarif.json"`);
   res.json(toSarif(job));
 });
 
 app.get('/api/assess/:jobId/ci-summary', requireAuth, (req, res) => {
-  const job = jobs.get(req.params.jobId);
+  const job = getVisibleRecord(jobs, req, req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
   res.json(buildCiSummary(job));
 });
@@ -1329,8 +1442,8 @@ app.get('/api/assess/:jobId/ci-summary', requireAuth, (req, res) => {
 // ============================================================================
 // ASSETS & FINDINGS
 // ============================================================================
-app.get('/api/assets/stats', requireAuth, (_req, res) => {
-  const all = Array.from(assets.values());
+app.get('/api/assets/stats', requireAuth, (req, res) => {
+  const all = visibleValues(assets, req);
   res.json({
     total: all.length,
     critical: all.filter((a) => a.criticality === 'critical').length,
@@ -1343,7 +1456,7 @@ app.get('/api/assets', requireAuth, (req, res) => {
   const type = String(req.query.asset_type || '').toLowerCase();
   const criticality = String(req.query.criticality || '').toLowerCase();
   const q = String(req.query.q || '').toLowerCase();
-  let list = Array.from(assets.values());
+  let list = visibleValues(assets, req);
   if (type && type !== 'all') list = list.filter((a) => a.asset_type === type);
   if (criticality && criticality !== 'all') list = list.filter((a) => (a.criticality || '').toLowerCase() === criticality);
   if (q) list = list.filter((a) => `${a.asset} ${a.owner || ''}`.toLowerCase().includes(q));
@@ -1353,9 +1466,10 @@ app.get('/api/assets', requireAuth, (req, res) => {
 app.post('/api/assets', requireAuth, (req, res) => {
   const target = String(req.body?.asset || req.body?.url || '').trim();
   if (!target) return res.status(400).json({ detail: 'Target URL is required' });
-  const assetKey = sha256Hex(target.toLowerCase()).slice(0, 16);
+  const assetKey = sha256Hex(`${req.tenant.tenant_id}:${target.toLowerCase()}`).slice(0, 16);
   const rec = {
     asset_key: assetKey,
+    tenant_id: req.tenant.tenant_id,
     asset: target,
     asset_type: String(req.body?.asset_type || 'web').trim(),
     owner: String(req.body?.owner || 'unassigned').trim(),
@@ -1368,23 +1482,23 @@ app.post('/api/assets', requireAuth, (req, res) => {
     findings: [],
   };
   assets.set(assetKey, rec);
-  appendAudit({ event: 'asset_registered', target });
+  appendAudit({ event: 'asset_registered', target, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.status(201).json(rec);
 });
 
 app.get('/api/assets/:assetKey', requireAuth, (req, res) => {
-  const asset = assets.get(req.params.assetKey);
+  const asset = getVisibleRecord(assets, req, req.params.assetKey);
   if (!asset) return res.status(404).json({ detail: 'Unknown asset' });
   res.json(asset);
 });
 
 app.patch('/api/assets/:assetKey', requireAuth, async (req, res) => {
-  const asset = assets.get(req.params.assetKey);
+  const asset = getVisibleRecord(assets, req, req.params.assetKey);
   if (!asset) return res.status(404).json({ detail: 'Unknown asset' });
   if (typeof req.body?.owner === 'string') asset.owner = req.body.owner.trim();
   if (typeof req.body?.criticality === 'string') asset.criticality = req.body.criticality.trim();
   assets.set(asset.asset_key, asset);
-  await appendAudit({ event: 'asset_metadata_updated', target: req.params.assetKey });
+  await appendAudit({ event: 'asset_metadata_updated', target: req.params.assetKey, tenant_id: asset.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json(asset);
 });
@@ -1404,7 +1518,7 @@ app.get('/api/findings/trends', requireAuth, (req, res) => {
       severity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
     });
   }
-  for (const f of findings.values()) {
+  for (const f of visibleValues(findings, req)) {
     const dayKey = new Date((f.last_seen || nowEpoch()) * 1000).toISOString().slice(0, 10);
     const b = buckets.find((x) => x.bucket === dayKey);
     if (b) {
@@ -1421,9 +1535,9 @@ app.get('/api/findings/trends', requireAuth, (req, res) => {
   });
 });
 
-app.get('/api/findings/sla', requireAuth, (_req, res) => {
+app.get('/api/findings/sla', requireAuth, (req, res) => {
   const now = nowEpoch();
-  const open = Array.from(findings.values()).filter((f) => f.status !== 'resolved' && f.status !== 'false_positive');
+  const open = visibleValues(findings, req).filter((f) => f.status !== 'resolved' && f.status !== 'false_positive');
   const overdue = open.filter((f) => f.due_at && f.due_at < now);
   const bySev = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
   for (const f of overdue) bySev[f.severity] = (bySev[f.severity] || 0) + 1;
@@ -1441,7 +1555,7 @@ app.get('/api/findings', requireAuth, (req, res) => {
   const severity = String(req.query.severity || '').toLowerCase();
   const status = String(req.query.status || '').toLowerCase();
   const q = String(req.query.q || '').toLowerCase();
-  let list = Array.from(findings.values());
+  let list = visibleValues(findings, req);
   if (severity && severity !== 'all') list = list.filter((f) => f.severity === severity);
   if (status && status !== 'all') list = list.filter((f) => f.status === status);
   if (q) list = list.filter((f) => `${f.title} ${f.asset} ${f.category || ''}`.toLowerCase().includes(q));
@@ -1456,45 +1570,45 @@ app.post('/api/findings/bulk', requireAuth, async (req, res) => {
   }
   let updated = 0;
   for (const fp of ids) {
-    const f = findings.get(fp);
+    const f = getVisibleRecord(findings, req, fp);
     if (f) {
       f.status = status;
       findings.set(fp, f);
       updated += 1;
     }
   }
-  await appendAudit({ event: 'findings_bulk_updated', target: `${updated}_items`, status });
+  await appendAudit({ event: 'findings_bulk_updated', target: `${updated}_items`, status, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ updated, status });
 });
 
 app.get('/api/findings/:fingerprint', requireAuth, (req, res) => {
-  const f = findings.get(req.params.fingerprint);
+  const f = getVisibleRecord(findings, req, req.params.fingerprint);
   if (!f) return res.status(404).json({ detail: 'Unknown finding' });
   res.json(f);
 });
 
 app.patch('/api/findings/:fingerprint', requireAuth, async (req, res) => {
-  const f = findings.get(req.params.fingerprint);
+  const f = getVisibleRecord(findings, req, req.params.fingerprint);
   if (!f) return res.status(404).json({ detail: 'Unknown finding' });
   if (typeof req.body?.status === 'string' && VALID_FINDING_STATUSES.has(req.body.status)) {
     f.status = req.body.status;
   }
   if (typeof req.body?.owner === 'string') f.owner = req.body.owner.trim();
   findings.set(f.fingerprint, f);
-  await appendAudit({ event: 'finding_updated', target: f.fingerprint, status: f.status });
+  await appendAudit({ event: 'finding_updated', target: f.fingerprint, status: f.status, tenant_id: f.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json(f);
 });
 
 app.patch('/api/findings/:fingerprint/remediation', requireAuth, async (req, res) => {
-  const f = findings.get(req.params.fingerprint);
+  const f = getVisibleRecord(findings, req, req.params.fingerprint);
   if (!f) return res.status(404).json({ detail: 'Unknown finding' });
   if (typeof req.body?.owner === 'string') f.owner = req.body.owner.trim();
   if (typeof req.body?.due_at === 'number') f.due_at = req.body.due_at;
   if (typeof req.body?.status === 'string' && VALID_FINDING_STATUSES.has(req.body.status)) f.status = req.body.status;
   findings.set(f.fingerprint, f);
-  await appendAudit({ event: 'finding_record_remediation_updated', target: req.params.fingerprint });
+  await appendAudit({ event: 'finding_record_remediation_updated', target: req.params.fingerprint, tenant_id: f.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json(f);
 });
@@ -1502,14 +1616,14 @@ app.patch('/api/findings/:fingerprint/remediation', requireAuth, async (req, res
 // ============================================================================
 // POLICIES
 // ============================================================================
-app.get('/api/policies', requireAuth, (_req, res) => {
-  const items = Array.from(policies.values());
+app.get('/api/policies', requireAuth, (req, res) => {
+  const items = visibleValues(policies, req);
   res.json({ count: items.length, mode: 'global', items, policies: items });
 });
 
-app.get('/api/policies/lifecycle', requireAuth, (_req, res) => {
+app.get('/api/policies/lifecycle', requireAuth, (req, res) => {
   const states = { draft: [], active: [], revoked: [], expired: [] };
-  for (const p of policies.values()) {
+  for (const p of visibleValues(policies, req)) {
     const bucket = p.status === 'revoked' ? 'revoked' : 'active';
     states[bucket].push(p.policy_id);
   }
@@ -1525,7 +1639,7 @@ app.post('/api/policies', requireAuth, (req, res) => {
   const cfg = body.config && typeof body.config === 'object' ? body.config : {};
   const policy = {
     policy_id: id,
-    tenant_id: body.tenant || req.tenant.tenant_id,
+    tenant_id: isAdmin(req) && body.tenant ? String(body.tenant) : req.tenant.tenant_id,
     name: String(body.name || body.program || id).trim(),
     program: String(body.program || body.name || id).trim(),
     tier: String(body.tier || 'standard'),
@@ -1543,18 +1657,18 @@ app.post('/api/policies', requireAuth, (req, res) => {
     created_by: req.tenant.tenant_id,
   };
   policies.set(id, policy);
-  appendAudit({ event: 'policy_created', target: id, policy_id: id, name: policy.name });
+  appendAudit({ event: 'policy_created', target: id, policy_id: id, name: policy.name, tenant_id: policy.tenant_id, actor: req.tenant.tenant_id });
   res.status(201).json(policy);
 });
 
 app.get('/api/policies/:policyId', requireAuth, (req, res) => {
-  const policy = policies.get(req.params.policyId);
+  const policy = getVisibleRecord(policies, req, req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   res.json(policy);
 });
 
 app.patch('/api/policies/:policyId', requireAuth, async (req, res) => {
-  const policy = policies.get(req.params.policyId);
+  const policy = getVisibleRecord(policies, req, req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   const b = req.body || {};
   if (typeof b.name === 'string') policy.name = b.name.trim();
@@ -1567,25 +1681,27 @@ app.patch('/api/policies/:policyId', requireAuth, async (req, res) => {
   policy.version += 1;
   policy.updated_at = nowEpoch();
   policies.set(policy.policy_id, policy);
-  await appendAudit({ event: 'policy_updated', target: policy.policy_id, version: policy.version });
+  await appendAudit({ event: 'policy_updated', target: policy.policy_id, version: policy.version, tenant_id: policy.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json(policy);
 });
 
 app.post('/api/policies/:policyId/revoke', requireAuth, async (req, res) => {
-  const policy = policies.get(req.params.policyId);
+  const policy = getVisibleRecord(policies, req, req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   policy.status = 'revoked';
   policy.updated_at = nowEpoch();
   policies.set(policy.policy_id, policy);
-  await appendAudit({ event: 'policy_revoked', target: policy.policy_id });
+  await appendAudit({ event: 'policy_revoked', target: policy.policy_id, tenant_id: policy.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ policy_id: policy.policy_id, status: policy.status, version: policy.version, cancelled_jobs: 0 });
 });
 
 app.delete('/api/policies/:policyId', requireAuth, (req, res) => {
-  if (!policies.delete(req.params.policyId)) return res.status(404).json({ detail: 'Unknown policy' });
-  appendAudit({ event: 'policy_deleted', target: req.params.policyId });
+  const policy = getVisibleRecord(policies, req, req.params.policyId);
+  if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
+  policies.delete(policy.policy_id);
+  appendAudit({ event: 'policy_deleted', target: req.params.policyId, tenant_id: policy.tenant_id, actor: req.tenant.tenant_id });
   res.json({ policy_id: req.params.policyId, deleted: true });
 });
 
@@ -1593,10 +1709,12 @@ app.delete('/api/policies/:policyId', requireAuth, (req, res) => {
 // TENANTS
 // ============================================================================
 app.get('/api/tenants', requireAuth, (req, res) => {
-  const items = Array.from(tenants.values()).map((t) => ({
+  const scopeTenants = isAdmin(req) ? Array.from(tenants.values()) : [req.tenant];
+  const visibleAssets = visibleValues(assets, req);
+  const items = scopeTenants.map((t) => ({
     ...t,
     assessment_count: Array.from(jobs.values()).filter((j) => j.tenant_id === t.tenant_id).length,
-    asset_count: assets.size,
+    asset_count: visibleAssets.filter((a) => a.tenant_id === t.tenant_id).length,
     user_count: 1,
   }));
   const map = Object.fromEntries(items.map((t) => [t.tenant_id, {
@@ -1605,7 +1723,7 @@ app.get('/api/tenants', requireAuth, (req, res) => {
   res.json({ requesting_tenant: req.tenant.tenant_id, tiers: TIER_ORDER, tenants: map, items });
 });
 
-app.post('/api/tenants', requireAuth, (req, res) => {
+app.post('/api/tenants', requireAuth, requireAdmin, (req, res) => {
   const tenantId = slugify(req.body?.tenant_id || req.body?.name);
   if (tenants.has(tenantId)) return res.status(409).json({ detail: `Tenant '${tenantId}' already exists` });
   const rec = {
@@ -1621,7 +1739,7 @@ app.post('/api/tenants', requireAuth, (req, res) => {
     created_at: nowEpoch(),
   };
   tenants.set(tenantId, rec);
-  appendAudit({ event: 'tenant_created', target: tenantId, tier: rec.tier });
+  appendAudit({ event: 'tenant_created', target: tenantId, tier: rec.tier, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.status(201).json(rec);
 });
 
@@ -1630,6 +1748,28 @@ app.post('/api/tenants', requireAuth, (req, res) => {
 // ============================================================================
 function getOrgRoleForUser(userId, orgId) {
   return resolveOrgRole(memberships.values(), tenants, userId, orgId);
+}
+
+function getOrgAccess(req, orgId) {
+  const org = organizations.get(orgId);
+  if (!org) return { allowed: false, status: 404, detail: 'Organization not found' };
+  if (isAdmin(req)) return { allowed: true, role: 'org_admin', org };
+  const role = getOrgRoleForUser(req.tenant.tenant_id, orgId);
+  if (!role) return { allowed: false, status: 403, detail: 'Not a member of this organization' };
+  return { allowed: true, role, org };
+}
+
+function requireOrgRole(req, res, orgId, minimumRole) {
+  const access = getOrgAccess(req, orgId);
+  if (!access.allowed) {
+    res.status(access.status).json({ detail: access.detail });
+    return null;
+  }
+  if (minimumRole && !hasMinimumRole(access.role, minimumRole)) {
+    res.status(403).json({ detail: `Role ${access.role} cannot perform this action (requires ${minimumRole})` });
+    return null;
+  }
+  return access;
 }
 
 app.get('/api/v2/orgs/my/memberships', requireAuth, (req, res) => {
@@ -1648,7 +1788,14 @@ app.get('/api/v2/orgs/my/teams/:teamId/role', requireAuth, (req, res) => {
 });
 
 app.get('/api/v2/orgs', requireAuth, (req, res) => {
-  const all = Array.from(organizations.values());
+  const memberOrgIds = new Set(
+    Array.from(memberships.values())
+      .filter((m) => m.user_id === req.tenant.tenant_id && m.status === 'active')
+      .map((m) => m.org_id),
+  );
+  const all = Array.from(organizations.values())
+    .filter((o) => isAdmin(req) || memberOrgIds.has(o.org_id))
+    .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
   const offset = Math.max(0, Number(req.query.offset) || 0);
   res.json({ items: all.slice(offset, offset + limit), total: all.length, page: Math.floor(offset / limit) + 1, page_size: limit, has_next: offset + limit < all.length });
@@ -1659,58 +1806,64 @@ app.post('/api/v2/orgs', requireAuth, (req, res) => {
   if (!name) return res.status(400).json({ detail: 'Organization name is required' });
   const orgId = `org_${crypto.randomBytes(6).toString('hex')}`;
   const slug = String(req.body?.slug || slugify(name)).trim().toLowerCase();
-  const org = { org_id: orgId, name, slug, tier: 'free', settings: req.body?.settings && typeof req.body.settings === 'object' ? req.body.settings : {}, created_at: nowEpoch(), updated_at: nowEpoch() };
+  const org = { org_id: orgId, tenant_id: req.tenant.tenant_id, name, slug, tier: 'free', settings: req.body?.settings && typeof req.body.settings === 'object' ? req.body.settings : {}, created_at: nowEpoch(), updated_at: nowEpoch() };
   organizations.set(orgId, org);
   const membershipId = `mem_${crypto.randomBytes(6).toString('hex')}`;
   memberships.set(membershipId, { membership_id: membershipId, org_id: orgId, user_id: req.tenant.tenant_id, role: 'org_admin', team_id: null, status: 'active', created_at: nowEpoch() });
-  appendAudit({ event: 'org_created', target: orgId, org_id: orgId, name });
+  appendAudit({ event: 'org_created', target: orgId, org_id: orgId, name, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.status(201).json(org);
 });
 
 app.get('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
-  const org = organizations.get(req.params.orgId);
-  if (!org) return res.status(404).json({ detail: 'Organization not found' });
-  res.json(org);
+  const access = getOrgAccess(req, req.params.orgId);
+  if (!access.allowed) return res.status(access.status).json({ detail: access.detail });
+  res.json(access.org);
 });
 
 app.patch('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
-  const org = organizations.get(req.params.orgId);
-  if (!org) return res.status(404).json({ detail: 'Organization not found' });
+  const access = requireOrgRole(req, res, req.params.orgId, 'org_admin');
+  if (!access) return;
+  const org = access.org;
   if (typeof req.body?.name === 'string' && req.body.name.trim()) org.name = req.body.name.trim();
   if (typeof req.body?.slug === 'string' && req.body.slug.trim()) org.slug = req.body.slug.trim().toLowerCase();
   org.updated_at = nowEpoch();
   organizations.set(org.org_id, org);
-  appendAudit({ event: 'org_updated', target: org.org_id, org_id: org.org_id, actor_uid: req.user?.uid });
+  appendAudit({ event: 'org_updated', target: org.org_id, org_id: org.org_id, actor_uid: req.user?.uid, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.json(org);
 });
 
 app.delete('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
   const { orgId } = req.params;
-  if (!organizations.delete(orgId)) return res.status(404).json({ detail: 'Organization not found' });
+  const access = requireOrgRole(req, res, orgId, 'org_admin');
+  if (!access) return;
+  organizations.delete(orgId);
   for (const [tid, t] of teams.entries()) if (t.org_id === orgId) teams.delete(tid);
   for (const [mid, m] of memberships.entries()) if (m.org_id === orgId) memberships.delete(mid);
-  appendAudit({ event: 'org_deleted', target: orgId, org_id: orgId });
+  appendAudit({ event: 'org_deleted', target: orgId, org_id: orgId, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.json({ org_id: orgId, status: 'deleted' });
 });
 
 app.get('/api/v2/orgs/:orgId/teams', requireAuth, (req, res) => {
+  const access = getOrgAccess(req, req.params.orgId);
+  if (!access.allowed) return res.status(access.status).json({ detail: access.detail });
   const items = Array.from(teams.values()).filter((t) => t.org_id === req.params.orgId);
   res.json({ items, total: items.length, page: 1, page_size: items.length || 50, has_next: false });
 });
 
 app.post('/api/v2/orgs/:orgId/teams', requireAuth, (req, res) => {
   const { orgId } = req.params;
-  if (!organizations.has(orgId)) return res.status(404).json({ detail: 'Organization not found' });
+  if (!requireOrgRole(req, res, orgId, 'team_lead')) return;
   const name = String(req.body?.name || '').trim();
   if (!name) return res.status(400).json({ detail: 'Team name is required' });
   const teamId = `team_${crypto.randomBytes(6).toString('hex')}`;
   const team = { team_id: teamId, org_id: orgId, name, slug: String(req.body?.slug || slugify(name)).trim().toLowerCase(), role_mappings: req.body?.role_mappings || {}, created_at: nowEpoch() };
   teams.set(teamId, team);
-  appendAudit({ event: 'team_created', target: teamId, org_id: orgId, name });
+  appendAudit({ event: 'team_created', target: teamId, org_id: orgId, name, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.status(201).json(team);
 });
 
 app.delete('/api/v2/orgs/:orgId/teams/:teamId', requireAuth, async (req, res) => {
+  if (!requireOrgRole(req, res, req.params.orgId, 'team_lead')) return;
   const team = teams.get(req.params.teamId);
   if (!team || team.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Team not found' });
   teams.delete(req.params.teamId);
@@ -1720,12 +1873,14 @@ app.delete('/api/v2/orgs/:orgId/teams/:teamId', requireAuth, async (req, res) =>
       memberships.set(m.membership_id, m);
     }
   }
-  await appendAudit({ event: 'team_deleted', target: req.params.teamId, org_id: req.params.orgId });
+  await appendAudit({ event: 'team_deleted', target: req.params.teamId, org_id: req.params.orgId, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ team_id: req.params.teamId, status: 'deleted' });
 });
 
 app.get('/api/v2/orgs/:orgId/members', requireAuth, (req, res) => {
+  const access = getOrgAccess(req, req.params.orgId);
+  if (!access.allowed) return res.status(access.status).json({ detail: access.detail });
   const teamId = req.query.team_id ? String(req.query.team_id) : null;
   const items = Array.from(memberships.values()).filter((m) => m.org_id === req.params.orgId && (!teamId || m.team_id === teamId));
   res.json({ items, total: items.length, page: 1, page_size: items.length || 50, has_next: false });
@@ -1733,25 +1888,30 @@ app.get('/api/v2/orgs/:orgId/members', requireAuth, (req, res) => {
 
 app.post('/api/v2/orgs/:orgId/members', requireAuth, async (req, res) => {
   const { orgId } = req.params;
-  if (!organizations.has(orgId)) return res.status(404).json({ detail: 'Organization not found' });
+  const access = requireOrgRole(req, res, orgId, 'team_lead');
+  if (!access) return;
   const userId = String(req.body?.user_id || '').trim();
   const role = String(req.body?.role || 'org_member').trim();
   const status = String(req.body?.status || 'active').trim();
   if (!userId) return res.status(400).json({ detail: 'user_id is required' });
   if (!ORG_ROLES.has(role)) return res.status(400).json({ detail: `Invalid role: ${role}` });
   if (!VALID_MEMBER_STATUSES.has(status)) return res.status(400).json({ detail: `Invalid status: ${status}` });
+  const assign = canAssignRole(access.role, role);
+  if (!assign.allowed) return res.status(403).json({ detail: assign.reason });
   const membershipId = `mem_${crypto.randomBytes(6).toString('hex')}`;
   const membership = { membership_id: membershipId, org_id: orgId, user_id: userId, role, team_id: req.body?.team_id || null, status, created_at: nowEpoch() };
   memberships.set(membershipId, membership);
-  await appendAudit({ event: 'member_added', target: userId, org_id: orgId, role });
+  await appendAudit({ event: 'member_added', target: userId, org_id: orgId, role, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.status(201).json(membership);
 });
 
 app.patch('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, async (req, res) => {
+  const access = requireOrgRole(req, res, req.params.orgId, 'team_lead');
+  if (!access) return;
+  const actorRole = access.role;
   const m = memberships.get(req.params.membershipId);
   if (!m || m.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Membership not found' });
-  const actorRole = getOrgRoleForUser(req.tenant.tenant_id, req.params.orgId) || 'viewer';
   if (req.body?.role !== undefined) {
     const check = canAssignRole(actorRole, req.body.role);
     if (!check.allowed) {
@@ -1765,16 +1925,17 @@ app.patch('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, async (req, 
     m.status = req.body.status;
   }
   memberships.set(m.membership_id, m);
-  await appendAudit({ event: 'member_updated', target: m.membership_id, org_id: m.org_id });
+  await appendAudit({ event: 'member_updated', target: m.membership_id, org_id: m.org_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json(m);
 });
 
 app.delete('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, (req, res) => {
+  if (!requireOrgRole(req, res, req.params.orgId, 'team_lead')) return;
   const m = memberships.get(req.params.membershipId);
   if (!m || m.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Membership not found' });
   memberships.delete(req.params.membershipId);
-  appendAudit({ event: 'member_deleted', target: req.params.membershipId, org_id: req.params.orgId });
+  appendAudit({ event: 'member_deleted', target: req.params.membershipId, org_id: req.params.orgId, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.json({ membership_id: req.params.membershipId, status: 'deleted' });
 });
 
@@ -1783,7 +1944,7 @@ app.delete('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, (req, res) 
 // ============================================================================
 app.get('/api/compliance/overview', requireAuth, (req, res) => {
   const region = String(req.query.region || 'all').toLowerCase();
-  const ctx = computeComplianceContext();
+  const ctx = computeComplianceContext(req);
   const list = COMPLIANCE_FRAMEWORKS
     .filter((f) => region === 'all' || f.region === region)
     .map((f) => evaluateFrameworkCoverage(f, ctx));
@@ -1801,15 +1962,15 @@ app.get('/api/compliance/overview', requireAuth, (req, res) => {
   });
 });
 
-app.get('/api/compliance/frameworks', requireAuth, (_req, res) => {
-  const ctx = computeComplianceContext();
+app.get('/api/compliance/frameworks', requireAuth, (req, res) => {
+  const ctx = computeComplianceContext(req);
   res.json({ items: COMPLIANCE_FRAMEWORKS.map((f) => evaluateFrameworkCoverage(f, ctx)) });
 });
 
 app.get('/api/compliance/frameworks/:id', requireAuth, (req, res) => {
   const fw = getFrameworkById(req.params.id);
   if (!fw) return res.status(404).json({ detail: 'Framework not found' });
-  res.json(evaluateFrameworkCoverage(fw, computeComplianceContext()));
+  res.json(evaluateFrameworkCoverage(fw, computeComplianceContext(req)));
 });
 
 app.get('/api/compliance/verify', requireAuth, (_req, res) => {
@@ -1820,7 +1981,7 @@ app.get('/api/compliance/evidence-pack/:id', requireAuth, (req, res) => {
   const fw = getFrameworkById(req.params.id);
   if (!fw) return res.status(404).json({ detail: 'Framework not found' });
   const locale = req.query.locale === 'ne' ? 'ne' : 'en';
-  const evaluated = evaluateFrameworkCoverage(fw, computeComplianceContext());
+  const evaluated = evaluateFrameworkCoverage(fw, computeComplianceContext(req));
   const generatedIso = new Date().toISOString();
   const pack = {
     schema: 'ishastra-compliance-evidence-v2',
@@ -1836,7 +1997,7 @@ app.get('/api/compliance/evidence-pack/:id', requireAuth, (req, res) => {
     framework: evaluated,
     audit_chain: verifyAuditChain(),
     latest_audit_hash: lastAuditHash,
-    partner_branding: partners.size > 0 ? Array.from(partners.values())[0].brand_name : null,
+    partner_branding: isAdmin(req) && partners.size > 0 ? Array.from(partners.values())[0].brand_name : null,
   };
   const signature = signManifest(pack);
   appendAudit({ event: 'compliance_pack_exported', target: fw.id, locale });
@@ -1844,7 +2005,7 @@ app.get('/api/compliance/evidence-pack/:id', requireAuth, (req, res) => {
 });
 
 app.get('/api/compliance/schedules', requireAuth, (req, res) => {
-  res.json(paginate(Array.from(complianceSchedules.values()), req.query.page, req.query.page_size || 20));
+  res.json(paginate(visibleValues(complianceSchedules, req), req.query.page, req.query.page_size || 20));
 });
 
 app.get('/api/compliance/schedules/frequencies', requireAuth, (_req, res) => {
@@ -1870,20 +2031,21 @@ app.post('/api/evidence/generate', requireAuth, (req, res) => {
   const locale = req.body?.locale === 'ne' ? 'ne' : 'en';
   const partnerId = String(req.body?.partner_id || '').trim();
 
+  const visibleJobsList = visibleValues(jobs, req);
   const job = jobId
-    ? jobs.get(jobId)
-    : (target ? Array.from(jobs.values()).reverse().find((j) => j.target === target) : Array.from(jobs.values()).pop());
+    ? getVisibleRecord(jobs, req, jobId)
+    : (target ? visibleJobsList.reverse().find((j) => j.target === target) : visibleJobsList.pop());
   if (!job) {
     return res.status(404).json({ detail: 'No assessment job found. Run an assessment first.' });
   }
 
   const fw = getFrameworkById(frameworkId) || getFrameworkById('nta-2077');
-  const partner = partnerId ? partners.get(partnerId) : null;
+  const partner = partnerId && isAdmin(req) ? partners.get(partnerId) : null;
   const members = {
     'scope.json': JSON.stringify(activeScope.doc || {}, null, 2),
     'assessment.json': JSON.stringify({ id: job.id, target: job.target, profile: job.profile, state: job.state, verdict: job.verdict, findings_count: job.findings.length }, null, 2),
     'findings.json': JSON.stringify(job.findings || [], null, 2),
-    'compliance.json': JSON.stringify(evaluateFrameworkCoverage(fw, computeComplianceContext()), null, 2),
+    'compliance.json': JSON.stringify(evaluateFrameworkCoverage(fw, computeComplianceContext(req)), null, 2),
   };
   const memberDigests = Object.fromEntries(Object.entries(members).map(([k, v]) => [k, sha256Hex(v)]));
   const manifest = {
@@ -1904,18 +2066,19 @@ app.post('/api/evidence/generate', requireAuth, (req, res) => {
   const signature = signManifest(manifest);
   const bundle = {
     manifest,
+    tenant_id: req.tenant.tenant_id,
     members,
     signature,
     algorithm: 'HMAC-SHA256',
     size_bytes: Buffer.byteLength(JSON.stringify({ manifest, members, signature })),
   };
   evidenceBundles.set(manifest.bundle_id, bundle);
-  appendAudit({ event: 'evidence_bundle_generated', target: manifest.bundle_id, job_id: job.id, framework_id: fw.id });
+  appendAudit({ event: 'evidence_bundle_generated', target: manifest.bundle_id, job_id: job.id, framework_id: fw.id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.status(201).json(bundle);
 });
 
-app.get('/api/evidence', requireAuth, (_req, res) => {
-  const items = Array.from(evidenceBundles.values()).reverse().map((b) => ({
+app.get('/api/evidence', requireAuth, (req, res) => {
+  const items = visibleValues(evidenceBundles, req).reverse().map((b) => ({
     bundle_id: b.manifest.bundle_id,
     job_id: b.manifest.job_id,
     target: b.manifest.target,
@@ -1932,7 +2095,7 @@ app.get('/api/evidence', requireAuth, (_req, res) => {
 });
 
 app.get('/api/evidence/:bundleId', requireAuth, (req, res) => {
-  const bundle = evidenceBundles.get(req.params.bundleId);
+  const bundle = getVisibleRecord(evidenceBundles, req, req.params.bundleId);
   if (!bundle) return res.status(404).json({ detail: 'Evidence bundle not found' });
   res.json(bundle);
 });
@@ -1973,7 +2136,7 @@ app.post('/api/report', requireAuth, (req, res) => {
   const target = String(req.body?.target || '').trim();
   const locale = req.body?.locale === 'ne' ? 'ne' : 'en';
   if (!target) return res.status(400).json({ detail: 'Target is required' });
-  const job = Array.from(jobs.values()).reverse().find((j) => j.target === target);
+  const job = visibleValues(jobs, req).reverse().find((j) => j.target === target);
   if (!job) return res.status(404).json({ detail: 'No assessment found for this target' });
   const chain = verifyAuditChain();
   const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
@@ -1999,8 +2162,8 @@ app.post('/api/report', requireAuth, (req, res) => {
 // ============================================================================
 // HUMAN VALIDATION / PTaaS WORKFLOW
 // ============================================================================
-app.get('/api/ptaas/reviews', requireAuth, (_req, res) => {
-  const items = Array.from(ptaasReviews.values()).reverse();
+app.get('/api/ptaas/reviews', requireAuth, (req, res) => {
+  const items = visibleValues(ptaasReviews, req).reverse();
   res.json({ items, total: items.length, retest_credits: platformSettings.retest_credits });
 });
 
@@ -2009,9 +2172,13 @@ app.post('/api/ptaas/reviews', requireAuth, (req, res) => {
   const findingFp = String(b.finding_fingerprint || '').trim();
   const reviewer = String(b.reviewer || '').trim();
   if (!reviewer) return res.status(400).json({ detail: 'Reviewer name or email is required' });
+  if (findingFp && !getVisibleRecord(findings, req, findingFp)) {
+    return res.status(404).json({ detail: 'Unknown finding' });
+  }
   const id = `rev_${crypto.randomBytes(5).toString('hex')}`;
   const review = {
     id,
+    tenant_id: req.tenant.tenant_id,
     finding_fingerprint: findingFp || null,
     job_id: String(b.job_id || '').trim() || null,
     target: String(b.target || activeScope.doc?.include?.[0] || 'workspace').trim(),
@@ -2025,12 +2192,12 @@ app.post('/api/ptaas/reviews', requireAuth, (req, res) => {
     updated_at: nowEpoch(),
   };
   ptaasReviews.set(id, review);
-  appendAudit({ event: 'ptaas_review_created', target: id, reviewer });
+  appendAudit({ event: 'ptaas_review_created', target: id, reviewer, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.status(201).json(review);
 });
 
 app.patch('/api/ptaas/reviews/:id', requireAuth, async (req, res) => {
-  const review = ptaasReviews.get(req.params.id);
+  const review = getVisibleRecord(ptaasReviews, req, req.params.id);
   if (!review) return res.status(404).json({ detail: 'Review item not found' });
   const b = req.body || {};
   if (typeof b.exploitability_notes === 'string') review.exploitability_notes = b.exploitability_notes.trim();
@@ -2056,16 +2223,18 @@ app.patch('/api/ptaas/reviews/:id', requireAuth, async (req, res) => {
       notes: review.exploitability_notes,
       updated_at: review.updated_at,
     });
-    if (review.finding_fingerprint && findings.has(review.finding_fingerprint)) {
-      const f = findings.get(review.finding_fingerprint);
-      f.verification = `human_${review.status}`;
-      if (review.status === 'false_positive') f.status = 'false_positive';
-      if (review.status === 'risk_accepted') f.status = 'risk_accepted';
-      findings.set(f.fingerprint, f);
+    if (review.finding_fingerprint) {
+      const f = getVisibleRecord(findings, req, review.finding_fingerprint);
+      if (f) {
+        f.verification = `human_${review.status}`;
+        if (review.status === 'false_positive') f.status = 'false_positive';
+        if (review.status === 'risk_accepted') f.status = 'risk_accepted';
+        findings.set(f.fingerprint, f);
+      }
     }
   }
   ptaasReviews.set(review.id, review);
-  await appendAudit({ event: 'ptaas_review_updated', target: review.id, status: review.status, attestation: Boolean(review.attestation_hash) });
+  await appendAudit({ event: 'ptaas_review_updated', target: review.id, status: review.status, attestation: Boolean(review.attestation_hash), tenant_id: review.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ ...review, retest_credits: platformSettings.retest_credits });
 });
@@ -2073,11 +2242,11 @@ app.patch('/api/ptaas/reviews/:id', requireAuth, async (req, res) => {
 // ============================================================================
 // NATIVE INTEGRATIONS & HMAC WEBHOOKS (SSRF-PROTECTED)
 // ============================================================================
-app.get('/api/integrations', requireAuth, (_req, res) => {
+app.get('/api/integrations', requireAuth, requireAdmin, (_req, res) => {
   res.json({ items: Array.from(integrations.values()).map(sanitizeIntegration) });
 });
 
-app.put('/api/integrations/:id', requireAuth, async (req, res) => {
+app.put('/api/integrations/:id', requireAuth, requireAdmin, async (req, res) => {
   const rec = integrations.get(req.params.id);
   if (!rec) return res.status(404).json({ detail: 'Unknown integration' });
   const b = req.body || {};
@@ -2100,7 +2269,7 @@ app.put('/api/integrations/:id', requireAuth, async (req, res) => {
   res.json(sanitizeIntegration(rec));
 });
 
-app.post('/api/integrations/:id/test', requireAuth, async (req, res) => {
+app.post('/api/integrations/:id/test', requireAuth, requireAdmin, async (req, res) => {
   const rec = integrations.get(req.params.id);
   if (!rec) return res.status(404).json({ detail: 'Unknown integration' });
   if (!rec.url) return res.status(400).json({ detail: `Configure a valid ${rec.name} URL first.` });
@@ -2135,11 +2304,11 @@ app.get('/api/licensing/plans', requireAuth, (_req, res) => {
   });
 });
 
-app.get('/api/licensing/keys', requireAuth, (_req, res) => {
+app.get('/api/licensing/keys', requireAuth, requireAdmin, (_req, res) => {
   res.json({ items: Array.from(licenseKeys.values()).reverse() });
 });
 
-app.post('/api/licensing/keys', requireAuth, (req, res) => {
+app.post('/api/licensing/keys', requireAuth, requireAdmin, (req, res) => {
   const planId = String(req.body?.plan_id || 'nepal-starter').trim();
   const orgName = String(req.body?.org_name || '').trim();
   if (!orgName) return res.status(400).json({ detail: 'Organization name is required' });
@@ -2151,7 +2320,7 @@ app.post('/api/licensing/keys', requireAuth, (req, res) => {
     region: VALID_RESIDENCY_REGIONS.has(req.body?.region) ? req.body.region : platformSettings.residency_region,
   });
   licenseKeys.set(issued.payload.license_id, issued);
-  appendAudit({ event: 'license_key_issued', target: issued.payload.license_id, plan: planId, org: orgName });
+  appendAudit({ event: 'license_key_issued', target: issued.payload.license_id, plan: planId, org: orgName, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.status(201).json(issued);
 });
 
@@ -2160,8 +2329,8 @@ app.post('/api/licensing/verify', requireAuth, (req, res) => {
   res.status(result.valid ? 200 : 400).json(result);
 });
 
-app.get('/api/licensing/orders', requireAuth, (_req, res) => {
-  res.json({ items: Array.from(commercialOrders.values()).reverse() });
+app.get('/api/licensing/orders', requireAuth, (req, res) => {
+  res.json({ items: visibleValues(commercialOrders, req).reverse() });
 });
 
 app.post('/api/licensing/orders', requireAuth, (req, res) => {
@@ -2176,6 +2345,7 @@ app.post('/api/licensing/orders', requireAuth, (req, res) => {
   const id = `ord_${crypto.randomBytes(5).toString('hex')}`;
   const order = {
     id,
+    tenant_id: req.tenant.tenant_id,
     org_name: orgName,
     contact_email: email,
     plan_id: plan.id,
@@ -2190,15 +2360,15 @@ app.post('/api/licensing/orders', requireAuth, (req, res) => {
     note: 'Order recorded locally. Connect live merchant credentials (eSewa/Khalti/Stripe) to process real settlement.',
   };
   commercialOrders.set(id, order);
-  appendAudit({ event: 'commercial_order_recorded', target: id, plan: plan.id, method: method.id });
+  appendAudit({ event: 'commercial_order_recorded', target: id, plan: plan.id, method: method.id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.status(201).json(order);
 });
 
-app.get('/api/partners', requireAuth, (_req, res) => {
+app.get('/api/partners', requireAuth, requireAdmin, (_req, res) => {
   res.json({ items: Array.from(partners.values()).reverse() });
 });
 
-app.post('/api/partners', requireAuth, (req, res) => {
+app.post('/api/partners', requireAuth, requireAdmin, (req, res) => {
   const b = req.body || {};
   const name = String(b.name || '').trim();
   const brandName = String(b.brand_name || name).trim();
@@ -2216,21 +2386,21 @@ app.post('/api/partners', requireAuth, (req, res) => {
     created_at: nowEpoch(),
   };
   partners.set(id, partner);
-  appendAudit({ event: 'partner_created', target: id, country: partner.country });
+  appendAudit({ event: 'partner_created', target: id, country: partner.country, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.status(201).json(partner);
 });
 
-app.delete('/api/partners/:id', requireAuth, (req, res) => {
+app.delete('/api/partners/:id', requireAuth, requireAdmin, (req, res) => {
   if (!partners.delete(req.params.id)) return res.status(404).json({ detail: 'Partner not found' });
-  appendAudit({ event: 'partner_deleted', target: req.params.id });
+  appendAudit({ event: 'partner_deleted', target: req.params.id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   res.json({ id: req.params.id, deleted: true });
 });
 
 // ============================================================================
 // TRUST PASSPORT, 6-HOUR EMERGENCY ROLL-CALL & SAFE-HARBOR TESTING PERMITS
 // ============================================================================
-app.get('/api/passports', requireAuth, (_req, res) => {
-  const items = Array.from(passports.values()).sort((a, b) => b.issued_at - a.issued_at);
+app.get('/api/passports', requireAuth, (req, res) => {
+  const items = visibleValues(passports, req).sort((a, b) => b.issued_at - a.issued_at);
   const total = items.length;
   const verified = items.filter((p) => p.score >= 70).length;
   const actionRequired = items.filter((p) => p.score < 45).length;
@@ -2277,10 +2447,11 @@ app.post('/api/passports', requireAuth, async (req, res) => {
     ownerNote: String(b.owner_note || '').slice(0, 500),
     isSample: false,
   });
-  passports.set(passport.id, passport);
-  await appendAudit({ event: 'passport_issued', target: passport.id, org: passport.org_name, score: passport.score, tier: passport.tier });
+  const stored = { ...passport, tenant_id: req.tenant.tenant_id };
+  passports.set(passport.id, stored);
+  await appendAudit({ event: 'passport_issued', target: passport.id, org: passport.org_name, score: passport.score, tier: passport.tier, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
-  res.status(201).json(passport);
+  res.status(201).json(stored);
 });
 
 app.post('/api/passports/verify', requireAuth, (req, res) => {
@@ -2289,20 +2460,20 @@ app.post('/api/passports/verify', requireAuth, (req, res) => {
 });
 
 app.get('/api/passports/:id', requireAuth, (req, res) => {
-  const p = passports.get(req.params.id);
+  const p = getVisibleRecord(passports, req, req.params.id);
   if (!p) return res.status(404).json({ detail: 'Trust Passport not found' });
   res.json(p);
 });
 
 app.post('/api/passports/:id/refresh', requireAuth, async (req, res) => {
-  const existing = passports.get(req.params.id);
+  const existing = getVisibleRecord(passports, req, req.params.id);
   if (!existing) return res.status(404).json({ detail: 'Trust Passport not found' });
   const incoming = req.body?.signals && typeof req.body.signals === 'object' ? req.body.signals : {};
   const nextSignals = {
     ...existing.signals,
     ...Object.fromEntries(Object.entries(incoming).filter(([k]) => k in existing.signals).map(([k, v]) => [k, Boolean(v)])),
   };
-  if (req.body?.sync_workspace_mfa) nextSignals.mfa_enabled = Boolean(mfaState.enabled);
+  if (req.body?.sync_workspace_mfa) nextSignals.mfa_enabled = Boolean(getMfaState(req.tenant.tenant_id).enabled);
   const updated = issuePassport({
     id: existing.id,
     orgName: existing.org_name,
@@ -2317,14 +2488,15 @@ app.post('/api/passports/:id/refresh', requireAuth, async (req, res) => {
     isSample: existing.sample_record,
     ownerNote: existing.owner_note,
   });
-  passports.set(updated.id, updated);
-  await appendAudit({ event: 'passport_refreshed', target: updated.id, score: updated.score, tier: updated.tier });
+  const stored = { ...updated, tenant_id: existing.tenant_id || req.tenant.tenant_id };
+  passports.set(updated.id, stored);
+  await appendAudit({ event: 'passport_refreshed', target: updated.id, score: updated.score, tier: updated.tier, tenant_id: stored.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
-  res.json(updated);
+  res.json(stored);
 });
 
 app.post('/api/passports/:id/probe', requireAuth, async (req, res) => {
-  const existing = passports.get(req.params.id);
+  const existing = getVisibleRecord(passports, req, req.params.id);
   if (!existing) return res.status(404).json({ detail: 'Trust Passport not found' });
   const probeTarget = req.body?.target ? String(req.body.target).trim() : existing.domain;
   const probeResult = await runSafeHeaderProbe(probeTarget);
@@ -2351,15 +2523,18 @@ app.post('/api/passports/:id/probe', requireAuth, async (req, res) => {
     isSample: existing.sample_record,
     ownerNote: existing.owner_note,
   });
-  passports.set(updated.id, updated);
-  await appendAudit({ event: 'passport_probed', target: updated.id, mode: probeResult.mode, headers_score: probeResult.headers_score });
+  const stored = { ...updated, tenant_id: existing.tenant_id || req.tenant.tenant_id };
+  passports.set(updated.id, stored);
+  await appendAudit({ event: 'passport_probed', target: updated.id, mode: probeResult.mode, headers_score: probeResult.headers_score, tenant_id: stored.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
-  res.json({ probe: probeResult, passport: updated });
+  res.json({ probe: probeResult, passport: stored });
 });
 
 app.delete('/api/passports/:id', requireAuth, async (req, res) => {
-  if (!passports.delete(req.params.id)) return res.status(404).json({ detail: 'Trust Passport not found' });
-  await appendAudit({ event: 'passport_removed', target: req.params.id });
+  const existing = getVisibleRecord(passports, req, req.params.id);
+  if (!existing) return res.status(404).json({ detail: 'Trust Passport not found' });
+  passports.delete(existing.id);
+  await appendAudit({ event: 'passport_removed', target: req.params.id, tenant_id: existing.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ id: req.params.id, deleted: true });
 });
@@ -2373,8 +2548,8 @@ app.get('/api/public/passport/:id', (req, res) => {
 });
 
 // 6-Hour Emergency Roll-Call Command Center
-app.get('/api/rollcalls', requireAuth, (_req, res) => {
-  const items = Array.from(rollcalls.values())
+app.get('/api/rollcalls', requireAuth, (req, res) => {
+  const items = visibleValues(rollcalls, req)
     .sort((a, b) => b.created_at - a.created_at)
     .map(summarizeRollcall);
   res.json({ items, total: items.length, statuses: Array.from(ROLLCALL_STATUSES) });
@@ -2385,9 +2560,11 @@ app.post('/api/rollcalls', requireAuth, async (req, res) => {
   const title = String(b.title || '').trim();
   if (!title) return res.status(400).json({ detail: 'Roll-call title is required' });
   const slaHours = Math.max(1, Math.min(168, Number(b.sla_hours) || 6));
+  const visiblePassports = visibleValues(passports, req);
+  const visiblePassportMap = new Map(visiblePassports.map((p) => [p.id, p]));
   const requestedIds = Array.isArray(b.passport_ids) && b.passport_ids.length
-    ? b.passport_ids.filter((id) => passports.has(id))
-    : Array.from(passports.keys());
+    ? b.passport_ids.filter((id) => visiblePassportMap.has(id))
+    : Array.from(visiblePassportMap.keys());
   if (!requestedIds.length) {
     return res.status(400).json({ detail: 'Issue at least one vendor Trust Passport before broadcasting a roll-call.' });
   }
@@ -2395,7 +2572,7 @@ app.post('/api/rollcalls', requireAuth, async (req, res) => {
   const createdAt = nowEpoch();
   const responses = {};
   for (const pid of requestedIds) {
-    const p = passports.get(pid);
+    const p = visiblePassportMap.get(pid);
     responses[pid] = {
       rollcall_id: id,
       passport_id: pid,
@@ -2409,6 +2586,7 @@ app.post('/api/rollcalls', requireAuth, async (req, res) => {
   }
   const rc = {
     id,
+    tenant_id: req.tenant.tenant_id,
     title: title.slice(0, 160),
     advisory_ref: String(b.advisory_ref || 'URGENT-ADVISORY').trim().slice(0, 120),
     severity: ['critical', 'high', 'medium'].includes(b.severity) ? b.severity : 'critical',
@@ -2421,19 +2599,19 @@ app.post('/api/rollcalls', requireAuth, async (req, res) => {
     responses,
   };
   rollcalls.set(id, rc);
-  await appendAudit({ event: 'rollcall_broadcast', target: id, advisory_ref: rc.advisory_ref, sla_hours: slaHours, vendors: requestedIds.length });
+  await appendAudit({ event: 'rollcall_broadcast', target: id, advisory_ref: rc.advisory_ref, sla_hours: slaHours, vendors: requestedIds.length, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.status(201).json(summarizeRollcall(rc));
 });
 
 app.get('/api/rollcalls/:id', requireAuth, (req, res) => {
-  const rc = rollcalls.get(req.params.id);
+  const rc = getVisibleRecord(rollcalls, req, req.params.id);
   if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
   res.json(summarizeRollcall(rc));
 });
 
 app.post('/api/rollcalls/:id/respond', requireAuth, async (req, res) => {
-  const rc = rollcalls.get(req.params.id);
+  const rc = getVisibleRecord(rollcalls, req, req.params.id);
   if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
   const passportId = String(req.body?.passport_id || '').trim();
   const status = String(req.body?.status || '').trim();
@@ -2454,13 +2632,13 @@ app.post('/api/rollcalls/:id/respond', requireAuth, async (req, res) => {
   });
   rc.responses[passportId] = attestation;
   rollcalls.set(rc.id, rc);
-  await appendAudit({ event: 'rollcall_response_signed', target: rc.id, vendor: passportId, status, actor_uid: req.user?.uid });
+  await appendAudit({ event: 'rollcall_response_signed', target: rc.id, vendor: passportId, status, actor_uid: req.user?.uid, tenant_id: rc.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ attestation, rollcall: summarizeRollcall(rc) });
 });
 
 app.get('/api/rollcalls/:id/dossier', requireAuth, (req, res) => {
-  const rc = rollcalls.get(req.params.id);
+  const rc = getVisibleRecord(rollcalls, req, req.params.id);
   if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
   const summary = summarizeRollcall(rc);
   const chain = verifyAuditChain();
@@ -2501,13 +2679,13 @@ app.get('/api/rollcalls/:id/dossier', requireAuth, (req, res) => {
   };
   const sha256Digest = sha256Hex(JSON.stringify(dossierBody));
   const signature = signManifest(dossierBody);
-  appendAudit({ event: 'rollcall_dossier_exported', target: rc.id, digest: sha256Digest.slice(0, 16) });
+  appendAudit({ event: 'rollcall_dossier_exported', target: rc.id, digest: sha256Digest.slice(0, 16), tenant_id: rc.tenant_id, actor: req.tenant.tenant_id });
   res.json({ dossier: dossierBody, sha256_digest: sha256Digest, signature, algorithm: 'HMAC-SHA256' });
 });
 
 // Safe-Harbor Digital Testing Permits
-app.get('/api/permits', requireAuth, (_req, res) => {
-  const items = Array.from(permits.values())
+app.get('/api/permits', requireAuth, (req, res) => {
+  const items = visibleValues(permits, req)
     .sort((a, b) => b.valid_from - a.valid_from)
     .map((p) => ({
       ...p,
@@ -2536,10 +2714,11 @@ app.post('/api/permits', requireAuth, async (req, res) => {
     rulesOfEngagement: String(b.rules_of_engagement || 'Non-destructive testing only. No DoS, no data exfiltration, stop immediately upon accessing sensitive PII.').slice(0, 600),
     emergencyContact: emergencyContact.slice(0, 160),
   });
-  permits.set(permit.id, permit);
-  await appendAudit({ event: 'permit_issued', target: permit.id, tester: permit.tester_name, hosts: permit.hosts.join(',') });
+  const stored = { ...permit, tenant_id: req.tenant.tenant_id };
+  permits.set(permit.id, stored);
+  await appendAudit({ event: 'permit_issued', target: permit.id, tester: permit.tester_name, hosts: permit.hosts.join(','), tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
-  res.status(201).json(permit);
+  res.status(201).json(stored);
 });
 
 app.post('/api/permits/verify', requireAuth, (req, res) => {
@@ -2548,7 +2727,7 @@ app.post('/api/permits/verify', requireAuth, (req, res) => {
 });
 
 app.post('/api/permits/:id/revoke', requireAuth, async (req, res) => {
-  const p = permits.get(req.params.id);
+  const p = getVisibleRecord(permits, req, req.params.id);
   if (!p) return res.status(404).json({ detail: 'Permit not found' });
   revokedPermits.add(p.id);
   p.status = 'revoked';
@@ -2559,12 +2738,12 @@ app.post('/api/permits/:id/revoke', requireAuth, async (req, res) => {
       saveRevokedPermit(p.id, req.user?.uid).catch((err) => console.error('[DB] saveRevokedPermit failed:', err.message)),
     );
   }
-  await appendAudit({ event: 'permit_revoked_killswitch', target: p.id, tester: p.tester_name, actor_uid: req.user?.uid });
+  await appendAudit({ event: 'permit_revoked_killswitch', target: p.id, tester: p.tester_name, actor_uid: req.user?.uid, tenant_id: p.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ id: p.id, status: 'revoked', revoked_at: p.revoked_at });
 });
 
-app.post('/api/workspace/reset', requireAuth, requireMfaIfEnforced, async (req, res) => {
+app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
   const resetCollections = [
     jobs,
     assets,
@@ -2596,7 +2775,7 @@ app.post('/api/workspace/reset', requireAuth, requireMfaIfEnforced, async (req, 
   }
   const seeded = seedDefaultEcosystemInMemory();
   platformSettings.retest_credits = 5;
-  await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, actor: req.tenant.tenant_id, actor_uid: req.user?.uid });
+  await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id, actor_uid: req.user?.uid });
   await commitWorkspaceChanges();
   res.json({ reset: true, sample_passports: seeded.samplePassports.length, sample_rollcalls: 1 });
 });

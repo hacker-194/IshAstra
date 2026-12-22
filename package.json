@@ -13,6 +13,8 @@
     "node": ">=20"
   },
   "scripts": {
+    "dev": "PORT=3000 tsx server.js",
+    "build": "npm run lint",
     "start": "tsx server.js",
     "demo": "node examples/scripts/quickstart-demo.mjs",
     "preflight": "node scripts/preflight.mjs",

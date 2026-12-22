@@ -395,7 +395,22 @@
             <p class="page-description" id="page-description">Overview of your security assessment activity</p>
           </div>
           <div class="page-actions" id="page-actions">
-
+            <button class="btn btn-secondary btn-sm" id="btn-header-executive-report" type="button" title="View &amp; Print Official Executive Audit Dossier">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="16" y1="13" x2="8" y2="13"/>
+                <line x1="16" y1="17" x2="8" y2="17"/>
+              </svg>
+              <span>Executive Report</span>
+            </button>
+            <button class="btn btn-secondary btn-sm" id="btn-header-schedules" type="button" title="Continuous Posture &amp; Automated Audit Schedules">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
+                <circle cx="12" cy="12" r="10"/>
+                <polyline points="12 6 12 12 16 14"/>
+              </svg>
+              <span>Continuous Scans</span>
+            </button>
           </div>
         </div>
       </header>
@@ -605,7 +620,23 @@
             <label for="assessment-search" class="visually-hidden">Search assessments</label>
             <input type="search" class="input" id="assessment-search" placeholder="Search assessments…" aria-label="Search assessments">
           </div>
-          <div class="toolbar-actions">
+          <div class="toolbar-actions" style="display: flex; gap: 8px;">
+            <button class="btn btn-secondary" id="btn-executive-report" type="button" title="View &amp; Print Official Executive Audit Dossier">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="16" y1="13" x2="8" y2="13"/>
+                <line x1="16" y1="17" x2="8" y2="17"/>
+              </svg>
+              <span>Executive Report</span>
+            </button>
+            <button class="btn btn-secondary" id="btn-open-schedules" type="button" title="Configure continuous posture and automated assessment schedules">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
+                <circle cx="12" cy="12" r="10"/>
+                <polyline points="12 6 12 12 16 14"/>
+              </svg>
+              <span>Continuous Scans</span>
+            </button>
             <button class="btn btn-primary" id="btn-run-assessment">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
                 <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
@@ -2417,6 +2448,90 @@
     </div>
   </dialog>
 
+
+  <dialog class="modal" id="modal-executive-report" aria-modal="true" aria-labelledby="executive-report-title">
+    <div class="modal-form" style="max-width: 760px; width: 100%;">
+      <header class="modal-header">
+        <h2 id="executive-report-title">Official Executive Security Audit Dossier</h2>
+        <button class="modal-close" type="button" data-modal-close="modal-executive-report" aria-label="Close">×</button>
+      </header>
+      <div class="modal-body" id="executive-report-content" style="max-height: 70vh; overflow-y: auto;">
+        <div style="text-align: center; padding: 24px; color: var(--text-secondary);">Loading report metrics…</div>
+      </div>
+      <footer class="modal-footer modal-footer-split">
+        <div class="inline-actions">
+          <button class="btn btn-primary btn-sm" id="btn-print-executive-report" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span>Open &amp; Print PDF</span>
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btn-download-executive-json" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Export JSON</span>
+          </button>
+        </div>
+        <button class="btn btn-ghost" type="button" data-modal-close="modal-executive-report">Close</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="modal-schedules" aria-modal="true" aria-labelledby="schedules-title">
+    <div class="modal-form" style="max-width: 620px; width: 100%;">
+      <header class="modal-header">
+        <h2 id="schedules-title">Continuous Posture &amp; Automated Scans</h2>
+        <button class="modal-close" type="button" data-modal-close="modal-schedules" aria-label="Close">×</button>
+      </header>
+      <div class="modal-body" id="schedules-modal-body">
+        <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 16px;">
+          IshAstra autonomously probes your authorized in-scope assets on an automated recurring schedule and logs each evaluation directly to Cloud SQL PostgreSQL.
+        </p>
+        <form id="form-schedule-settings" style="display: flex; flex-direction: column; gap: 14px;">
+          <div class="form-group" style="display: flex; align-items: center; justify-content: space-between;">
+            <label for="sched-enabled" style="font-weight: 600; font-size: 14px;">Enable Autonomous Continuous Audits</label>
+            <input type="checkbox" id="sched-enabled" style="width: 20px; height: 20px; accent-color: var(--action-primary);">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sched-frequency">Audit Frequency</label>
+            <select class="select" id="sched-frequency">
+              <option value="hourly">Hourly (Critical Production &amp; Real-Time)</option>
+              <option value="daily">Daily (Standard Operational Assurance)</option>
+              <option value="weekly">Weekly (Periodic Compliance Baseline)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sched-profile">Assessment Profile</label>
+            <select class="select" id="sched-profile">
+              <option value="quick-evidence">quick-evidence (Headers, SSL, CSP, OWASP Quick)</option>
+              <option value="safe-passive">safe-passive (Passive Surface Recon)</option>
+              <option value="api-security">api-security (REST/OpenAPI Specification &amp; Auth)</option>
+              <option value="ports">ports (Authorized Port Probe)</option>
+            </select>
+          </div>
+          <div id="sched-status-box" style="background: var(--bg-surface); padding: 12px; border-radius: 6px; font-size: 12px; border: 1px solid var(--border-subtle);">
+            <div><strong>Next Automated Run:</strong> <span id="sched-next-run">—</span></div>
+            <div><strong>Last Scan Run:</strong> <span id="sched-last-run">—</span></div>
+            <div><strong>Storage Engine:</strong> Cloud SQL PostgreSQL (asia-south1)</div>
+          </div>
+          <div class="form-actions" style="margin-top: 8px; display: flex; justify-content: space-between;">
+            <button class="btn btn-secondary btn-sm" id="btn-trigger-schedule-now" type="button">Trigger Scan Now</button>
+            <button class="btn btn-primary btn-sm" type="submit">Save Configuration</button>
+          </div>
+        </form>
+
+        <hr style="margin: 20px 0; border: none; border-top: 1px solid var(--border-subtle);">
+        <h4 style="font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px;">CI/CD Pipeline Security Gate</h4>
+        <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 8px;">
+          Enforce automated build blocking in GitHub Actions, GitLab CI, or Jenkins:
+        </p>
+        <pre style="background: #0f172a; color: #38bdf8; padding: 10px; border-radius: 6px; font-size: 11px; overflow-x: auto; font-family: monospace;">curl -X POST https://your-domain/api/ci/gate \
+  -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"target":"https://www.prashannaghimire.info.np/","fail_on":"high"}'</pre>
+      </div>
+      <footer class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-modal-close="modal-schedules">Close</button>
+      </footer>
+    </div>
+  </dialog>
 
   <script type="module" src="/static/app.js"></script>
 </body>

@@ -86,6 +86,7 @@ import {
 } from './src/db/store.ts';
 import { adminAuth, publicFirebaseConfig } from './src/lib/firebase-admin.ts';
 import { validateProductionConfig } from './lib/config.js';
+import { buildExecutiveReportData, renderExecutiveReportHtml } from './lib/executive_report.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -246,6 +247,15 @@ const platformSettings = {
   retest_credits: 5,
 };
 
+const scheduleSettings = {
+  enabled: true,
+  frequency: 'daily',
+  profile: 'quick-evidence',
+  last_run_at: null,
+  next_run_at: null,
+  last_summary: null,
+};
+
 const mfaStates = new DbMap('mfa_states');
 const emptyMfaState = () => ({
   enabled: false,
@@ -303,6 +313,7 @@ async function persistSingletonsAsync() {
     saveState('platform_settings', platformSettings),
     saveState('mfa_state', mfaStates.get(DEFAULT_TENANT_ID) || emptyMfaState()),
     saveState('active_scope', activeScope),
+    saveState('schedule_settings', scheduleSettings),
   ]);
 }
 
@@ -336,6 +347,9 @@ async function hydrateWorkspaceSnapshot() {
     }
     if (stateObj.active_scope && typeof stateObj.active_scope === 'object') {
       Object.assign(activeScope, stateObj.active_scope);
+    }
+    if (stateObj.schedule_settings && typeof stateObj.schedule_settings === 'object') {
+      Object.assign(scheduleSettings, stateObj.schedule_settings);
     }
 
     for (const [name, col] of dbCollections.entries()) {
@@ -748,6 +762,219 @@ function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult =
     findings.set(fingerprint, rec);
     return rec;
   });
+}
+
+async function executeAssessmentCore({
+  target,
+  profile = 'quick-evidence',
+  tenant,
+  policyId = null,
+  priority = 'normal',
+  trigger = 'manual',
+}) {
+  const tenantId = tenant?.tenant_id || DEFAULT_TENANT_ID;
+  const targetClean = String(target || '').trim();
+  if (!targetClean) {
+    const err = new Error('Target cannot be empty');
+    err.status = 400;
+    throw err;
+  }
+  if (!PROFILES[profile]) {
+    const err = new Error(`Unknown profile '${profile}'; choose from ${Object.keys(PROFILES).sort().join(', ')}`);
+    err.status = 400;
+    throw err;
+  }
+
+  let scopeDoc = tenantId === DEFAULT_TENANT_ID ? activeScope.doc : tenantScopes.get(tenantId)?.doc;
+  let scopeSource = tenantId === DEFAULT_TENANT_ID ? activeScope.source : (tenantScopes.get(tenantId)?.source || 'workspace');
+  if (policyId) {
+    const pol = policies.get(String(policyId));
+    if (!pol || (!tenant?.admin && pol.tenant_id !== tenantId)) {
+      const err = new Error('Unknown policy');
+      err.status = 404;
+      throw err;
+    }
+    scopeDoc = {
+      include: pol.include || [],
+      exclude: pol.exclude || [],
+      allowed_ports: pol.allowed_ports || [80, 443],
+    };
+    scopeSource = pol.policy_id;
+  }
+
+  const entitlements = getEntitlementsForTier(tenant?.tier || 'unlimited');
+  const existingTargets = new Set(
+    Array.from(jobs.values())
+      .filter((j) => tenant?.admin || j.tenant_id === tenantId)
+      .map((j) => j.target),
+  );
+  if (!existingTargets.has(targetClean) && existingTargets.size >= Number(entitlements.max_targets || 10)) {
+    await appendAudit({
+      event: 'plan_target_limit_reached',
+      target: targetClean,
+      tier: tenant?.tier,
+      limit: entitlements.max_targets,
+      tenant_id: tenantId,
+      actor: tenantId,
+    });
+    await commitWorkspaceChanges();
+    const err = new Error(`Plan target limit reached (${entitlements.max_targets}). Upgrade to add more targets.`);
+    err.status = 402;
+    throw err;
+  }
+
+  const gate = checkScopeGate(targetClean, scopeDoc);
+  if (!gate.allowed) {
+    await appendAudit({
+      event: 'scope_gate_denied',
+      target: targetClean,
+      reason: gate.reason,
+      actor: tenantId,
+      tenant_id: tenantId,
+    });
+    await commitWorkspaceChanges();
+    const err = new Error(gate.reason);
+    err.status = 403;
+    throw err;
+  }
+
+  const id = `job_${crypto.randomBytes(6).toString('hex')}`;
+  const adapterIds = PROFILES[profile];
+  let httpProbe = null;
+  if (adapterIds.includes('ishastra-http') && validateExternalUrl(targetClean).valid) {
+    httpProbe = await runSafeHeaderProbe(targetClean, { timeoutMs: 2500 });
+  }
+  const scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST);
+
+  const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe, ADAPTER_LIST, scan.runs);
+  const jobFindings = buildAssessmentFindings(id, tenantId, targetClean, profile, httpProbe, scan.findings);
+
+  const job = {
+    id,
+    tenant_id: tenantId,
+    target: targetClean,
+    profile,
+    time_budget_s: PROFILE_TIME_BUDGETS[profile] || 30,
+    policy: policyId || scopeSource,
+    priority: String(priority || 'normal'),
+    state: hasUnavailable ? 'partial' : 'completed',
+    clean: false,
+    trigger,
+    verdict: hasUnavailable
+      ? `Scope gate passed. ${okCount}/${runs.length} checks ran; other checks are unavailable or not implemented (never reported as clean).`
+      : `Scope gate passed. ${okCount}/${runs.length} checks finished within ${PROFILE_TIME_BUDGETS[profile] || 30}s budget with ${jobFindings.length} item(s) for review.`,
+    http_probe: httpProbe,
+    findings: jobFindings,
+    coverage: {
+      ok: okCount,
+      total: runs.length,
+      adapters: runs,
+    },
+    residency_region: platformSettings.residency_region,
+    created_at: nowEpoch(),
+    finished_at: nowEpoch(),
+    bs_date: formatBikramSambat(new Date(), 'en'),
+    sarif_url: `/api/assess/${id}/sarif`,
+    ci_check_url: `/api/assess/${id}/ci-summary`,
+  };
+  jobs.set(id, job);
+
+  const assetKey = sha256Hex(`${tenantId}:${targetClean.toLowerCase()}`).slice(0, 16);
+  const existingAsset = assets.get(assetKey);
+  const allForAsset = Array.from(findings.values()).filter(
+    (f) => f.tenant_id === tenantId && f.asset.toLowerCase() === targetClean.toLowerCase(),
+  );
+  const openForAsset = allForAsset.filter((f) => f.status !== 'resolved' && f.status !== 'false_positive');
+  assets.set(assetKey, {
+    asset_key: assetKey,
+    tenant_id: tenantId,
+    asset: targetClean,
+    asset_type: profile.startsWith('api')
+      ? 'api'
+      : profile === 'mobile'
+      ? 'mobile'
+      : profile === 'cloud-config'
+      ? 'cloud'
+      : profile === 'ports'
+      ? 'network'
+      : 'web',
+    owner: existingAsset?.owner || 'unassigned',
+    criticality: existingAsset?.criticality || 'medium',
+    first_seen: existingAsset?.first_seen || nowEpoch(),
+    last_seen: nowEpoch(),
+    finding_count: allForAsset.length,
+    open_finding_count: openForAsset.length,
+    findings: allForAsset,
+  });
+
+  const chainHash = await appendAudit({
+    event: trigger === 'scheduled' ? 'scheduled_assessment_job' : trigger === 'ci_gate' ? 'ci_gate_assessment' : 'assessment_job',
+    job: id,
+    target: targetClean,
+    profile,
+    state: job.state,
+    findings_count: jobFindings.length,
+    probe_mode: httpProbe?.mode || null,
+    actor: tenantId,
+    tenant_id: tenantId,
+  });
+  await commitWorkspaceChanges();
+
+  return { job, chainHash };
+}
+
+async function runScheduledScanJob() {
+  const adminTenant = tenants.get(DEFAULT_TENANT_ID) || { tenant_id: DEFAULT_TENANT_ID, tier: 'unlimited', admin: true };
+  const candidateTargets = new Set();
+  for (const asset of assets.values()) {
+    if (asset.asset && validateExternalUrl(asset.asset).valid) {
+      candidateTargets.add(asset.asset);
+    }
+  }
+  if (candidateTargets.size === 0 && activeScope.doc?.include?.length) {
+    for (const inc of activeScope.doc.include) {
+      const clean = inc.replace(/^\*\./, '');
+      if (clean && !clean.includes('example') && validateExternalUrl(`https://${clean}/`).valid) {
+        candidateTargets.add(`https://${clean}/`);
+      }
+    }
+  }
+
+  const results = [];
+  const startedAt = nowEpoch();
+  for (const target of candidateTargets) {
+    try {
+      const { job } = await executeAssessmentCore({
+        target,
+        profile: scheduleSettings.profile || 'quick-evidence',
+        tenant: adminTenant,
+        trigger: 'scheduled',
+      });
+      results.push({ target, job_id: job.id, status: job.state, findings: job.findings.length });
+    } catch (err) {
+      results.push({ target, error: err.message });
+    }
+  }
+
+  const intervalSeconds = scheduleSettings.frequency === 'hourly' ? 3600 : scheduleSettings.frequency === 'weekly' ? 604800 : 86400;
+  scheduleSettings.last_run_at = startedAt;
+  scheduleSettings.next_run_at = startedAt + intervalSeconds;
+  scheduleSettings.last_summary = {
+    executed_at: startedAt,
+    target_count: candidateTargets.size,
+    success_count: results.filter((r) => !r.error).length,
+    results,
+  };
+  await commitWorkspaceChanges();
+  return scheduleSettings.last_summary;
+}
+
+if (!process.env.ISHASTRA_NO_LISTEN) {
+  setInterval(() => {
+    if (scheduleSettings.enabled && scheduleSettings.next_run_at && nowEpoch() >= scheduleSettings.next_run_at) {
+      runScheduledScanJob().catch((err) => console.error('[Schedule] Auto-run error:', err.message));
+    }
+  }, 60000);
 }
 
 
@@ -1271,115 +1498,203 @@ app.get('/api/assess', requireAuth, (req, res) => {
 });
 
 app.post('/api/assess', requireAuth, async (req, res) => {
-  const target = String(req.body?.target || '').trim();
-  const profile = String(req.body?.profile || 'quick-evidence').trim();
-  if (!target) return res.status(400).json({ detail: 'Target cannot be empty' });
-  if (!PROFILES[profile]) {
-    return res.status(400).json({ detail: `Unknown profile '${profile}'; choose from ${Object.keys(PROFILES).sort().join(', ')}` });
+  try {
+    const { job, chainHash } = await executeAssessmentCore({
+      target: req.body?.target,
+      profile: req.body?.profile || 'quick-evidence',
+      tenant: req.tenant,
+      policyId: req.body?.policy_id,
+      priority: req.body?.priority || 'normal',
+      trigger: 'manual',
+    });
+    res.status(201).json({ ...job, audit_chain_hash: chainHash });
+  } catch (err) {
+    res.status(err.status || 500).json({ detail: err.message });
   }
+});
 
-  const tenantScope = getTenantScope(req);
-  let scopeDoc = tenantScope.doc;
-  let scopeSource = tenantScope.source;
-  if (req.body?.policy_id) {
-    const pol = getVisibleRecord(policies, req, String(req.body.policy_id));
-    if (!pol) return res.status(404).json({ detail: 'Unknown policy' });
-    scopeDoc = {
-      include: pol.include || [],
-      exclude: pol.exclude || [],
-      allowed_ports: pol.allowed_ports || [80, 443],
-    };
-    scopeSource = pol.policy_id;
-  }
-
-  const entitlements = getEntitlementsForTier(req.tenant.tier);
-  const existingTargets = new Set(visibleValues(jobs, req).map((j) => j.target));
-  if (!existingTargets.has(target) && existingTargets.size >= Number(entitlements.max_targets || 10)) {
-    await appendAudit({ event: 'plan_target_limit_reached', target, tier: req.tenant.tier, limit: entitlements.max_targets, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-    await commitWorkspaceChanges();
-    return res.status(402).json({ detail: `Plan target limit reached (${entitlements.max_targets}). Upgrade to add more targets.` });
-  }
-
-  const gate = checkScopeGate(target, scopeDoc);
-  if (!gate.allowed) {
-    await appendAudit({ event: 'scope_gate_denied', target, reason: gate.reason, actor: req.tenant.tenant_id });
-    await commitWorkspaceChanges();
-    return res.status(403).json({ detail: gate.reason });
-  }
-
-  const id = `job_${crypto.randomBytes(6).toString('hex')}`;
-  const adapterIds = PROFILES[profile];
-  let httpProbe = null;
-  if (adapterIds.includes('ishastra-http') && validateExternalUrl(target).valid) {
-    httpProbe = await runSafeHeaderProbe(target, { timeoutMs: 2500 });
-  }
-  const scan = await runAdapterScan(profile, target, adapterIds, ADAPTER_LIST);
-
-  const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe, ADAPTER_LIST, scan.runs);
-
-  const jobFindings = buildAssessmentFindings(id, req.tenant.tenant_id, target, profile, httpProbe, scan.findings);
-
-  const job = {
-    id,
-    tenant_id: req.tenant.tenant_id,
-    target,
-    profile,
-    time_budget_s: PROFILE_TIME_BUDGETS[profile] || 30,
-    policy: req.body?.policy_id || scopeSource,
-    priority: String(req.body?.priority || 'normal'),
-    state: hasUnavailable ? 'partial' : 'completed',
-    clean: false,
-    verdict: hasUnavailable
-      ? `Scope gate passed. ${okCount}/${runs.length} checks ran; other checks are unavailable or not implemented (never reported as clean).`
-      : `Scope gate passed. ${okCount}/${runs.length} checks finished within ${PROFILE_TIME_BUDGETS[profile] || 30}s budget with ${jobFindings.length} item(s) for review.`,
-    http_probe: httpProbe,
-    findings: jobFindings,
-    coverage: {
-      ok: okCount,
-      total: runs.length,
-      adapters: runs,
-    },
+app.get('/api/schedules', requireAuth, (req, res) => {
+  const nextRunIso = scheduleSettings.next_run_at ? new Date(scheduleSettings.next_run_at * 1000).toISOString() : null;
+  const lastRunIso = scheduleSettings.last_run_at ? new Date(scheduleSettings.last_run_at * 1000).toISOString() : null;
+  res.json({
+    ...scheduleSettings,
+    next_run_iso: nextRunIso,
+    last_run_iso: lastRunIso,
     residency_region: platformSettings.residency_region,
-    created_at: nowEpoch(),
-    finished_at: nowEpoch(),
-    bs_date: formatBikramSambat(new Date(), 'en'),
-    sarif_url: `/api/assess/${id}/sarif`,
-    ci_check_url: `/api/assess/${id}/ci-summary`,
-  };
-  jobs.set(id, job);
-
-  const assetKey = sha256Hex(`${req.tenant.tenant_id}:${target.toLowerCase()}`).slice(0, 16);
-  const existingAsset = assets.get(assetKey);
-  const allForAsset = Array.from(findings.values()).filter((f) => f.tenant_id === req.tenant.tenant_id && f.asset.toLowerCase() === target.toLowerCase());
-  const openForAsset = allForAsset.filter((f) => f.status !== 'resolved' && f.status !== 'false_positive');
-  assets.set(assetKey, {
-    asset_key: assetKey,
-    tenant_id: req.tenant.tenant_id,
-    asset: target,
-    asset_type: profile.startsWith('api') ? 'api' : profile === 'mobile' ? 'mobile' : profile === 'cloud-config' ? 'cloud' : profile === 'ports' ? 'network' : 'web',
-    owner: existingAsset?.owner || 'unassigned',
-    criticality: existingAsset?.criticality || 'medium',
-    first_seen: existingAsset?.first_seen || nowEpoch(),
-    last_seen: nowEpoch(),
-    finding_count: allForAsset.length,
-    open_finding_count: openForAsset.length,
-    findings: allForAsset,
   });
+});
 
-  const chainHash = await appendAudit({
-    event: 'assessment_job',
-    job: id,
-    target,
-    profile,
-    state: job.state,
-    findings_count: jobFindings.length,
-    probe_mode: httpProbe?.mode || null,
+app.post('/api/schedules', requireAuth, async (req, res) => {
+  if (!isAdmin(req)) return res.status(403).json({ detail: 'Only platform administrators can configure continuous schedules' });
+  const { enabled, frequency, profile } = req.body || {};
+  if (typeof enabled === 'boolean') scheduleSettings.enabled = enabled;
+  if (frequency && ['hourly', 'daily', 'weekly'].includes(frequency)) {
+    scheduleSettings.frequency = frequency;
+  }
+  if (profile && PROFILES[profile]) {
+    scheduleSettings.profile = profile;
+  }
+  const intervalSeconds = scheduleSettings.frequency === 'hourly' ? 3600 : scheduleSettings.frequency === 'weekly' ? 604800 : 86400;
+  scheduleSettings.next_run_at = scheduleSettings.enabled ? nowEpoch() + intervalSeconds : null;
+  await appendAudit({
+    event: 'schedule_configured',
+    enabled: scheduleSettings.enabled,
+    frequency: scheduleSettings.frequency,
+    profile: scheduleSettings.profile,
     actor: req.tenant.tenant_id,
     tenant_id: req.tenant.tenant_id,
   });
   await commitWorkspaceChanges();
+  res.json({ success: true, schedule: scheduleSettings });
+});
 
-  res.status(201).json({ ...job, audit_chain_hash: chainHash });
+app.post('/api/schedules/run', requireAuth, async (req, res) => {
+  try {
+    const summary = await runScheduledScanJob();
+    await appendAudit({
+      event: 'schedule_manual_trigger',
+      target_count: summary.target_count,
+      success_count: summary.success_count,
+      actor: req.tenant.tenant_id,
+      tenant_id: req.tenant.tenant_id,
+    });
+    await commitWorkspaceChanges();
+    res.json({ success: true, summary });
+  } catch (err) {
+    res.status(500).json({ detail: err.message });
+  }
+});
+
+app.post('/api/ci/gate', requireAuth, async (req, res) => {
+  const target = String(req.body?.target || '').trim();
+  const profile = String(req.body?.profile || 'quick-evidence').trim();
+  const failOn = String(req.body?.fail_on || 'high').toLowerCase();
+
+  if (!target) return res.status(400).json({ detail: 'Target cannot be empty' });
+
+  try {
+    const { job, chainHash } = await executeAssessmentCore({
+      target,
+      profile,
+      tenant: req.tenant,
+      policyId: req.body?.policy_id,
+      priority: 'high',
+      trigger: 'ci_gate',
+    });
+
+    const findingsList = job.findings || [];
+    const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    for (const f of findingsList) {
+      const sev = String(f.severity || 'info').toLowerCase();
+      if (counts[sev] !== undefined) counts[sev]++;
+      else counts.info++;
+    }
+
+    let gateFailed = false;
+    let failureReason = null;
+    if (failOn === 'critical') {
+      if (counts.critical > 0) {
+        gateFailed = true;
+        failureReason = `Detected ${counts.critical} critical severity finding(s)`;
+      }
+    } else if (failOn === 'high') {
+      if (counts.critical > 0 || counts.high > 0) {
+        gateFailed = true;
+        failureReason = `Detected ${counts.critical} critical and ${counts.high} high severity finding(s)`;
+      }
+    } else if (failOn === 'medium') {
+      if (counts.critical > 0 || counts.high > 0 || counts.medium > 0) {
+        gateFailed = true;
+        failureReason = `Detected ${counts.critical} critical, ${counts.high} high, and ${counts.medium} medium finding(s)`;
+      }
+    } else if (failOn === 'any') {
+      if (findingsList.length > 0) {
+        gateFailed = true;
+        failureReason = `Detected ${findingsList.length} total finding(s) under zero-tolerance gate`;
+      }
+    }
+
+    const sarifPayload = toSarif(job);
+
+    await appendAudit({
+      event: 'ci_gate_evaluated',
+      target,
+      job_id: job.id,
+      passed: !gateFailed,
+      fail_on: failOn,
+      counts,
+      actor: req.tenant.tenant_id,
+      tenant_id: req.tenant.tenant_id,
+    });
+    await commitWorkspaceChanges();
+
+    return res.status(gateFailed ? 422 : 200).json({
+      passed: !gateFailed,
+      exit_code: gateFailed ? 1 : 0,
+      reason: failureReason || 'Security gate passed all configured policy thresholds.',
+      fail_on: failOn,
+      target,
+      job_id: job.id,
+      profile: job.profile,
+      state: job.state,
+      counts,
+      findings_count: findingsList.length,
+      findings: findingsList,
+      sarif: sarifPayload,
+      sarif_url: `/api/assess/${job.id}/sarif`,
+      audit_chain_hash: chainHash,
+      evaluated_at: new Date().toISOString(),
+    });
+  } catch (err) {
+    return res.status(err.status || 500).json({
+      passed: false,
+      exit_code: 2,
+      detail: err.message,
+    });
+  }
+});
+
+app.get('/api/reports/executive', requireAuth, (req, res) => {
+  const targetTenantId = isAdmin(req) && req.query.tenant_id ? String(req.query.tenant_id) : req.tenant.tenant_id;
+  const isTargetTenant = (record) => record.tenant_id === targetTenantId;
+
+  const relevantJobs = visibleValues(jobs, req).filter(isTargetTenant);
+  const relevantFindings = visibleValues(findings, req).filter(isTargetTenant);
+  const relevantAssets = visibleValues(assets, req).filter(isTargetTenant);
+
+  const tenantObj = tenants.get(targetTenantId) || req.tenant;
+  const auditCheck = verifyAuditChain();
+  const mfaEnabled = getMfaState(targetTenantId).enabled;
+
+  const evaluatedFrameworks = COMPLIANCE_FRAMEWORKS.map((fw) =>
+    evaluateFrameworkCoverage(fw, computeComplianceContext(req)),
+  );
+
+  const reportData = buildExecutiveReportData({
+    tenantId: targetTenantId,
+    tenantTier: tenantObj?.tier || 'standard',
+    jobsList: relevantJobs,
+    findingsList: relevantFindings,
+    assetsList: relevantAssets,
+    activeScope: getTenantScope(req).doc || activeScope.doc,
+    platformSettings,
+    scheduleSettings,
+    dbActive,
+    auditCheck,
+    lastAuditHash,
+    evaluatedFrameworks,
+    mfaEnabled,
+    version: APP_VERSION,
+    signFn: (payload) => signManifest(payload),
+  });
+
+  const wantsHtml = req.query.format === 'html' || (req.headers.accept && req.headers.accept.includes('text/html') && req.query.format !== 'json');
+  if (wantsHtml) {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(renderExecutiveReportHtml(reportData));
+  }
+
+  res.json(reportData);
 });
 
 app.get('/api/assess/:jobId', requireAuth, (req, res) => {

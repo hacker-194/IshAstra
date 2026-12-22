@@ -1,0 +1,81 @@
+name: "IshAstra Security Gate & SARIF Ingestion"
+
+on:
+  push:
+    branches: [ "main", "master", "release/*" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "Target URL to assess"
+        required: true
+        default: "https://www.prashannaghimire.info.np/"
+      fail_threshold:
+        description: "Gate failure threshold (critical, high, medium, any)"
+        required: true
+        default: "high"
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  ishastra-gate:
+    name: "Evaluate IshAstra Security Gate"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Run IshAstra Continuous Assurance Gate
+        id: gate
+        env:
+          ISHASTRA_SERVER_URL: ${{ secrets.ISHASTRA_SERVER_URL || 'http://localhost:3000' }}
+          ISHASTRA_API_KEY: ${{ secrets.ISHASTRA_API_KEY }}
+          TARGET_URL: ${{ github.event.inputs.target_url || 'https://www.prashannaghimire.info.np/' }}
+          FAIL_ON: ${{ github.event.inputs.fail_threshold || 'high' }}
+        run: |
+          echo "Evaluating target: $TARGET_URL (Fail on: $FAIL_ON)"
+          
+          RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" -X POST "$ISHASTRA_SERVER_URL/api/ci/gate" \
+            -H "Authorization: Bearer $ISHASTRA_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d "{\"target\": \"$TARGET_URL\", \"profile\": \"quick-evidence\", \"fail_on\": \"$FAIL_ON\"}")
+          
+          BODY=$(echo "$RESPONSE" | sed -e '$d')
+          HTTP_STATUS=$(echo "$RESPONSE" | tail -n1 | cut -d: -f2)
+          
+          echo "HTTP Response Status: $HTTP_STATUS"
+          echo "$BODY" | jq '.' > ci_gate_output.json
+          
+          # Extract SARIF output
+          jq '.sarif' ci_gate_output.json > ishastra-results.sarif
+          
+          PASSED=$(jq -r '.passed // false' ci_gate_output.json)
+          EXIT_CODE=$(jq -r '.exit_code // 1' ci_gate_output.json)
+          SUMMARY=$(jq -r '.reason // "Gate evaluated"' ci_gate_output.json)
+          CRIT=$(jq -r '.counts.critical // 0' ci_gate_output.json)
+          HIGH=$(jq -r '.counts.high // 0' ci_gate_output.json)
+          MED=$(jq -r '.counts.medium // 0' ci_gate_output.json)
+          
+          echo "=== IshAstra Gate Evaluation Summary ==="
+          echo "Status: $SUMMARY"
+          echo "Findings: Critical=$CRIT, High=$HIGH, Medium=$MED"
+          echo "Gate Passed: $PASSED"
+          
+          echo "passed=$PASSED" >> $GITHUB_OUTPUT
+          echo "exit_code=$EXIT_CODE" >> $GITHUB_OUTPUT
+
+      - name: Upload SARIF to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('ishastra-results.sarif') != ''
+        with:
+          sarif_file: ishastra-results.sarif
+          category: ishastra-security-analysis
+
+      - name: Enforce Pipeline Gate
+        if: steps.gate.outputs.passed != 'true'
+        run: |
+          echo "::error::IshAstra security gate failed: Vulnerabilities detected above threshold."
+          exit ${{ steps.gate.outputs.exit_code }}

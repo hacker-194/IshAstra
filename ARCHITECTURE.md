@@ -17,15 +17,19 @@ IshAstra is an **authorization-first security assessment, audit-evidence, and su
 ## System Data Flow
 
 ```mermaid
-flowchart LR
-    B["Browser / CLI"] --> API["Express 5 Server (:3000)"]
-    API --> HYD["Lazy Hydration<br/>ensureDbHydrated()"]
-    HYD --> AUTH["Auth Middleware<br/>Firebase ID Token / API Key"]
-    AUTH --> MFA["Optional TOTP MFA<br/>X-MFA-Code"]
-    MFA --> GATE["Default-Deny Scope Gate<br/>Include / Exclude / Ports"]
-    GATE --> DOM["Domain Logic (lib/)<br/>Assess · Trust · Permits · Compliance"]
-    DOM --> SSRF["SSRF Guard<br/>DNS Resolve + Block Private IPs"]
-    DOM --> PG["Drizzle ORM → PostgreSQL<br/>(users · workspace_records · audit_entries)"]
+flowchart TD
+    Client["👤 Client (Browser SPA / CI Runner)"] --> Edge["🛡️ Edge Gateway (:3000)<br/>(CSP · HSTS · Rate Limiter · Firebase/API Key Auth · TOTP MFA)"]
+    Edge --> Hydrate["🔄 DB State Sync<br/>ensureDbHydrated()"]
+    Hydrate --> Gate{"⚖️ Scope Gate<br/>checkScopeGate()"}
+    
+    Gate -->|"❌ Rejected"| AuditDeny["⛓️ Log Audit: scope_gate_denied<br/>Return HTTP 403 Forbidden"]
+    Gate -->|"✅ Authorized"| SSRF["🔒 SSRF Guard<br/>DNS Lookup ➔ Validate Public IP ➔ Pin Socket"]
+    
+    SSRF --> Probe["⚡ Live Inspection Suite<br/>(HTTP/TLS Probes · Headers · OpenAPI · Crawl · TCP)"]
+    Probe --> Synthesis["📋 Compliance & SARIF Synthesis<br/>(NTA 2077 · NRB CRG 2023 · NCSP)"]
+    
+    Synthesis --> Persist["💾 PostgreSQL Persistence (Drizzle ORM)<br/>(Jobs · Findings · Workspaces · Cluster Rev)"]
+    Synthesis --> AuditLedger["⛓️ Hash-Chained Audit Ledger<br/>(prev_hash ➔ chain_hash)"]
 ```
 
 ## Database Schema (`src/db/schema.ts`)

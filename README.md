@@ -24,81 +24,98 @@ Designed to eliminate security hand-waving and regulatory compliance friction, I
 
 ## 🏗️ System Architecture
 
-The following diagram illustrates the complete request lifecycle, security enforcement layers, and PostgreSQL / in-memory persistence boundary:
+IshAstra employs a multi-tiered defense-in-depth architecture where every request is authenticated, strictly validated against a default-deny scope policy, and executed through pinned sockets to prevent SSRF and DNS-rebinding attacks before writing to an immutable ledger:
 
 ```mermaid
-graph TD
-    subgraph Client ["Client Layer"]
-        Browser["Browser SPA (Bilingual EN/नेपाली)"]
-        CLI["CLI / Automated CI/CD"]
+flowchart TD
+    subgraph Tier1 ["1. Access & Ingestion Layer"]
+        UI["🖥️ Web Console<br/>(Bilingual EN/नेपाली SPA)"]
+        CI["🤖 CI/CD Automation<br/>(SARIF / CLI Ingestion)"]
     end
 
-    subgraph Edge ["Express 5 Edge & Security Middleware (:3000)"]
-        Headers["Security Headers (CSP, HSTS, X-Frame-Options)"]
-        RateLimit["Sliding-Window Rate Limiter"]
-        Auth["Auth Middleware (Firebase ID Token / SHA-256 API Key)"]
-        MFA["Optional TOTP MFA (X-MFA-Code)"]
+    subgraph Tier2 ["2. Edge Security & Zero-Trust Boundary"]
+        SecHeaders["🛡️ Perimeter Guard<br/>(CSP, HSTS, X-Frame-Options, Rate Limiting)"]
+        AuthMFA["🔑 Identity Verification<br/>(Firebase ID Token · SHA-256 API Key · TOTP MFA)"]
     end
 
-    subgraph Core ["Domain Logic & Scope Enforcement"]
-        ScopeGate["Default-Deny Scope Gate (checkScopeGate)"]
-        SSRF["SSRF Guard (DNS Resolution & IP Pinning)"]
-        Scanner["Built-in Scanners & Adapters (HTTP, Git, Crawl, OpenAPI, TCP)"]
-        Compliance["Compliance Engine (NTA, NRB, NCSP crosswalks)"]
+    subgraph Tier3 ["3. Policy, Scope & SSRF Enforcement"]
+        ScopeGate{"⚖️ Scope Gate<br/>(Default-Deny Policy)"}
+        SSRF["🔒 SSRF Guard & IP Pinning<br/>(RFC 1918 / 169.254 Block · DNS Pre-Validation)"]
     end
 
-    subgraph Storage ["Persistence & Audit Layer"]
-        DB[(PostgreSQL 15+ / Drizzle ORM)]
-        AuditChain["Tamper-Evident Hash-Chained Audit Trail"]
-        Revocation["Revoked Permits Registry"]
+    subgraph Tier4 ["4. Live Assessment & Compliance Crosswalks"]
+        Scanners["⚡ Live Inspection Suite<br/>(HTTP/TLS · Git/Config · Crawler · OpenAPI · TCP)"]
+        Matrix["📋 Compliance Engine<br/>(NTA 2077 · NRB CRG 2023 · NCSP · Asian Frameworks)"]
     end
 
-    Browser --> Headers
-    CLI --> Headers
-    Headers --> RateLimit
-    RateLimit --> Auth
-    Auth --> MFA
-    MFA --> ScopeGate
-    ScopeGate -->|Unauthorized → 403 & Audit Denied| Browser
-    ScopeGate -->|Authorized| SSRF
-    SSRF --> Scanner
-    Scanner --> Compliance
-    Compliance --> DB
-    Scanner --> AuditChain
-    ScopeGate --> AuditChain
-    DB --> AuditChain
-    AuditChain --> Revocation
+    subgraph Tier5 ["5. Cryptographic Ledger & Data Persistence"]
+        DB[("💾 PostgreSQL 15+ / Drizzle ORM<br/>(Multi-Tenant Isolation · State Snapshots)")]
+        AuditChain["⛓️ Hash-Chained Audit Ledger<br/>(prev_hash ➔ chain_hash Sealed Trail)"]
+        Artifacts["📜 Cryptographic Token Engine<br/>(PASSPORT.* · PERMIT.* · ATTEST.*)"]
+    end
+
+    UI --> SecHeaders
+    CI --> SecHeaders
+    SecHeaders --> AuthMFA
+    AuthMFA --> ScopeGate
+
+    ScopeGate -->|"❌ Out-of-Scope (HTTP 403)"| AuditChain
+    ScopeGate -->|"✅ Authorized Target"| SSRF
+
+    SSRF --> Scanners
+    Scanners --> Matrix
+
+    Matrix --> DB
+    Matrix --> AuditChain
+    DB --> Artifacts
 ```
 
 ---
 
 ## 🔄 End-to-End Operational Workflow
 
+The following sequence illustrates the strict 4-phase lifecycle of an assessment—from client invocation to cryptographic audit commitment:
+
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Operator as Security Operator
-    participant API as Express 5 API
-    participant Gate as Scope Gate
-    participant SSRF as SSRF Guard & DNS Pinned Fetch
-    participant Audit as Hash-Chained Audit Ledger
-    participant DB as PostgreSQL Store
+    actor Client as 👤 Operator / CI Pipeline
+    participant Edge as 🛡️ API Gateway & Auth
+    participant Scope as ⚖️ Scope Gate
+    participant SSRF as 🔒 SSRF Guard (DNS Pin)
+    participant Engine as ⚡ Assessment Engine
+    participant Ledger as ⛓️ PostgreSQL & Audit Chain
 
-    Operator->>API: POST /api/assess { target, profile }
-    API->>Gate: checkScopeGate(target, workspace_scope)
+    %% Phase 1: Ingestion & Auth
+    Note over Client,Edge: Phase 1: Zero-Trust Ingestion & Auth
+    Client->>Edge: POST /api/assess { target, profile }
+    Edge->>Edge: Verify Firebase Bearer token / API Key hash & Rate Limits
+
+    %% Phase 2: Scope Gate Authorization
+    Note over Edge,Scope: Phase 2: Scope Gate Verification (Default-Deny)
+    Edge->>Scope: checkScopeGate(target, tenant_scope)
+    
     alt Target Out of Scope
-        Gate-->>API: { allowed: false, reason: "Default-deny violation" }
-        API->>Audit: appendAudit({ event: "scope_gate_denied", target })
-        API-->>Operator: HTTP 403 Forbidden
+        Scope-->>Edge: Rejected (Out-of-Scope / Excluded)
+        Edge->>Ledger: appendAudit({ event: "scope_gate_denied", target })
+        Edge-->>Client: 403 Forbidden (Audit Logged)
     else Target Authorized
-        Gate-->>API: { allowed: true, matched_include }
-        API->>Audit: appendAudit({ event: "assessment_started", target })
-        API->>SSRF: Resolve IP, block private/metadata ranges, connect via pinned IP
-        SSRF-->>API: HTTP response headers & body summary
-        API->>API: Synthesize findings, calculate SLAs & SARIF report
-        API->>DB: Upsert job, findings, and update cluster revision
-        API->>Audit: appendAudit({ event: "assessment_completed", findings_count })
-        API-->>Operator: HTTP 201 Created (Assessment Result & SARIF)
+        Scope-->>Edge: Approved (Matched Include Rule)
+        Edge->>Ledger: appendAudit({ event: "assessment_started", target })
+        
+        %% Phase 3: Safe Network Execution
+        Note over Edge,SSRF: Phase 3: SSRF-Guarded Execution
+        Edge->>SSRF: resolvePublicTarget(target)
+        SSRF->>SSRF: Resolve DNS & Verify (Block RFC 1918 / Loopback / Cloud Metadata)
+        SSRF->>Engine: Connect via Pinned Socket IP (Zero DNS Rebinding Window)
+        Engine-->>Edge: Raw Probe Results & Technology Banners
+        
+        %% Phase 4: Compliance & Ledger Persistence
+        Note over Edge,Ledger: Phase 4: Synthesis, Compliance & Cryptographic Commitment
+        Edge->>Edge: Map Findings to NTA Byelaw 2077 & NRB CRG 2023 Rules
+        Edge->>Ledger: Store findings, upsert job & update cluster revision
+        Edge->>Ledger: Compute chain_hash = HMAC(prev_hash, payload)
+        Edge-->>Client: 201 Created (Full Report, Remediation SLAs & SARIF 2.1.0)
     end
 ```
 

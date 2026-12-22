@@ -28,11 +28,12 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
-      ISHASTRA_API_KEY: ${ISHASTRA_API_KEY:-change-me-demo-api-key}
-      ISHASTRA_AUDIT_HMAC_KEY: ${ISHASTRA_AUDIT_HMAC_KEY:-demo-audit-hmac-key-replace-in-prod}
-      ISHASTRA_BUNDLE_SECRET: ${ISHASTRA_BUNDLE_SECRET:-demo-bundle-secret-replace-in-prod}
-      ISHASTRA_LICENSE_SECRET: ${ISHASTRA_LICENSE_SECRET:-demo-license-secret-replace-in-prod}
-      ISHASTRA_PASSPORT_SECRET: ${ISHASTRA_PASSPORT_SECRET:-demo-passport-secret-replace-in-prod}
+      # Required in production — set strong random values in .env (openssl rand -hex 32)
+      ISHASTRA_API_KEY: ${ISHASTRA_API_KEY:-}
+      ISHASTRA_AUDIT_HMAC_KEY: ${ISHASTRA_AUDIT_HMAC_KEY:-}
+      ISHASTRA_BUNDLE_SECRET: ${ISHASTRA_BUNDLE_SECRET:-}
+      ISHASTRA_LICENSE_SECRET: ${ISHASTRA_LICENSE_SECRET:-}
+      ISHASTRA_PASSPORT_SECRET: ${ISHASTRA_PASSPORT_SECRET:-}
       ISHASTRA_SCOPE_FILE: /app/examples/scopes/staging-web.scope.json
       SQL_HOST: postgres
       SQL_PORT: "5432"

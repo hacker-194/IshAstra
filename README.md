@@ -71,8 +71,11 @@ npx drizzle-kit push --config=src/db/drizzle.config.ts --force
 npm run lint
 npm run build
 npm test
+npm run preflight
 npm start
 ```
+
+`npm run preflight` checks production secrets, SQL variables, PostgreSQL tables, the Firebase config, and the scope file. Use `npm run preflight -- --allow-insecure` only for local in-memory preview.
 
 Open `http://localhost:3000` (use `npm run dev` during active local development). In another terminal, run the annotated API walkthrough:
 

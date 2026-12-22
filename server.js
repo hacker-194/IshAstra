@@ -85,6 +85,7 @@ import {
   upsertUser,
 } from './src/db/store.ts';
 import { adminAuth, publicFirebaseConfig } from './src/lib/firebase-admin.ts';
+import { validateProductionConfig } from './lib/config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -99,6 +100,16 @@ const AUDIT_HMAC_KEY = (process.env.ISHASTRA_AUDIT_HMAC_KEY || '').trim();
 const BUNDLE_SIGNING_KEY = (process.env.ISHASTRA_BUNDLE_SECRET || '').trim()
   || crypto.randomBytes(32).toString('hex');
 const DEFAULT_TENANT_ID = 'admin';
+
+{
+  const productionConfig = validateProductionConfig(process.env);
+  if (!productionConfig.ok) {
+    throw new Error(`Refusing to start in production:\n - ${productionConfig.errors.join('\n - ')}`);
+  }
+  for (const warning of productionConfig.warnings) {
+    console.warn(`[Config] ${warning}`);
+  }
+}
 const parseCsvList = (raw) => String(raw || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 const ALLOWED_FIREBASE_EMAILS = new Set(parseCsvList(process.env.ISHASTRA_ALLOWED_EMAILS));
 const ALLOWED_FIREBASE_DOMAINS = new Set(parseCsvList(process.env.ISHASTRA_ALLOWED_DOMAINS));

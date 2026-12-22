@@ -33,14 +33,18 @@ ISHASTRA_SCOPE_FILE=scope.example.json
 
 # PostgreSQL / Cloud SQL connection (leave blank only for local in-memory preview)
 SQL_HOST=/app/cloudsql/<project>:<region>:<instance>   # or IP / hostname
+SQL_PORT=5432
 SQL_DB_NAME=ishastra
 SQL_USER=ishastra_app
 SQL_PASSWORD=<app-password>
 SQL_ADMIN_USER=postgres
 SQL_ADMIN_PASSWORD=<admin-password>
+SQL_SSL=false   # set true for TLS-only managed databases
 ```
 
-Ensure `firebase-config.json` contains your public Firebase web config and matching `projectId` if Google Sign-In is enabled.
+In `NODE_ENV=production`, the server refuses to start if required secrets are missing, shorter than 16 characters, still use demo/placeholder values, or if `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, or `SQL_PASSWORD` are empty. This prevents accidental in-memory or weak-key production deployments.
+
+Ensure `firebase-config.json` contains your public Firebase web config and matching `projectId` if Google Sign-In is enabled. Firebase Admin uses Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS` or Google Cloud metadata).
 
 ---
 
@@ -62,6 +66,14 @@ curl -fsS http://127.0.0.1:3000/api/ready
 
 `/api/ready` confirms database hydration succeeded, audit chain verification passes, and reports `"storage": "postgresql"` when configured.
 
+Run the preflight check before a pilot or deployment (set `ISHASTRA_BASE_URL` to also test the running server):
+
+```bash
+npm run preflight
+```
+
+Preflight checks Node.js version, production secrets, SQL variables, `firebase-config.json`, the scope file, PostgreSQL connectivity and the 5 tables. If you intentionally use local preview mode, add `-- --allow-insecure` to downgrade secret/database failures to warnings.
+
 ---
 
 ## Docker & Compose Deployment
@@ -74,7 +86,9 @@ docker run -d --name ishastra -p 127.0.0.1:3000:3000 --env-file .env ishastra:4.
 curl -fsS http://127.0.0.1:3000/api/health
 ```
 
-Or validate and run with the hardened root `docker-compose.yml` (read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, `tmpfs /tmp`):
+For `examples/docker-compose.postgres.yml`, set all five `ISHASTRA_*` secrets in `.env` first; the example file no longer provides demo defaults.
+
+Or validate and run with the hardened root `docker-compose.yml` (read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, `tmpfs /tmp`). Set strong secrets in `.env` before starting because `NODE_ENV=production`:
 
 ```bash
 docker compose config --quiet
@@ -102,13 +116,24 @@ docker compose up -d --build
 2. Back up all signing keys (`ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, `ISHASTRA_PASSPORT_SECRET`) and `firebase-config.json` in your secret manager. Rotating signing keys invalidates previously signed offline tokens unless rotated intentionally.
 3. Rehearse a restore (`pg_restore`) into a staging database before trusting backups.
 4. For upgrades, push schema changes (`npx drizzle-kit push --config=src/db/drizzle.config.ts --force`), deploy the reviewed container digest or commit SHA, and verify `/api/ready` and `/api/audit/verify`.
-5. Remember `.env` runtime secret check: when `NODE_ENV=production`, `server.js` logs a warning if `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, or `ISHASTRA_PASSPORT_SECRET` are omitted and falling back to ephemeral startup keys.
+5. When `NODE_ENV=production`, `server.js` refuses to start if any required secret, placeholder value, or SQL variable is missing. Run `npm run preflight` after configuring `.env`.
+
+## Verified Pilot Test (PostgreSQL)
+
+A local Docker test was run with PostgreSQL 16: schema push created 5 tables, production startup succeeded with strong secrets, scope/assessment/asset/audit data persisted, and after a server restart the scope, jobs, assets, and valid audit chain were present. Repeat this on your pilot host:
+
+```bash
+npm run preflight
+curl -fsS http://127.0.0.1:3000/api/ready
+# Create a scope, run an assessment, then restart the server and confirm records still exist
+```
 
 ---
 
 ## Pre-Production Go-Live Checklist
 
 - [ ] Strong unique secrets configured for `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, and `ISHASTRA_PASSPORT_SECRET`
+- [ ] `npm run preflight` passes for the deployment environment
 - [ ] PostgreSQL connected via `SQL_*` vars and Drizzle schema pushed (`5` core tables)
 - [ ] `firebase-config.json` verified and OAuth authorized domains updated for your production domain
 - [ ] `scope.example.json` replaced with a signed/reviewed production authorization scope (`ISHASTRA_SCOPE_FILE`)

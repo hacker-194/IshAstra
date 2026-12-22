@@ -16,9 +16,10 @@
     "dev": "tsx server.js",
     "start": "tsx server.js",
     "demo": "node examples/scripts/quickstart-demo.mjs",
+    "preflight": "node scripts/preflight.mjs",
     "test": "node --test tests/*.test.js",
-    "build": "node --check server.js && node --check lib/adapters.js && node --check lib/permissions.js && node --check lib/compliance.js && node --check lib/mfa.js && node --check lib/licensing.js && node --check lib/trust_network.js && node --check lib/scope_gate.js && node --check lib/ssrf_guard.js && node --check lib/scanner.js && node --check lib/audit_chain.js && node --check lib/rate_limit.js && node --check public/auth.js && node --check public/app.js",
-    "lint": "node --check server.js && node --check lib/adapters.js && node --check lib/permissions.js && node --check lib/compliance.js && node --check lib/mfa.js && node --check lib/licensing.js && node --check lib/trust_network.js && node --check lib/scope_gate.js && node --check lib/ssrf_guard.js && node --check lib/scanner.js && node --check lib/audit_chain.js && node --check lib/rate_limit.js && node --check public/auth.js && node --check public/app.js"
+    "build": "node --check server.js && node --check lib/adapters.js && node --check lib/permissions.js && node --check lib/compliance.js && node --check lib/mfa.js && node --check lib/licensing.js && node --check lib/trust_network.js && node --check lib/scope_gate.js && node --check lib/ssrf_guard.js && node --check lib/scanner.js && node --check lib/config.js && node --check lib/audit_chain.js && node --check lib/rate_limit.js && node --check scripts/preflight.mjs && node --check public/auth.js && node --check public/app.js",
+    "lint": "node --check server.js && node --check lib/adapters.js && node --check lib/permissions.js && node --check lib/compliance.js && node --check lib/mfa.js && node --check lib/licensing.js && node --check lib/trust_network.js && node --check lib/scope_gate.js && node --check lib/ssrf_guard.js && node --check lib/scanner.js && node --check lib/config.js && node --check lib/audit_chain.js && node --check lib/rate_limit.js && node --check scripts/preflight.mjs && node --check public/auth.js && node --check public/app.js"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

@@ -1337,7 +1337,6 @@ async function loadPassports() {
       <tr>
         <td>
           <strong>${escapeHtml(p.org_name)}</strong>
-          ${p.sample_record ? '<span class="badge tag-info sample-tag">Sample</span>' : ''}
           <div class="card-subtitle"><code>${escapeHtml(p.domain)}</code> · ${escapeHtml(p.country)}</div>
         </td>
         <td>${escapeHtml(p.category)}</td>
@@ -1409,7 +1408,7 @@ async function openPublicPassportModal(passportId) {
     <div class="passport-cert">
       <div class="passport-cert-header">
         <div>
-          <h3 class="passport-cert-title">${escapeHtml(p.org_name)} ${p.sample_record ? '<span class="badge tag-info">Sample</span>' : ''}</h3>
+          <h3 class="passport-cert-title">${escapeHtml(p.org_name)}</h3>
           <p class="card-subtitle rollcall-meta"><code>${escapeHtml(p.domain)}</code> · ${escapeHtml(p.category)} · ${escapeHtml(p.country)}</p>
         </div>
         <span class="badge ${tierBadgeClass(p.tier)} passport-score-badge">${p.score}/100 · ${escapeHtml(p.tier)}</span>
@@ -1467,7 +1466,7 @@ async function loadRollcalls() {
     <div class="rollcall-card">
       <div class="rollcall-header">
         <div>
-          <h3 class="rollcall-title">${escapeHtml(rc.title)} ${rc.sample_record ? '<span class="badge tag-info">Sample</span>' : ''}</h3>
+          <h3 class="rollcall-title">${escapeHtml(rc.title)}</h3>
           <p class="card-subtitle rollcall-meta">
             <code>${escapeHtml(rc.advisory_ref)}</code> · SLA: ${rc.sla_hours}h ·
             <strong class="rc-countdown" data-deadline="${rc.deadline_at}">${formatCountdown(rc.seconds_remaining)}</strong>
@@ -2246,11 +2245,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btn-reset-data')?.addEventListener('click', () => {
     showConfirmModal({
       title: 'Reset Workspace Data',
-      message: 'Clear all assessments, findings, permits, and custom records and restore the clean sample ecosystem?',
+      message: 'Clear all assessments, findings, permits, and custom records and restore workspace to clean initial state?',
       confirmLabel: 'Reset Workspace',
       onConfirm: async () => {
         await apiFetch('/api/workspace/reset', { method: 'POST' });
-        showToast('Workspace reset to clean state with sample ecosystem', 'success');
+        showToast('Workspace reset to clean state', 'success');
         await loadViewData(state.currentView);
       },
     });

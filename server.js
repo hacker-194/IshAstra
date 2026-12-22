@@ -36,7 +36,6 @@ import {
   issueTestingPermit,
   verifyPermitToken,
   signRollcallResponse,
-  seedSampleEcosystem,
 } from './lib/trust_network.js';
 import { checkScopeGate, loadScopeFromFile } from './lib/scope_gate.js';
 import { normalizeDomainHost, runSafeHeaderProbe, validateExternalUrl } from './lib/ssrf_guard.js';
@@ -294,16 +293,9 @@ const rollcalls = new DbMap('rollcalls');
 const permits = new DbMap('permits');
 const revokedPermits = new Set();
 
-function seedDefaultEcosystemInMemory() {
-  const seeded = seedSampleEcosystem();
-  for (const p of seeded.samplePassports) passports.set(p.id, { ...p, tenant_id: DEFAULT_TENANT_ID });
-  rollcalls.set(seeded.sampleRollcall.id, { ...seeded.sampleRollcall, tenant_id: DEFAULT_TENANT_ID });
-  return seeded;
-}
 
-if (!dbActive) {
-  seedDefaultEcosystemInMemory();
-}
+
+
 
 async function persistSingletonsAsync() {
   if (!dbActive || dbHydrating) return;
@@ -395,8 +387,7 @@ async function hydrateWorkspaceSnapshot() {
     localClusterRev = Number(stateObj.cluster_rev || 0);
     dbHydrating = false;
 
-    if (!hasPassports && rows.length === 0) {
-      seedDefaultEcosystemInMemory();
+    if (rows.length === 0) {
       await flushPendingDbWrites();
       await persistSingletonsAsync();
       await appendAudit({ event: 'workspace_initialized', target: 'ishastra', version: APP_VERSION });
@@ -2621,11 +2612,10 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
       clearRevokedPermits(),
     ]);
   }
-  const seeded = seedDefaultEcosystemInMemory();
   platformSettings.retest_credits = 5;
   await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id, actor_uid: req.user?.uid });
   await commitWorkspaceChanges();
-  res.json({ reset: true, sample_passports: seeded.samplePassports.length, sample_rollcalls: 1 });
+  res.json({ reset: true, cleared: true });
 });
 
 app.use('/api/pricing', (_req, res) => {

@@ -1,104 +1,119 @@
-# IshAstra
+<div align="center">
 
-IshAstra is an authorization-first security assessment, audit-evidence, and supply-chain Trust Passport platform for Nepal and Asia. It runs on Node.js 22, Express 5, PostgreSQL (Drizzle ORM), and Firebase Google Sign-In.
+# IshAstra · इशअस्त्र
+### Authorized Security Assessment, Audit Evidence & Supply-Chain Trust Platform
 
-> **Status:** 4.0.2 beta. No third-party security audit, SOC 2, ISO 27001, or PCI DSS certification yet. See [CLAIMS.md](CLAIMS.md) before regulated production use.
+[![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen.svg)](https://nodejs.org/)
+[![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL%2015%2B-blue.svg)](https://www.postgresql.org/)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![Status](https://img.shields.io/badge/status-Beta%204.0.2-orange.svg)](ROADMAP.md)
 
-## Capabilities
+*Security work you can prove.*
 
-- **Scope Gate** — Default-deny validation of scheme, hostname, wildcard includes/excludes, and allowed ports before an assessment starts.
-- **PostgreSQL persistence** — Drizzle ORM schema for users, workspace state, records, audit entries, and revoked permits. Falls back to in-memory preview storage when `SQL_*` variables are unset.
-- **Authentication and access control** — Firebase Google Sign-In, Bearer API keys stored as SHA-256 hashes, per-workspace RFC 6238 TOTP MFA, and workspace isolation.
-- **Audit trail and evidence** — Hash-chained audit log, signed evidence bundles, offline verification, and NDJSON/CEF export for SIEM tools.
-- **Compliance mapping** — Nepal and Asia framework crosswalks with Bikram Sambat dates and an automated `20/20` registry check.
-- **Trust Passport and permits** — Signed vendor readiness cards, emergency roll-call dossiers, and time-boxed Safe-Harbor testing permits with instant revocation.
-- **PTaaS and licensing** — Review queue with retest credits, commercial tiers, offline license keys, and partner records.
+</div>
 
-## Quick start
+---
 
-Requires Node.js 20+ (Node.js 22 recommended).
+## Overview
+
+**IshAstra** is an authorization-first security assessment, tamper-evident audit evidence, and supply-chain Trust Passport workbench tailored for regulated enterprises, financial institutions, and telecommunication operators in Nepal and Asia. 
+
+Designed to eliminate security hand-waving, IshAstra enforces strict default-deny written scope gates before executing any check, records immutable hash-chained audit trails in PostgreSQL, maps findings directly against NTA, NRB, NCSP, and regional Asian compliance frameworks, and issues cryptographically signed verification tokens for vendor readiness and safe-harbor testing.
+
+> **Production Status:** Beta `4.0.2`. No independent third-party penetration test, SOC 2, ISO 27001, or PCI DSS certification has been issued yet. Review [CLAIMS.md](CLAIMS.md) and [SECURITY.md](SECURITY.md) before deploying to regulated production environments.
+
+---
+
+## Core Capabilities
+
+* **Default-Deny Scope Gate (`checkScopeGate`)**: Validates assessment targets against authorized include/exclude patterns and allowed ports before execution; unauthorized targets receive HTTP `403` and record an immutable audit denial.
+* **SSRF-Guarded Live Probes (`lib/ssrf_guard.js`)**: Resolves target hostnames via DNS lookup, blocks loopback, RFC 1918, link-local, cloud metadata (`169.254.169.254`), and private ranges, and pins connection to the verified IP without secondary resolution or redirect following.
+* **PostgreSQL Persistence & In-Memory Fallback**: Drizzle ORM schema (`users`, `workspace_state`, `workspace_records`, `audit_entries`, `revoked_permit_ids`) backed by `pg.Pool`. Falls back to an in-memory preview store when database variables are unset.
+* **Identity, RBAC & MFA**: Firebase Google ID-token verification, SHA-256-hashed Bearer API keys, per-workspace RFC 6238 TOTP MFA with scrypt recovery codes, and strict workspace isolation.
+* **Tamper-Evident Audit Trail**: Hash-chained audit entries (`prev_hash` → `chain_hash`) sealed with SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable live and exportable in NDJSON or CEF format for SIEM ingestion.
+* **Trust Passports & Emergency Roll-Call**: Cryptographically signed vendor readiness cards (`PASSPORT.*`), 6-hour emergency CVE response roll-call coordination (`ATTEST.*`), and time-boxed Safe-Harbor testing permits (`PERMIT.*`) with instant DB-backed kill-switch revocation.
+* **Multi-Framework Compliance Engine**: Source-aligned mapping for NTA Byelaw 2077, NRB CRG 2023, NCSP, and 7 Asian frameworks with automated `20/20` accuracy verification and Bikram Sambat date formatting.
+
+---
+
+## Quick Start
+
+Requires **Node.js 22+** (or Node.js 20+).
 
 ```bash
-cp .env.example .env
+# 1. Clone and install dependencies
+git clone https://github.com/hacker-194/IshAstra.git
+cd IshAstra
 npm install
+
+# 2. Configure environment variables
+cp .env.example .env
+
+# 3. Run syntax linting & test suite
 npm run lint
 npm test
+
+# 4. Start development server on port 3000
 npm start
 ```
 
-Open `http://localhost:3000`.
+Open `http://localhost:3000` in your browser. 
 
-If `SQL_*` variables and `ISHASTRA_API_KEY` stay empty, the app runs in single-user local preview mode with in-memory storage. For PostgreSQL:
+*If `SQL_*` variables are omitted, IshAstra runs in single-user local preview mode with in-memory storage.*
 
-```bash
-npx drizzle-kit push --config=src/db/drizzle.config.ts --force
-npm run preflight
-```
+---
 
-Set production secrets and database values in `.env`. `npm run preflight` checks secrets, SQL settings, PostgreSQL tables, Firebase config, and the scope file. Use `-- --allow-insecure` only for local preview.
+## Production Deployment (PostgreSQL & Docker)
 
-The example walkthrough runs against a local server:
+1. Populate production secrets (`ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, `ISHASTRA_PASSPORT_SECRET`) and PostgreSQL connection variables in `.env`.
+2. Push Drizzle schema and run preflight checks:
+   ```bash
+   npx drizzle-kit push --config=src/db/drizzle.config.ts --force
+   npm run preflight
+   ```
+3. Run via Docker Compose or native Node.js process behind a TLS reverse proxy:
+   ```bash
+   docker compose -f examples/docker-compose.postgres.yml up -d --build
+   curl -fsS http://localhost:3000/api/ready
+   ```
 
-```bash
-npm run demo
-```
+See [DEPLOYMENT.md](DEPLOYMENT.md) for production hardening, backups (`pg_dump`), and TLS termination.
 
-## Docker
+---
 
-```bash
-docker build -t ishastra:4.0.2 .
-docker run -p 3000:3000 --env-file .env ishastra:4.0.2
-```
+## Architecture & Project Structure
 
-Or run the local PostgreSQL stack:
-
-```bash
-docker compose -f examples/docker-compose.postgres.yml up -d --build
-curl -fsS http://localhost:3000/api/ready
-```
-
-See [DEPLOYMENT.md](DEPLOYMENT.md) for production setup, backups, and go-live checks.
-
-## Project layout
-
-| Path | Role |
+| Directory / File | Responsibility |
 |---|---|
-| `server.js` | Express API, auth/MFA middleware, Scope Gate enforcement, evidence and dossier routes |
-| `lib/scope_gate.js`, `lib/ssrf_guard.js` | Scope matching and SSRF-safe outbound checks |
-| `lib/adapters.js`, `lib/scanner.js` | Assessment profiles, built-in checks, optional external tools, SARIF and CI summaries |
-| `lib/compliance.js` | Compliance frameworks, Bikram Sambat formatting, and registry verifier |
-| `lib/audit_chain.js` | Hash-chained audit trail and SIEM formatters |
-| `lib/mfa.js`, `lib/permissions.js`, `lib/rate_limit.js` | TOTP MFA, RBAC/plan rules, and rate limiting |
-| `lib/licensing.js`, `lib/trust_network.js` | Plans, licenses, Trust Passports, roll-calls, and permits |
-| `src/db/`, `src/lib/` | PostgreSQL schema/store and Firebase Admin setup |
-| `public/` | Bilingual English/Nepali SPA, styles, and browser auth |
-| `examples/`, `tests/` | Runnable scope/profile samples, demo script, and Node.js test suite |
+| `server.js` | Express 5 API server, security headers, auth/MFA middleware, Scope Gate, and evidence routes |
+| `src/db/` | Drizzle ORM schema, connection pool, and PostgreSQL store implementation |
+| `lib/scope_gate.js`, `lib/ssrf_guard.js` | Scope matching rules and DNS-pinned SSRF protection |
+| `lib/adapters.js`, `lib/scanner.js` | Assessment profiles, built-in checks, external tool runners, SARIF and CI summaries |
+| `lib/compliance.js` | NTA/NRB/NCSP compliance frameworks, Bikram Sambat calendar, and registry verifier |
+| `lib/audit_chain.js` | Hash-chained audit trail and SIEM log formatters |
+| `lib/mfa.js`, `lib/permissions.js` | RFC 6238 TOTP MFA, scrypt recovery codes, and RBAC workspace permissions |
+| `lib/trust_network.js`, `lib/licensing.js` | Trust Passports, roll-call dossiers, testing permits, and offline licensing |
+| `public/` | Bilingual English / नेपाली (`इशअस्त्र`) SPA and browser authentication |
+| `tests/` | Comprehensive Node.js test suite (`node --test tests/*.test.js`) |
 
-## Security and limitations
+---
 
-- Scope checks are authorization controls, not a substitute for written permission and legal review. Use only against systems you are authorized to assess.
-- Built-in live checks cover HTTP/TLS headers, exposure paths, same-origin links, OpenAPI discovery, and TCP connect/banner on allowed ports.
-- Authz differential, SSRF-OOB, dynamic validation, mobile manifest, and cloud config checks are not implemented. Jobs with unavailable checks are marked `partial`.
-- External scanners (`nmap`, `nuclei`, `nikto`, `sqlmap`) run only when installed and enabled. Disable them with `ISHASTRA_EXTERNAL_SCANNERS=0`.
-- Outbound webhook, Slack, Jira, and GitLab delivery is not implemented; integrations are configuration previews. SIEM audit export works.
-- Live payment gateway settlement is external. Order records and signed offline licenses work without merchant credentials.
-- The baseline is a single-writer Node.js/PostgreSQL deployment with TLS terminated at a reverse proxy.
-
-## Documentation
+## Documentation Index
 
 | Guide | Description |
 |---|---|
-| [Claims and verification](CLAIMS.md) | Implemented controls, partial areas, and external requirements |
-| [Architecture](ARCHITECTURE.md) | Runtime components and data flow |
-| [Deployment](DEPLOYMENT.md) | Environment setup, PostgreSQL, Docker, backups, and go-live checks |
-| [Security policy](SECURITY.md) | Vulnerability disclosure and operator controls |
-| [Contributing](CONTRIBUTING.md) | Local development, tests, and commit rules |
-| [Examples](examples/README.md) | Scope samples, profiles, Compose stack, and demo walkthrough |
-| [Governance](GOVERNANCE.md) | Roles, reviews, and release rules |
-| [Roadmap](ROADMAP.md) | Current status and planned work |
-| [Terms of service](docs/legal/terms.md) | Operator responsibilities and license summary |
-| [Privacy policy](docs/legal/privacy.md) | Data handling and telemetry summary |
+| [Architecture](ARCHITECTURE.md) | Component breakdown, data flow diagrams, and security boundaries |
+| [Deployment Operations](DEPLOYMENT.md) | Environment setup, PostgreSQL schema push, Docker Compose, and backups |
+| [Security Policy](SECURITY.md) | Vulnerability disclosure, threat model, and operator hardening checklist |
+| [Claims & Verification](CLAIMS.md) | Implemented controls, partial test coverage, and regulatory disclaimers |
+| [Roadmap](ROADMAP.md) | Current beta milestone status and planned Q1/Q2 2027 milestones |
+| [Examples & Profiles](examples/README.md) | Scope JSON files, profile time budgets, and quickstart demo script |
+| [Acceptable Use Policy](ACCEPTABLE_USE.md) | Mandatory rules of engagement for authorized security testing |
 
-## License
+---
 
-Apache License 2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Use only with explicit written authorization under [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md).
+## License & Compliance
+
+Distributed under the **Apache License 2.0**. See [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). 
+
+> **Important:** IshAstra is an authorized security assessment utility. Use strictly under written authorization in accordance with [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) and applicable legal frameworks.

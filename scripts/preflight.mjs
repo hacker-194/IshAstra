@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-// Pilot/production preflight check. Run with: npm run preflight
-// Usage: node scripts/preflight.mjs [--allow-insecure]
-import 'dotenv/config';
+import '../lib/env.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,12 +19,10 @@ const fail = (msg) => {
 };
 
 async function main() {
-  // 1. Node version
   const major = Number(process.versions.node.split('.')[0]);
   if (major >= 20) ok(`Node.js ${process.versions.node}`);
   else fail(`Node.js 20+ required (found ${process.versions.node})`);
 
-  // 2. Secrets and database configuration
   const config = validateProductionConfig({ ...process.env, NODE_ENV: process.env.NODE_ENV || 'production' });
   for (const w of config.warnings) warn(w);
   if (config.ok || allowInsecure) {
@@ -36,7 +32,6 @@ async function main() {
     for (const e of config.errors) fail(e);
   }
 
-  // 3. Firebase web config
   try {
     const fb = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase-config.json'), 'utf-8'));
     const missing = ['projectId', 'apiKey', 'authDomain', 'oAuthClientId'].filter((k) => !String(fb[k] || '').trim());
@@ -46,7 +41,6 @@ async function main() {
     fail(`firebase-config.json cannot be read: ${err.message}`);
   }
 
-  // 4. Authorization scope file
   const scopeFile = process.env.ISHASTRA_SCOPE_FILE || 'scope.example.json';
   try {
     const scope = JSON.parse(fs.readFileSync(path.resolve(ROOT, scopeFile), 'utf-8'));
@@ -56,7 +50,6 @@ async function main() {
     fail(`scope file ${scopeFile} cannot be read: ${err.message}`);
   }
 
-  // 5. PostgreSQL connectivity and tables
   const sqlConfigured = REQUIRED_SQL_VARS.every((k) => String(process.env[k] || '').trim());
   if (!sqlConfigured) {
     if (allowInsecure) warn('PostgreSQL not configured; skipping database check');
@@ -90,7 +83,6 @@ async function main() {
     }
   }
 
-  // 6. Optional running-server check
   const baseUrl = String(process.env.ISHASTRA_BASE_URL || '').trim().replace(/\/+$/, '');
   if (baseUrl) {
     for (const route of ['/api/health', '/api/ready']) {

@@ -44,6 +44,13 @@ test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI sum
       'Content-Type': 'application/json',
     };
 
+    // 0. Baseline security headers are present
+    const health = await fetch(`${baseUrl}/api/health`);
+    assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(health.headers.get('x-frame-options'), 'DENY');
+    assert.match(health.headers.get('content-security-policy') || '', /default-src 'self'/);
+    assert.match(health.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
+
     // 1. Unauthenticated protected endpoint returns 401
     const unauth = await fetch(`${baseUrl}/api/overview`);
     assert.equal(unauth.status, 401);

@@ -107,6 +107,20 @@ docker compose up -d --build
 
 ---
 
+## HTTP Security Headers
+
+The app sends baseline browser security headers on all responses: `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `Cross-Origin-Opener-Policy`. `Strict-Transport-Security` is sent automatically when `NODE_ENV=production` or the request arrives over HTTPS through the trusted reverse proxy.
+
+The Content-Security-Policy allows only the app's own files plus Google Fonts and the Firebase/Google sign-in domains. If you add a new external script, frame, image host, or API endpoint, update `CONTENT_SECURITY_POLICY` in `server.js` and retest Google sign-in.
+
+Verify headers after deployment:
+
+```bash
+curl -sI https://your-domain.example/ | grep -iE 'content-security-policy|x-frame-options|strict-transport-security'
+```
+
+---
+
 ## Backups, Upgrades & Rollback
 
 1. **Before upgrading**, export a custom-format PostgreSQL backup and store it off-host:
@@ -137,6 +151,8 @@ curl -fsS http://127.0.0.1:3000/api/ready
 - [ ] PostgreSQL connected via `SQL_*` vars and Drizzle schema pushed (`5` core tables)
 - [ ] `firebase-config.json` verified and OAuth authorized domains updated for your production domain
 - [ ] `scope.example.json` replaced with a signed/reviewed production authorization scope (`ISHASTRA_SCOPE_FILE`)
-- [ ] TLS termination active in front of port `3000`
+- [ ] TLS termination active in front of port `3000`; HSTS and CSP headers verified
 - [ ] Database backup taken and restore verified
+- [ ] Monitoring and alerting configured for `/api/health`, `/api/ready`, disk use, and backup failures
+- [ ] Real Google sign-in, assessment, evidence export, Trust Passport, and permit flows tested on the pilot host
 - [ ] External third-party audit/pentest scheduled if handling regulated BFSI / telecom production workloads

@@ -1,9 +1,3 @@
-/**
- * IshAstra v4.0.2 Security Assessment Platform — SPA Controller
- * Minimalism & Swiss Style Design System
- * Zero legacy branding. Supports English & नेपाली (Devanagari / Bikram Sambat).
- */
-
 import {
   getCurrentUser,
   getFreshIdToken,
@@ -24,9 +18,7 @@ const state = {
   orgState: { orgs: [], activeOrg: null, role: null, teams: [], members: [] },
 };
 
-// ============================================================================
-// I18N (ENGLISH / नेपाली — USES "इशअस्त्र" ONLY)
-// ============================================================================
+
 const I18N = {
   en: {
     brand: 'IshAstra',
@@ -202,9 +194,7 @@ function isSignedOutGate() {
   return isAuthRequired() && !getCurrentUser() && !state.apiKey;
 }
 
-// ============================================================================
-// UTILITIES & AUTH
-// ============================================================================
+
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
   return String(str)
@@ -284,9 +274,7 @@ function downloadJsonFile(filename, data) {
   URL.revokeObjectURL(url);
 }
 
-// ============================================================================
-// TOASTS & MODALS
-// ============================================================================
+
 function showToast(message, type = 'info', title = null) {
   const container = document.getElementById('toast-container');
   if (!container) return;
@@ -342,9 +330,7 @@ function showConfirmModal({ title = 'Confirm Action', message, confirmLabel = 'C
   openModal('modal-confirm');
 }
 
-// ============================================================================
-// THEME & LANGUAGE
-// ============================================================================
+
 function applyTheme() {
   document.documentElement.setAttribute('data-theme', state.theme);
   document.body.setAttribute('data-theme', state.theme);
@@ -383,13 +369,19 @@ function toggleLanguage() {
   showToast(state.lang === 'ne' ? 'भाषा नेपालीमा परिवर्तन गरियो' : 'Language switched to English', 'info');
 }
 
-// ============================================================================
-// NAVIGATION
-// ============================================================================
+
 function updatePageHeader(viewId) {
   const pair = t().pages[viewId] || t().pages.dashboard;
   setElementText('page-title', pair[0]);
   setElementText('page-description', pair[1]);
+}
+
+function setSidebarOpen(open) {
+  document.getElementById('sidebar')?.classList.toggle('open', open);
+  const overlay = document.getElementById('sidebar-overlay');
+  overlay?.classList.toggle('visible', open);
+  overlay?.setAttribute('aria-hidden', String(!open));
+  document.getElementById('mobile-menu-btn')?.setAttribute('aria-expanded', String(open));
 }
 
 function switchView(viewId) {
@@ -404,8 +396,7 @@ function switchView(viewId) {
     panel.classList.toggle('active', active);
     panel.hidden = !active;
   });
-  document.getElementById('sidebar')?.classList.remove('open');
-  document.getElementById('sidebar-overlay')?.classList.remove('visible');
+  setSidebarOpen(false);
   updatePageHeader(viewId);
   loadViewData(viewId);
 }
@@ -448,9 +439,7 @@ async function loadViewData(viewId) {
   }
 }
 
-// ============================================================================
-// DASHBOARD
-// ============================================================================
+
 function renderSignedOutDashboardPreview() {
   const banner = document.getElementById('auth-banner');
   if (banner) banner.hidden = false;
@@ -491,7 +480,7 @@ function renderTrustMatrixContent(el, data) {
       <div>
         <h3 class="trust-col-title proves">What IshAstra Proves</h3>
         <ul class="trust-list">
-          ${(data.proves || []).map((p) => `<li><span class="trust-list-marker" aria-hidden="true">✓</span><span>${escapeHtml(p)}</span></li>`).join('')}
+          ${(data.proves || []).map((p) => `<li><span class="trust-list-marker" aria-hidden="true">+</span><span>${escapeHtml(p)}</span></li>`).join('')}
         </ul>
       </div>
       <div>
@@ -507,6 +496,21 @@ function renderTrustMatrixContent(el, data) {
 function renderTrendsSvg(buckets) {
   const container = document.getElementById('trends-chart');
   if (!container || !buckets.length) return;
+  const total = buckets.reduce((sum, b) => sum + (b.observations || 0), 0);
+  if (total === 0) {
+    const isNe = state.lang === 'ne';
+    container.innerHTML = `
+      <div class="chart-empty">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 17l5-5 4 3 5-7 4 4"/>
+          <path d="M3 21h18"/>
+        </svg>
+        <div class="chart-empty-title">${isNe ? 'यस अवधिमा कुनै जोखिम छैन' : 'No findings in this period'}</div>
+        <div class="chart-empty-desc">${isNe ? 'प्रवृत्ति हेर्न पहिलो मूल्याङ्कन सञ्चालन गर्नुहोस्।' : 'Run an assessment to start tracking finding trends.'}</div>
+      </div>
+    `;
+    return;
+  }
   const max = Math.max(1, ...buckets.map((b) => b.observations || 0));
   const width = Math.max(container.clientWidth || 640, 320);
   const height = 210;
@@ -517,24 +521,20 @@ function renderTrendsSvg(buckets) {
   const y = (v) => pad.top + ch - (v / max) * ch;
   const pts = buckets.map((b, i) => `${x(i).toFixed(1)},${y(b.observations || 0).toFixed(1)}`).join(' ');
   const areaPts = `${x(0).toFixed(1)},${(pad.top + ch).toFixed(1)} ${pts} ${x(buckets.length - 1).toFixed(1)},${(pad.top + ch).toFixed(1)}`;
-  const midVal = Math.round(max / 2);
+  const ticks = max <= 2 ? [max, 0] : [max, Math.round(max / 2), 0];
   container.innerHTML = `
     <svg width="100%" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Finding trend">
       <defs>
         <linearGradient id="trend-area-grad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="var(--brand-gold)" stop-opacity="0.18"/>
+          <stop offset="0%" stop-color="var(--brand-gold)" stop-opacity="0.2"/>
           <stop offset="100%" stop-color="var(--brand-gold)" stop-opacity="0"/>
         </linearGradient>
       </defs>
-      <line x1="${pad.left}" y1="${pad.top}" x2="${width - pad.right}" y2="${pad.top}" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-      <line x1="${pad.left}" y1="${pad.top + ch / 2}" x2="${width - pad.right}" y2="${pad.top + ch / 2}" stroke="var(--border-subtle)" stroke-dasharray="3 3" />
-      <line x1="${pad.left}" y1="${pad.top + ch}" x2="${width - pad.right}" y2="${pad.top + ch}" stroke="var(--border-medium)" />
+      ${ticks.map((v) => `<line x1="${pad.left}" y1="${y(v).toFixed(1)}" x2="${width - pad.right}" y2="${y(v).toFixed(1)}" stroke="var(--border-subtle)"${v ? ' stroke-dasharray="3 5"' : ' stroke="var(--border-medium)"'} />`).join('')}
       <polygon points="${areaPts}" fill="url(#trend-area-grad)" />
-      <polyline points="${pts}" fill="none" stroke="var(--brand-gold)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
-      ${buckets.length <= 32 ? buckets.map((b, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(b.observations || 0).toFixed(1)}" r="2.5" fill="var(--bg-surface)" stroke="var(--brand-gold)" stroke-width="1.5" />`).join('') : ''}
-      <text x="${pad.left - 8}" y="${pad.top + 4}" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${max}</text>
-      <text x="${pad.left - 8}" y="${pad.top + ch / 2 + 4}" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${midVal}</text>
-      <text x="${pad.left - 8}" y="${pad.top + ch + 3}" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">0</text>
+      <polyline points="${pts}" fill="none" stroke="var(--brand-gold)" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" />
+      ${buckets.length <= 32 ? buckets.map((b, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(b.observations || 0).toFixed(1)}" r="2.2" fill="var(--bg-surface)" stroke="var(--brand-gold)" stroke-width="1.5" />`).join('') : ''}
+      ${ticks.map((v) => `<text x="${pad.left - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${v}</text>`).join('')}
       <text x="${pad.left}" y="${height - 8}" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${escapeHtml(buckets[0].bucket)}</text>
       <text x="${width - pad.right}" y="${height - 8}" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${escapeHtml(buckets[buckets.length - 1].bucket)}</text>
     </svg>
@@ -617,9 +617,7 @@ async function loadTrustPanel() {
   renderTrustMatrixContent(el, data);
 }
 
-// ============================================================================
-// ASSESSMENTS
-// ============================================================================
+
 async function loadAssessments() {
   const tbody = document.getElementById('assessments-tbody');
   if (!tbody) return;
@@ -717,9 +715,7 @@ async function openAssessmentDetail(jobId) {
   openModal('assessment-detail-modal');
 }
 
-// ============================================================================
-// TARGETS
-// ============================================================================
+
 async function loadTargets() {
   const tbody = document.getElementById('targets-tbody');
   if (!tbody) return;
@@ -765,9 +761,7 @@ async function submitTarget() {
   await loadTargets();
 }
 
-// ============================================================================
-// FINDINGS
-// ============================================================================
+
 async function loadFindings() {
   const tbody = document.getElementById('findings-tbody');
   if (!tbody) return;
@@ -827,9 +821,7 @@ async function bulkUpdateFindings(status) {
   await loadFindings();
 }
 
-// ============================================================================
-// POLICIES
-// ============================================================================
+
 async function loadPolicies() {
   const tbody = document.getElementById('policies-tbody');
   if (!tbody) return;
@@ -890,9 +882,7 @@ async function submitPolicy() {
   await loadPolicies();
 }
 
-// ============================================================================
-// SCOPES & LIVE SCOPE GATE TESTER
-// ============================================================================
+
 async function loadScopes() {
   const container = document.getElementById('scope-content');
   const badge = document.getElementById('scope-status-badge');
@@ -960,9 +950,7 @@ async function saveScopeEditor(e) {
   await loadScopes();
 }
 
-// ============================================================================
-// TENANTS & ORGANIZATIONS
-// ============================================================================
+
 async function loadTenants() {
   const tbody = document.getElementById('tenants-tbody');
   if (!tbody) return;
@@ -1033,9 +1021,7 @@ async function openOrgDetail(orgId) {
   document.getElementById('members-tbody').innerHTML = (members.items || []).map((m) => `<tr><td><code>${escapeHtml(m.user_id)}</code></td><td>${escapeHtml(m.role)}</td><td>${escapeHtml(m.status)}</td><td>${escapeHtml(m.team_id || '—')}</td><td></td></tr>`).join('') || '<tr><td colspan="5" class="table-empty">No members yet</td></tr>';
 }
 
-// ============================================================================
-// AUDIT LOG
-// ============================================================================
+
 async function loadAudit() {
   const tbody = document.getElementById('audit-tbody');
   if (!tbody) return;
@@ -1059,9 +1045,7 @@ async function loadAudit() {
   `).join('');
 }
 
-// ============================================================================
-// COMPLIANCE (ACCURATE NEPAL + ASIA + GLOBAL)
-// ============================================================================
+
 async function loadCompliance() {
   const container = document.getElementById('compliance-controls');
   if (!container) return;
@@ -1118,9 +1102,7 @@ async function loadCompliance() {
   });
 }
 
-// ============================================================================
-// EVIDENCE & OFFLINE TAMPER-DETECTION VERIFIER
-// ============================================================================
+
 async function loadEvidence() {
   const [bundlesData, partnersData] = await Promise.all([
     apiFetch('/api/evidence'),
@@ -1200,9 +1182,7 @@ async function verifyEvidenceBundle() {
   }
 }
 
-// ============================================================================
-// PTaaS HUMAN VALIDATION
-// ============================================================================
+
 async function loadPtaas() {
   const data = await apiFetch('/api/ptaas/reviews');
   setElementText('ptaas-credits-badge', `Retest Credits: ${data.retest_credits ?? 0}`);
@@ -1242,9 +1222,7 @@ async function loadPtaas() {
   });
 }
 
-// ============================================================================
-// PARTNERS, PLANS & OFFLINE LICENSING
-// ============================================================================
+
 async function loadPartnersAndPlans() {
   const [plansData, partnersData, ordersData] = await Promise.all([
     apiFetch('/api/licensing/plans'),
@@ -1296,9 +1274,7 @@ async function loadPartnersAndPlans() {
   }
 }
 
-// ============================================================================
-// TRUST PASSPORT, 6-HOUR EMERGENCY ROLL-CALL & SAFE-HARBOR PERMITS
-// ============================================================================
+
 let activePublicPassportUrl = '';
 
 async function copyTextSafe(text, label = 'Copied to clipboard') {
@@ -1448,7 +1424,7 @@ async function openPublicPassportModal(passportId) {
       <ul class="passport-breakdown section-gap-sm">
         ${(p.breakdown || []).map((b) => `
           <li>
-            <span>${b.met ? '✓' : '✗'} ${escapeHtml(b.label)}</span>
+            <span class="breakdown-label"><span class="breakdown-status ${b.met ? 'is-met' : 'is-gap'}">${b.met ? 'Met' : 'Open'}</span>${escapeHtml(b.label)}</span>
             <strong>${b.points}/${b.max}</strong>
           </li>
         `).join('')}
@@ -1597,9 +1573,7 @@ async function loadPermits() {
   });
 }
 
-// ============================================================================
-// SETTINGS (GENERAL, API KEYS, INTEGRATIONS, TOTP MFA)
-// ============================================================================
+
 function initSettingsNav() {
   const navItems = document.querySelectorAll('.settings-nav-item');
   const panels = document.querySelectorAll('.settings-panel');
@@ -1736,9 +1710,7 @@ function renderMfaStatus(data) {
   if (setupBtn) setupBtn.hidden = Boolean(data.enabled);
 }
 
-// ============================================================================
-// API STATUS POLLING
-// ============================================================================
+
 async function updateApiStatus() {
   const indicator = document.querySelector('.status-indicator');
   const text = document.getElementById('api-status-text');
@@ -1752,9 +1724,7 @@ async function updateApiStatus() {
   }
 }
 
-// ============================================================================
-// INIT & EVENT WIRING
-// ============================================================================
+
 document.addEventListener('DOMContentLoaded', async () => {
   state.theme = localStorage.getItem('ishastra_theme') || 'light';
   sessionStorage.removeItem('ishastra_api_key');
@@ -1766,13 +1736,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     btn.addEventListener('click', () => switchView(btn.dataset.view));
   });
   document.getElementById('mobile-menu-btn')?.addEventListener('click', () => {
-    document.getElementById('sidebar')?.classList.toggle('open');
-    document.getElementById('sidebar-overlay')?.classList.toggle('visible');
+    setSidebarOpen(!document.getElementById('sidebar')?.classList.contains('open'));
   });
-  document.getElementById('sidebar-overlay')?.addEventListener('click', () => {
-    document.getElementById('sidebar')?.classList.remove('open');
-    document.getElementById('sidebar-overlay')?.classList.remove('visible');
-  });
+  document.getElementById('sidebar-overlay')?.addEventListener('click', () => setSidebarOpen(false));
   document.getElementById('theme-toggle')?.addEventListener('click', () => {
     state.theme = state.theme === 'light' ? 'dark' : 'light';
     applyTheme();
@@ -1784,7 +1750,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('mobile-lang-toggle')?.addEventListener('click', toggleLanguage);
   document.getElementById('lang-toggle')?.addEventListener('click', toggleLanguage);
 
-  // Quick actions
   document.querySelectorAll('[data-action="new-assessment"]').forEach((el) => el.addEventListener('click', openAssessmentModal));
   document.querySelectorAll('[data-action="new-policy"]').forEach((el) => el.addEventListener('click', openPolicyModal));
   document.querySelectorAll('[data-action="new-scope"]').forEach((el) => el.addEventListener('click', () => switchView('scopes')));
@@ -1792,7 +1757,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btn-view-all-activity')?.addEventListener('click', () => switchView('audit'));
   document.getElementById('trends-period')?.addEventListener('change', () => loadTrendsChart().catch(() => {}));
 
-  // Modal triggers & confirms
   document.getElementById('btn-run-assessment')?.addEventListener('click', openAssessmentModal);
   document.getElementById('btn-first-assessment')?.addEventListener('click', openAssessmentModal);
   document.getElementById('btn-confirm-assessment')?.addEventListener('click', (e) => { e.preventDefault(); submitAssessment().catch((err) => showToast(err.message, 'error')); });
@@ -1810,7 +1774,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btn-new-tenant')?.addEventListener('click', () => openModal('modal-tenant'));
   document.getElementById('btn-confirm-tenant')?.addEventListener('click', (e) => { e.preventDefault(); submitTenant().catch((err) => showToast(err.message, 'error')); });
 
-  // Filters
   document.getElementById('assessment-status-filter')?.addEventListener('change', () => loadAssessments().catch(() => {}));
   document.getElementById('assessment-search')?.addEventListener('input', debounce(() => loadAssessments().catch(() => {}), 250));
   document.getElementById('target-search')?.addEventListener('input', debounce(() => loadTargets().catch(() => {}), 250));
@@ -1827,7 +1790,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     showToast('Findings exported', 'success');
   });
 
-  // Scope
   document.getElementById('btn-upload-scope')?.addEventListener('click', () => {
     document.getElementById('scope-editor-card').hidden = false;
   });
@@ -1837,7 +1799,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('scope-editor-form')?.addEventListener('submit', (e) => saveScopeEditor(e).catch((err) => showToast(err.message, 'error')));
   document.getElementById('btn-test-scope')?.addEventListener('click', () => testScopeGate().catch((err) => showToast(err.message, 'error')));
 
-  // Organizations
   let editingOrgId = null;
   document.getElementById('btn-create-org')?.addEventListener('click', () => {
     editingOrgId = null;
@@ -1886,7 +1847,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     await openOrgDetail(org.org_id);
   });
 
-  // Audit
   document.getElementById('audit-search')?.addEventListener('input', debounce(() => loadAudit().catch(() => {}), 250));
   document.getElementById('audit-event-filter')?.addEventListener('change', () => loadAudit().catch(() => {}));
   document.getElementById('btn-verify-audit')?.addEventListener('click', async () => {
@@ -1913,18 +1873,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     showToast('SIEM NDJSON log exported', 'success');
   });
 
-  // Compliance
   document.getElementById('compliance-region-filter')?.addEventListener('change', () => loadCompliance().catch(() => {}));
   document.getElementById('btn-verify-compliance')?.addEventListener('click', async () => {
     const res = await apiFetch('/api/compliance/verify');
     showToast(`${res.passed_checks}/${res.total_checks} accuracy & brand checks passed`, res.valid ? 'success' : 'error', 'Compliance Mapping Verifier');
   });
 
-  // Evidence
   document.getElementById('btn-generate-evidence')?.addEventListener('click', () => generateEvidenceBundle().catch((e) => showToast(e.message, 'error')));
   document.getElementById('btn-verify-bundle')?.addEventListener('click', () => verifyEvidenceBundle().catch((e) => showToast(e.message, 'error')));
 
-  // PTaaS
   document.getElementById('ptaas-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     await apiFetch('/api/ptaas/reviews', {
@@ -1940,7 +1897,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadPtaas();
   });
 
-  // Partners & Licensing
   document.getElementById('btn-issue-license')?.addEventListener('click', async () => {
     const org_name = document.getElementById('lic-org').value.trim();
     const plan_id = document.getElementById('lic-plan').value;
@@ -1990,7 +1946,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadPartnersAndPlans();
   });
 
-  // Settings forms & MFA
   document.getElementById('general-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     await apiFetch('/api/settings', {
@@ -2057,7 +2012,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // API keys
   document.getElementById('btn-save-api-key')?.addEventListener('click', () => {
     const key = document.getElementById('api-key-input')?.value.trim();
     if (!key) return showToast('Enter an API key', 'warning');
@@ -2095,11 +2049,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   document.getElementById('btn-apikey-done')?.addEventListener('click', () => closeModal('modal-api-key-created'));
 
-  // Dashboard Trust Network callout buttons
   document.getElementById('btn-dash-open-passports')?.addEventListener('click', () => switchView('passports'));
   document.getElementById('btn-dash-open-permits')?.addEventListener('click', () => switchView('permits'));
 
-  // Trust Passports & 6-Hour Emergency Roll-Call
   document.getElementById('btn-refresh-passports')?.addEventListener('click', () => Promise.all([loadPassports(), loadRollcalls()]).catch((e) => showToast(e.message, 'error')));
   document.getElementById('passport-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2167,7 +2119,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btn-copy-passport-url')?.addEventListener('click', () => copyTextSafe(activePublicPassportUrl, 'Public passport URL copied'));
   document.getElementById('btn-print-passport')?.addEventListener('click', () => window.print());
 
-  // Safe-Harbor Digital Testing Permits
   document.getElementById('permit-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
@@ -2202,7 +2153,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // Live roll-call countdown ticker (only runs while passports view is active)
   setInterval(() => {
     if (state.currentView !== 'passports') return;
     const now = Math.floor(Date.now() / 1000);
@@ -2211,7 +2161,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }, 1000);
 
-  // Remaining toolbar / menu / Danger Zone actions
   document.getElementById('bulk-export')?.addEventListener('click', async () => {
     if (!state.bulkFindings.size) return;
     const data = await apiFetch('/api/findings');

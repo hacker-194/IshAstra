@@ -27,7 +27,7 @@ npm install
 
 1. **In-Memory Preview Mode** (leave `SQL_*` and `ISHASTRA_API_KEY` empty in `.env`):
    ```bash
-   npm run dev
+   npm start
    ```
    Opens on `http://127.0.0.1:3000`.
 
@@ -35,7 +35,7 @@ npm install
    Set `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`, and `SQL_ADMIN_PASSWORD` in `.env`, then push the Drizzle schema:
    ```bash
    npx drizzle-kit push --config=src/db/drizzle.config.ts --force
-   npm run dev
+   npm start
    ```
 
 ## Code Quality & Hygiene Gates
@@ -44,7 +44,6 @@ Run before opening a pull request:
 
 ```bash
 npm run lint
-npm run build
 npm test
 npm run demo   # against a running local server
 ```
@@ -88,11 +87,11 @@ CI (`.github/workflows/ci.yml`) also verifies:
 
 ## Looking for a Starter Task?
 
-Browse [.github/GOOD_FIRST_ISSUES.md](.github/GOOD_FIRST_ISSUES.md) and review [GOVERNANCE.md](GOVERNANCE.md) for maintainer paths.
+Review [GOVERNANCE.md](GOVERNANCE.md) for maintainer paths and open issues on GitHub.
 
 ## Pull Request Checklist
 
 1. Fork repository and create a topic branch from `main`.
 2. Commit with `git commit -s` (`Signed-off-by`).
-3. Ensure `npm run lint`, `npm run build`, and `npm test` succeed cleanly.
+3. Ensure `npm run lint` and `npm test` succeed cleanly.
 4. Keep changes focused and update relevant documentation (`README.md`, `CLAIMS.md`, `CHANGELOG.md`) when behavior changes.

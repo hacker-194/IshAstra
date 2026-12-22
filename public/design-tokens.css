@@ -1,89 +1,49 @@
-/* ==========================================================================
-   ISHASTRA — Design Tokens
-   Swiss Architectural Security Workbench
-   Cohesive 60-30-10 Daylight Stone + Ink Slate + Warm Bronze Accent
-   ========================================================================== */
-
 :root {
-  /* ===== CORE ARCHITECTURAL NEUTRALS (LIGHT) ===== */
-  --color-white: #FFFFFF;
-  --color-black: #0B0D11;
+  --color-white: #FFFDF9;
 
-  --neutral-50: #F7F8FA;
-  --neutral-100: #F1F3F6;
-  --neutral-200: #E8ECF2;
-  --neutral-300: #E2E6EE;
-  --neutral-400: #CBD2DF;
-  --neutral-500: #64748B;
-  --neutral-600: #475569;
-  --neutral-700: #334155;
-  --neutral-800: #1E293B;
-  --neutral-900: #111827;
-  --neutral-950: #0F172A;
+  --neutral-50: #F7F4EE;
+  --neutral-100: #F0ECE4;
+  --neutral-300: #DCD4C7;
+  --neutral-400: #C4B9A9;
+  --neutral-500: #6F665B;
+  --neutral-600: #5B544B;
+  --neutral-950: #171411;
 
-  /* ===== CORE ARCHITECTURAL NEUTRALS (DARK) ===== */
-  --dark-50: #F8FAFC;
-  --dark-100: #12151C;
-  --dark-200: #181C25;
-  --dark-300: #232834;
-  --dark-400: #323949;
-  --dark-500: #7E8B9E;
-  --dark-600: #94A3B8;
-  --dark-700: #CBD5E1;
-  --dark-800: #E2E8F0;
-  --dark-900: #F1F5F9;
-  --dark-950: #0B0D11;
+  --dark-100: #171512;
+  --dark-200: #201D19;
+  --dark-300: #2C2822;
+  --dark-400: #3E382F;
+  --dark-500: #948A7B;
+  --dark-600: #AEA393;
+  --dark-900: #F5F0E6;
+  --dark-950: #0F0E0C;
 
-  /* ===== RESTRAINED BRAND & ACCENT PALETTE ===== */
-  /* Primary ink action (Light: deep charcoal ink, Dark: crisp alabaster) */
-  --action-primary: #111827;
-  --action-primary-hover: #1F2937;
+  --action-primary: #1A1714;
+  --action-primary-hover: #2E2924;
   --action-primary-text: #FFFFFF;
 
-  /* Warm burnished bronze accent — used sparingly for active indicators & focus */
   --brand-gold: #B45309;
-  --brand-gold-hover: #92400E;
   --brand-gold-light: rgba(180, 83, 9, 0.08);
   --brand-gold-dim: rgba(180, 83, 9, 0.16);
 
-  /* Quiet slate secondary accent (replaces jarring purple) */
-  --brand-purple: #334155;
-  --brand-purple-hover: #1E293B;
-  --brand-purple-light: #F1F5F9;
-  --brand-purple-dim: #E2E8F0;
-
-  /* ===== SEMANTIC STATUS COLORS (WCAG AA VERIFIED) ===== */
   --color-success: #047857;
-  --color-success-hover: #065F46;
   --color-success-light: rgba(4, 120, 87, 0.08);
-  --color-success-dim: rgba(4, 120, 87, 0.24);
 
   --color-warning: #B45309;
-  --color-warning-hover: #92400E;
   --color-warning-light: rgba(180, 83, 9, 0.08);
   --color-warning-dim: rgba(180, 83, 9, 0.24);
 
   --color-danger: #B91C1C;
   --color-danger-hover: #991B1B;
-  --color-danger-light: rgba(185, 28, 28, 0.08);
   --color-danger-dim: rgba(185, 28, 28, 0.24);
 
   --color-info: #1D4ED8;
-  --color-info-hover: #1E40AF;
-  --color-info-light: rgba(29, 78, 216, 0.07);
-  --color-info-dim: rgba(29, 78, 216, 0.22);
-
-  /* Severity Tokens */
-  --sev-critical: #991B1B;
-  --sev-critical-bg: rgba(153, 27, 27, 0.08);
-  --sev-critical-line: rgba(153, 27, 27, 0.22);
 
   --sev-high: #B91C1C;
   --sev-high-bg: rgba(185, 28, 28, 0.08);
   --sev-high-line: rgba(185, 28, 28, 0.22);
 
   --sev-medium: #B45309;
-  --sev-medium-dot: #B45309;
   --sev-medium-bg: rgba(180, 83, 9, 0.08);
   --sev-medium-line: rgba(180, 83, 9, 0.22);
 
@@ -95,17 +55,11 @@
   --sev-info-bg: rgba(71, 85, 105, 0.08);
   --sev-info-line: rgba(71, 85, 105, 0.2);
 
-  /* Dark Mode Severity Tokens */
-  --sev-critical-dark: #FCA5A5;
-  --sev-critical-bg-dark: rgba(239, 68, 68, 0.14);
-  --sev-critical-line-dark: rgba(239, 68, 68, 0.28);
-
   --sev-high-dark: #FCA5A5;
   --sev-high-bg-dark: rgba(239, 68, 68, 0.12);
   --sev-high-line-dark: rgba(239, 68, 68, 0.26);
 
   --sev-medium-dark: #FCD34D;
-  --sev-medium-dot-dark: #FCD34D;
   --sev-medium-bg-dark: rgba(245, 158, 11, 0.12);
   --sev-medium-line-dark: rgba(245, 158, 11, 0.26);
 
@@ -117,71 +71,37 @@
   --sev-info-bg-dark: rgba(148, 163, 184, 0.12);
   --sev-info-line-dark: rgba(148, 163, 184, 0.24);
 
-  /* ===== SEMANTIC ALIASES ===== */
   --bg-canvas: var(--neutral-50);
   --bg-surface: var(--color-white);
   --bg-hover: var(--neutral-100);
-  --bg-active: var(--neutral-200);
   --bg-input: var(--color-white);
   --bg-disabled: var(--neutral-100);
 
   --text-primary: var(--neutral-950);
   --text-secondary: var(--neutral-600);
   --text-tertiary: var(--neutral-500);
-  --text-inverse: var(--color-white);
-  --text-muted: var(--neutral-500);
 
   --border-subtle: var(--neutral-300);
   --border-medium: var(--neutral-400);
   --border-strong: var(--neutral-600);
   --border-focus: var(--action-primary);
 
-  --color-primary: var(--brand-gold);
-  --color-gold: var(--brand-gold);
-  --color-gold-hover: var(--brand-gold-hover);
-  --color-gold-light: var(--brand-gold-light);
-  --color-gold-dim: var(--brand-gold-dim);
-  --color-purple: var(--brand-purple);
-  --color-purple-hover: var(--brand-purple-hover);
-  --color-purple-light: var(--brand-purple-light);
-  --color-purple-dim: var(--brand-purple-dim);
-
-  /* ===== TYPOGRAPHY ===== */
-  --font-display: "Plus Jakarta Sans", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Calistoga", "Noto Serif Devanagari", Georgia, serif;
   --font-ui: "Public Sans", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
 
-  /* Font Sizes */
-  --text-xs: 0.75rem;      /* 12px */
-  --text-sm: 0.875rem;     /* 14px */
-  --text-base: 0.9375rem;  /* 15px */
-  --text-lg: 1.0625rem;    /* 17px */
-  --text-xl: 1.25rem;      /* 20px */
-  --text-2xl: 1.5rem;      /* 24px */
-  --text-3xl: 1.875rem;    /* 30px */
-  --text-4xl: 2.125rem;    /* 34px */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-xl: 1.25rem;
 
-  /* Font Weights */
-  --font-light: 300;
   --font-regular: 400;
   --font-medium: 500;
   --font-semibold: 600;
-  --font-bold: 700;
 
-  /* Line Heights */
-  --leading-tight: 1.15;
   --leading-snug: 1.35;
   --leading-normal: 1.55;
-  --leading-relaxed: 1.65;
 
-  /* Letter Spacing */
-  --tracking-tight: -0.025em;
-  --tracking-normal: 0;
-  --tracking-wide: 0.015em;
-
-  /* ===== SPACING ===== */
-  --space-0: 0;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -190,109 +110,78 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
   --space-10: 2.5rem;
-  --space-12: 3rem;
 
-  /* ===== BORDER RADIUS ===== */
-  --radius-none: 0;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
   --radius-full: 9999px;
 
-  /* ===== SINGLE-ELEVATION DEPTH ===== */
-  --shadow-none: none;
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-md: 0 2px 6px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-lg: 0 10px 24px -4px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
-  --shadow-xl: 0 20px 40px -8px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.06);
+  --canvas-glow: rgba(180, 83, 9, 0.075);
+  --shadow-card: 0 1px 2px rgba(39, 30, 20, 0.035), 0 14px 34px -26px rgba(39, 30, 20, 0.22);
+  --shadow-sm: 0 1px 2px rgba(39, 30, 20, 0.05);
+  --shadow-md: 0 2px 8px rgba(39, 30, 20, 0.07), 0 1px 2px rgba(39, 30, 20, 0.04);
+  --shadow-lg: 0 14px 30px -6px rgba(39, 30, 20, 0.16), 0 2px 8px rgba(39, 30, 20, 0.06);
+  --shadow-xl: 0 26px 52px -12px rgba(39, 30, 20, 0.24), 0 6px 16px rgba(39, 30, 20, 0.08);
 
-  /* ===== COMPOSITOR TRANSITIONS ===== */
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --transition-fast: 140ms var(--ease-expo);
   --transition-base: 180ms var(--ease-expo);
 
-  /* ===== Z-INDEX ===== */
   --z-dropdown: 100;
   --z-sticky: 200;
-  --z-modal: 300;
-  --z-popover: 400;
   --z-tooltip: 500;
   --z-toast: 600;
 
-  /* ===== LAYOUT ===== */
   --header-height: 56px;
   --mobile-header-height: 56px;
   --sidebar-width: 244px;
   --max-content-width: 1320px;
 }
 
-/* ==========================================================================
-   DARK MODE — Deep Architectural Obsidian
-   ========================================================================== */
 [data-theme="dark"] {
   --bg-canvas: var(--dark-950);
   --bg-surface: var(--dark-100);
   --bg-hover: var(--dark-200);
-  --bg-active: var(--dark-300);
-  --bg-input: #0F1218;
+  --bg-input: #14120F;
   --bg-disabled: var(--dark-200);
+  --canvas-glow: rgba(224, 154, 76, 0.09);
 
   --text-primary: var(--dark-900);
   --text-secondary: var(--dark-600);
   --text-tertiary: var(--dark-500);
-  --text-inverse: #0B0D11;
-  --text-muted: var(--dark-500);
 
   --border-subtle: var(--dark-300);
   --border-medium: var(--dark-400);
   --border-strong: var(--dark-500);
-  --border-focus: #E2E8F0;
+  --border-focus: #E7E0D4;
 
-  --action-primary: #F1F5F9;
-  --action-primary-hover: #FFFFFF;
-  --action-primary-text: #0B0D11;
+  --action-primary: #F5F0E6;
+  --action-primary-hover: #FFFDF9;
+  --action-primary-text: #171411;
 
-  --brand-gold: #D97706;
-  --brand-gold-hover: #F59E0B;
-  --brand-gold-light: rgba(217, 119, 6, 0.14);
-  --brand-gold-dim: rgba(217, 119, 6, 0.24);
-
-  --brand-purple: #CBD5E1;
-  --brand-purple-hover: #F1F5F9;
-  --brand-purple-light: rgba(203, 213, 225, 0.1);
-  --brand-purple-dim: rgba(203, 213, 225, 0.2);
+  --brand-gold: #E09A4C;
+  --brand-gold-light: rgba(224, 154, 76, 0.14);
+  --brand-gold-dim: rgba(224, 154, 76, 0.26);
 
   --color-success: #34D399;
-  --color-success-hover: #6EE7B7;
   --color-success-light: rgba(52, 211, 153, 0.12);
-  --color-success-dim: rgba(52, 211, 153, 0.24);
 
   --color-warning: #FBBF24;
-  --color-warning-hover: #FCD34D;
   --color-warning-light: rgba(251, 191, 36, 0.12);
   --color-warning-dim: rgba(251, 191, 36, 0.24);
 
   --color-danger: #F87171;
   --color-danger-hover: #FCA5A5;
-  --color-danger-light: rgba(248, 113, 113, 0.12);
   --color-danger-dim: rgba(248, 113, 113, 0.24);
 
   --color-info: #93C5FD;
-  --color-info-hover: #BFDBFE;
-  --color-info-light: rgba(147, 197, 253, 0.12);
-  --color-info-dim: rgba(147, 197, 253, 0.24);
-
-  --sev-critical: var(--sev-critical-dark);
-  --sev-critical-bg: var(--sev-critical-bg-dark);
-  --sev-critical-line: var(--sev-critical-line-dark);
 
   --sev-high: var(--sev-high-dark);
   --sev-high-bg: var(--sev-high-bg-dark);
   --sev-high-line: var(--sev-high-line-dark);
 
   --sev-medium: var(--sev-medium-dark);
-  --sev-medium-dot: var(--sev-medium-dot-dark);
   --sev-medium-bg: var(--sev-medium-bg-dark);
   --sev-medium-line: var(--sev-medium-line-dark);
 
@@ -304,10 +193,11 @@
   --sev-info-bg: var(--sev-info-bg-dark);
   --sev-info-line: var(--sev-info-line-dark);
 
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 18px 40px -28px rgba(0, 0, 0, 0.8);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 4px 10px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.55);
-  --shadow-xl: 0 24px 48px rgba(0, 0, 0, 0.65);
+  --shadow-lg: 0 14px 32px rgba(0, 0, 0, 0.55);
+  --shadow-xl: 0 28px 56px rgba(0, 0, 0, 0.68);
 }
 
 @media (prefers-reduced-motion: reduce) {

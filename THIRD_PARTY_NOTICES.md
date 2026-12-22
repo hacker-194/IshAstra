@@ -9,8 +9,6 @@ IshAstra itself is licensed under the **Apache License 2.0** (see [LICENSE](LICE
 | `express` | HTTP server & REST routing | MIT |
 | `drizzle-orm` | Type-safe PostgreSQL query builder & schema | Apache-2.0 |
 | `pg` | PostgreSQL client & connection pool | MIT |
-| `dotenv` | Environment variable loading from `.env` | BSD-2-Clause |
-| `firebase` | Browser Firebase Authentication SDK (via CDN/NPM) | Apache-2.0 |
 | `firebase-admin` | Server-side Firebase ID token verification | Apache-2.0 |
 | `tsx` | Node.js TypeScript/ESM execution runtime | MIT |
 | `drizzle-kit` | Database schema push & migration tooling | MIT |

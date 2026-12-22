@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  canAccessTenantRecord,
   canAssignRole,
   hasMinimumRole,
   meetsPlanTier,
@@ -36,9 +35,6 @@ test('RBAC permissions enforce rank hierarchy and prevent privilege escalation',
 
   assert.equal(meetsPlanTier('pro', 'standard'), true);
   assert.equal(meetsPlanTier('free', 'pro'), false);
-  assert.equal(canAccessTenantRecord({ tenant_id: 'bank-a', admin: false }, 'bank-a'), true);
-  assert.equal(canAccessTenantRecord({ tenant_id: 'bank-a', admin: false }, 'bank-b'), false);
-  assert.equal(canAccessTenantRecord({ tenant_id: 'admin', admin: true }, 'bank-b'), true);
 });
 
 test('RFC 6238 TOTP MFA verifies active codes and burns scrypt recovery codes once', () => {

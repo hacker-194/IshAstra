@@ -1,5 +1,6 @@
-import 'dotenv/config';
+import './lib/env.js';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -39,11 +40,12 @@ import {
 } from './lib/trust_network.js';
 import { checkScopeGate, loadScopeFromFile } from './lib/scope_gate.js';
 import { normalizeDomainHost, runSafeHeaderProbe, validateExternalUrl } from './lib/ssrf_guard.js';
-import { getExternalScannerAvailability, runAdapterScan } from './lib/scanner.js';
+import { runAdapterScan } from './lib/scanner.js';
 import {
   computeChainHash,
   formatAuditAsCef,
   formatAuditAsNdjson,
+  safeEqual,
   verifyAuditChainEntries,
 } from './lib/audit_chain.js';
 import { createRateLimiter } from './lib/rate_limit.js';
@@ -58,7 +60,6 @@ import {
   synthesizeRawFindings,
 } from './lib/adapters.js';
 import {
-  ORG_ROLE_RANK,
   ORG_ROLES,
   TIER_ORDER,
   VALID_MEMBER_STATUSES,
@@ -95,6 +96,19 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
 const APP_VERSION = '4.0.2';
 const STARTED_AT = Date.now();
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://www.gstatic.com https://apis.google.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: https://www.gstatic.com https://*.googleusercontent.com",
+  "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com",
+  "frame-src 'self' https://accounts.google.com https://*.firebaseapp.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
 const CONFIGURED_API_KEY = (process.env.ISHASTRA_API_KEY || '').trim();
 const AUDIT_HMAC_KEY = (process.env.ISHASTRA_AUDIT_HMAC_KEY || '').trim();
 const BUNDLE_SIGNING_KEY = (process.env.ISHASTRA_BUNDLE_SECRET || '').trim()
@@ -118,16 +132,11 @@ const ADMIN_FIREBASE_EMAILS = new Set(parseCsvList(process.env.ISHASTRA_ADMIN_EM
 const VALID_FINDING_STATUSES = new Set(['open', 'in_progress', 'resolved', 'false_positive', 'risk_accepted']);
 const VALID_REVIEW_STATUSES = new Set(['pending_review', 'verified', 'false_positive', 'risk_accepted', 'retest_requested']);
 const VALID_RESIDENCY_REGIONS = new Set(['nepal-onprem', 'airgap', 'india-mumbai', 'singapore', 'indonesia-jakarta']);
-const SLA_DUE_SOON_SECONDS = 72 * 3600;
 
-// ============================================================================
-// SCOPE LOADER (MODULAR GATE IMPORTED FROM ./lib/scope_gate.js)
-// ============================================================================
+
 const activeScope = loadScopeFromFile(__dirname);
 
-// ============================================================================
-// IN-MEMORY DATA STORES
-// ============================================================================
+
 const nowEpoch = () => Math.floor(Date.now() / 1000);
 const slugify = (text) =>
   String(text || '')
@@ -135,13 +144,6 @@ const slugify = (text) =>
     .trim()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'item';
-
-const safeEqual = (a, b) => {
-  const ba = Buffer.from(String(a || ''));
-  const bb = Buffer.from(String(b || ''));
-  if (ba.length !== bb.length) return false;
-  return crypto.timingSafeEqual(ba, bb);
-};
 
 let dbHydrating = false;
 let dbHydrated = false;
@@ -269,8 +271,6 @@ const memberships = new DbMap('memberships');
 const jobs = new DbMap('jobs');
 const assets = new DbMap('assets');
 const findings = new DbMap('findings');
-const complianceSchedules = new DbMap('compliance_schedules');
-const complianceReports = [];
 const evidenceBundles = new DbMap('evidence_bundles');
 const ptaasReviews = new DbMap('ptaas_reviews');
 const partners = new DbMap('partners');
@@ -306,7 +306,6 @@ async function persistSingletonsAsync() {
   await Promise.allSettled([
     saveState('platform_settings', platformSettings),
     saveState('mfa_state', mfaStates.get(DEFAULT_TENANT_ID) || emptyMfaState()),
-    saveState('compliance_reports', complianceReports.slice(-200)),
     saveState('active_scope', activeScope),
   ]);
 }
@@ -338,10 +337,6 @@ async function hydrateWorkspaceSnapshot() {
     }
     if (stateObj.mfa_state && typeof stateObj.mfa_state === 'object') {
       mfaStates.setRaw(DEFAULT_TENANT_ID, { ...emptyMfaState(), ...stateObj.mfa_state });
-    }
-    if (Array.isArray(stateObj.compliance_reports)) {
-      complianceReports.length = 0;
-      complianceReports.push(...stateObj.compliance_reports);
     }
     if (stateObj.active_scope && typeof stateObj.active_scope === 'object') {
       Object.assign(activeScope, stateObj.active_scope);
@@ -518,7 +513,6 @@ if (!dbActive) {
   appendAudit({ event: 'server_started', target: 'ishastra', version: APP_VERSION });
 }
 
-// Helpers
 async function resolveTenantAsync(req) {
   const authHeader = req.get('authorization') || '';
   if (authHeader.startsWith('Bearer ')) {
@@ -700,10 +694,6 @@ function paginate(items, page = 1, pageSize = 50) {
   };
 }
 
-function notMigrated(req, res) {
-  res.status(501).json({ error: 'Not yet migrated', path: req.originalUrl });
-}
-
 function toSarif(job) {
   return buildSarifReport(job, APP_VERSION);
 }
@@ -765,9 +755,7 @@ function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult =
   });
 }
 
-// ============================================================================
-// EXPRESS APP
-// ============================================================================
+
 const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
@@ -788,12 +776,16 @@ app.use((_req, res, next) => {
   next();
 });
 
-// Security headers
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  if (req.secure || process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   const incomingReqId = String(req.get('x-request-id') || '').trim();
   const safeReqId = /^[a-zA-Z0-9._:-]{1,64}$/.test(incomingReqId) ? incomingReqId : crypto.randomUUID();
   res.setHeader('X-Request-ID', safeReqId);
@@ -840,9 +832,7 @@ app.use(async (req, res, next) => {
   return next();
 });
 
-// ============================================================================
-// AUTH STATUS, FIREBASE SIGN-IN, API KEYS & TOTP MFA
-// ============================================================================
+
 app.get('/api/auth/client-config', (_req, res) => {
   res.json({
     firebase: publicFirebaseConfig,
@@ -851,52 +841,8 @@ app.get('/api/auth/client-config', (_req, res) => {
   });
 });
 
-app.get('/auth/status', async (req, res) => {
-  try {
-    const resolved = await resolveTenantAsync(req);
-    if (resolved && resolved.tenant) {
-      return res.json({
-        authenticated: true,
-        tenant_id: resolved.tenant.tenant_id,
-        tier: resolved.tenant.tier,
-        role: resolved.tenant.admin ? 'admin' : 'analyst',
-        method: resolved.method,
-        user: resolved.user,
-        auth_required: Boolean(dbActive || CONFIGURED_API_KEY),
-        mfa_enabled: getMfaState(resolved.tenant.tenant_id).enabled,
-        mfa_required: platformSettings.mfa_required,
-        oidc_configured: true,
-        saml_configured: false,
-      });
-    }
-  } catch (err) {
-    console.error('[Auth] Status check error:', err?.message || err);
-  }
-  return res.json({
-    authenticated: false,
-    auth_required: Boolean(dbActive || CONFIGURED_API_KEY),
-    mfa_enabled: getMfaState(DEFAULT_TENANT_ID).enabled,
-    oidc_configured: true,
-    saml_configured: false,
-  });
-});
-
 app.post('/auth/logout', (_req, res) => {
   res.json({ status: 'logged_out' });
-});
-
-app.get('/api/auth/profile', requireAuth, (req, res) => {
-  res.json({
-    tenant_id: req.tenant.tenant_id,
-    tier: req.tenant.tier,
-    role: req.tenant.admin ? 'admin' : 'analyst',
-    email: req.user?.email || `${req.tenant.tenant_id}@local`,
-    name: req.user?.name || req.tenant.name,
-    picture: req.user?.picture || '',
-    auth_method: req.authMethod,
-    mfa_enabled: getMfaState(req.tenant.tenant_id).enabled,
-    mfa_required: platformSettings.mfa_required,
-  });
 });
 
 app.get('/api/auth/mfa/status', requireAuth, (req, res) => {
@@ -951,28 +897,6 @@ app.post('/api/auth/mfa/enable', requireAuth, (req, res) => {
     enabled: true,
     recovery_codes: recovery.plain,
     note: 'Store recovery codes securely offline. They are shown only once.',
-  });
-});
-
-app.post('/api/auth/mfa/verify', requireAuth, (req, res) => {
-  const state = getMfaState(req.tenant.tenant_id);
-  const code = String(req.body?.code || '').trim();
-  if (!state.enabled || !state.secret) {
-    return res.status(400).json({ detail: 'MFA is not enabled' });
-  }
-  const validTotp = verifyTotp(state.secret, code);
-  const validRecovery = !validTotp && consumeRecoveryCode(code, state.recovery_codes_hashed);
-  if (!validTotp && !validRecovery) {
-    appendAudit({ event: 'mfa_verify_failed', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
-    return res.status(401).json({ valid: false, detail: 'Invalid MFA or recovery code' });
-  }
-  state.last_verified_at = nowEpoch();
-  mfaStates.set(req.tenant.tenant_id, state);
-  appendAudit({ event: 'mfa_verified', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, method: validTotp ? 'totp' : 'recovery_code' });
-  res.json({
-    valid: true,
-    method: validTotp ? 'totp' : 'recovery_code',
-    recovery_codes_remaining: state.recovery_codes_hashed.filter((c) => !c.used).length,
   });
 });
 
@@ -1037,9 +961,7 @@ app.delete('/api/auth/api-keys/:keyId', requireAuth, requireMfaIfEnforced, async
   res.json({ id: req.params.keyId, revoked: true });
 });
 
-// ============================================================================
-// SYSTEM, SETTINGS & HONEST TRUST MATRIX
-// ============================================================================
+
 app.get('/api/health', (_req, res) => {
   res.json({
     status: isShuttingDown ? 'draining' : 'healthy',
@@ -1204,9 +1126,7 @@ app.get('/api/overview', requireAuth, (req, res) => {
   });
 });
 
-// ============================================================================
-// SCOPE & LIVE SCOPE GATE TESTER
-// ============================================================================
+
 app.get('/api/scope', requireAuth, (req, res) => {
   const scope = getTenantScope(req);
   if (!scope.doc) {
@@ -1274,28 +1194,7 @@ app.post('/api/scope/check', requireAuth, (req, res) => {
   res.json({ target, ...gate, source: scope.source, workspace_id: scope.tenant_id });
 });
 
-app.get('/api/adapters', requireAuth, async (_req, res) => {
-  const availability = await getExternalScannerAvailability();
-  res.json({
-    profiles: PROFILES,
-    time_budgets: PROFILE_TIME_BUDGETS,
-    adapters: ADAPTER_LIST.map((adapter) => {
-      if (adapter.kind !== 'external') return adapter;
-      const installed = Boolean(availability[adapter.id]);
-      return {
-        ...adapter,
-        available: installed,
-        detail: installed
-          ? `External binary ${adapter.id} detected; runs on scope-approved targets while external scanners are enabled.`
-          : `External binary ${adapter.id} is not installed or external scanners are disabled (ISHASTRA_EXTERNAL_SCANNERS=0).`,
-      };
-    }),
-  });
-});
 
-// ============================================================================
-// AUDIT LOG
-// ============================================================================
 app.get('/api/audit', requireAuth, (req, res) => {
   const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
   const q = String(req.query.q || '').trim().toLowerCase();
@@ -1348,9 +1247,7 @@ app.get('/api/audit/export', requireAuth, (req, res) => {
   return res.status(400).json({ detail: 'Unsupported format; use ndjson or cef' });
 });
 
-// ============================================================================
-// ASSESSMENTS & CI SARIF
-// ============================================================================
+
 app.get('/api/assess', requireAuth, (req, res) => {
   const stateFilter = String(req.query.state || '').trim().toLowerCase();
   const q = String(req.query.q || '').trim().toLowerCase();
@@ -1513,18 +1410,6 @@ app.get('/api/assess/:jobId/ci-summary', requireAuth, (req, res) => {
   res.json(buildCiSummary(job));
 });
 
-// ============================================================================
-// ASSETS & FINDINGS
-// ============================================================================
-app.get('/api/assets/stats', requireAuth, (req, res) => {
-  const all = visibleValues(assets, req);
-  res.json({
-    total: all.length,
-    critical: all.filter((a) => a.criticality === 'critical').length,
-    high: all.filter((a) => a.criticality === 'high').length,
-    open_findings: all.reduce((sum, a) => sum + (a.open_finding_count || 0), 0),
-  });
-});
 
 app.get('/api/assets', requireAuth, (req, res) => {
   const type = String(req.query.asset_type || '').toLowerCase();
@@ -1609,22 +1494,6 @@ app.get('/api/findings/trends', requireAuth, (req, res) => {
   });
 });
 
-app.get('/api/findings/sla', requireAuth, (req, res) => {
-  const now = nowEpoch();
-  const open = visibleValues(findings, req).filter((f) => f.status !== 'resolved' && f.status !== 'false_positive');
-  const overdue = open.filter((f) => f.due_at && f.due_at < now);
-  const bySev = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
-  for (const f of overdue) bySev[f.severity] = (bySev[f.severity] || 0) + 1;
-  res.json({
-    policy: { due_days: SLA_DAYS, due_soon_seconds: SLA_DUE_SOON_SECONDS },
-    now,
-    overdue_total: overdue.length,
-    overdue_by_severity: bySev,
-    items: overdue.slice(0, 50),
-    truncated: overdue.length > 50,
-  });
-});
-
 app.get('/api/findings', requireAuth, (req, res) => {
   const severity = String(req.query.severity || '').toLowerCase();
   const status = String(req.query.status || '').toLowerCase();
@@ -1687,24 +1556,10 @@ app.patch('/api/findings/:fingerprint/remediation', requireAuth, async (req, res
   res.json(f);
 });
 
-// ============================================================================
-// POLICIES
-// ============================================================================
+
 app.get('/api/policies', requireAuth, (req, res) => {
   const items = visibleValues(policies, req);
   res.json({ count: items.length, mode: 'global', items, policies: items });
-});
-
-app.get('/api/policies/lifecycle', requireAuth, (req, res) => {
-  const states = { draft: [], active: [], revoked: [], expired: [] };
-  for (const p of visibleValues(policies, req)) {
-    const bucket = p.status === 'revoked' ? 'revoked' : 'active';
-    states[bucket].push(p.policy_id);
-  }
-  res.json({
-    counts: Object.fromEntries(Object.entries(states).map(([k, v]) => [k, v.length])),
-    policies: states,
-  });
 });
 
 app.post('/api/policies', requireAuth, (req, res) => {
@@ -1779,9 +1634,7 @@ app.delete('/api/policies/:policyId', requireAuth, (req, res) => {
   res.json({ policy_id: req.params.policyId, deleted: true });
 });
 
-// ============================================================================
-// TENANTS
-// ============================================================================
+
 app.get('/api/tenants', requireAuth, (req, res) => {
   const scopeTenants = isAdmin(req) ? Array.from(tenants.values()) : [req.tenant];
   const visibleAssets = visibleValues(assets, req);
@@ -1817,9 +1670,7 @@ app.post('/api/tenants', requireAuth, requireAdmin, (req, res) => {
   res.status(201).json(rec);
 });
 
-// ============================================================================
-// ORGANIZATIONS v2
-// ============================================================================
+
 function getOrgRoleForUser(userId, orgId) {
   return resolveOrgRole(memberships.values(), tenants, userId, orgId);
 }
@@ -1845,21 +1696,6 @@ function requireOrgRole(req, res, orgId, minimumRole) {
   }
   return access;
 }
-
-app.get('/api/v2/orgs/my/memberships', requireAuth, (req, res) => {
-  const orgId = req.query.org_id ? String(req.query.org_id) : null;
-  const list = Array.from(memberships.values()).filter((m) => m.user_id === req.tenant.tenant_id && (!orgId || m.org_id === orgId));
-  res.json({ memberships: list });
-});
-
-app.get('/api/v2/orgs/my/orgs/:orgId/role', requireAuth, (req, res) => {
-  res.json({ org_id: req.params.orgId, role: getOrgRoleForUser(req.tenant.tenant_id, req.params.orgId) });
-});
-
-app.get('/api/v2/orgs/my/teams/:teamId/role', requireAuth, (req, res) => {
-  const found = Array.from(memberships.values()).find((m) => m.user_id === req.tenant.tenant_id && m.team_id === req.params.teamId && m.status === 'active');
-  res.json({ team_id: req.params.teamId, role: found?.role || null });
-});
 
 app.get('/api/v2/orgs', requireAuth, (req, res) => {
   const memberOrgIds = new Set(
@@ -2013,9 +1849,7 @@ app.delete('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, (req, res) 
   res.json({ membership_id: req.params.membershipId, status: 'deleted' });
 });
 
-// ============================================================================
-// COMPLIANCE (ACCURATE NEPAL + ASIA + GLOBAL) & EVIDENCE BUNDLES
-// ============================================================================
+
 app.get('/api/compliance/overview', requireAuth, (req, res) => {
   const region = String(req.query.region || 'all').toLowerCase();
   const ctx = computeComplianceContext(req);
@@ -2034,17 +1868,6 @@ app.get('/api/compliance/overview', requireAuth, (req, res) => {
     bs_date_ne: formatBikramSambat(new Date(), 'ne'),
     frameworks: list,
   });
-});
-
-app.get('/api/compliance/frameworks', requireAuth, (req, res) => {
-  const ctx = computeComplianceContext(req);
-  res.json({ items: COMPLIANCE_FRAMEWORKS.map((f) => evaluateFrameworkCoverage(f, ctx)) });
-});
-
-app.get('/api/compliance/frameworks/:id', requireAuth, (req, res) => {
-  const fw = getFrameworkById(req.params.id);
-  if (!fw) return res.status(404).json({ detail: 'Framework not found' });
-  res.json(evaluateFrameworkCoverage(fw, computeComplianceContext(req)));
 });
 
 app.get('/api/compliance/verify', requireAuth, (_req, res) => {
@@ -2076,26 +1899,6 @@ app.get('/api/compliance/evidence-pack/:id', requireAuth, requirePlanTier('stand
   const signature = signManifest(pack);
   appendAudit({ event: 'compliance_pack_exported', target: fw.id, locale });
   res.json({ pack, signature, algorithm: 'HMAC-SHA256' });
-});
-
-app.get('/api/compliance/schedules', requireAuth, (req, res) => {
-  res.json(paginate(visibleValues(complianceSchedules, req), req.query.page, req.query.page_size || 20));
-});
-
-app.get('/api/compliance/schedules/frequencies', requireAuth, (_req, res) => {
-  res.json({
-    frequencies: [
-      { id: 'quarterly', name: 'Quarterly (NTA Clause 54)', description: 'Every 3 months', example_cron: '0 6 1 */3 *' },
-      { id: 'half-yearly', name: 'Half-Yearly (NTA Clause 53 / RBI)', description: 'Every 6 months', example_cron: '0 6 1 */6 *' },
-      { id: 'yearly', name: 'Yearly (NTA Clause 55 / MAS / BSP / BOT)', description: 'Once per year', example_cron: '0 6 1 1 *' },
-      { id: 'custom', name: 'Custom', description: 'Custom cron expression', example_cron: '0 6 1 */3 *' },
-    ],
-    frameworks: COMPLIANCE_FRAMEWORKS.map((f) => ({ id: f.id, name: f.name, jurisdiction: f.jurisdiction, version: f.version })),
-  });
-});
-
-app.get('/api/compliance/reports', requireAuth, (_req, res) => {
-  res.json(complianceReports);
 });
 
 app.post('/api/evidence/generate', requireAuth, (req, res) => {
@@ -2206,36 +2009,7 @@ app.post('/api/evidence/verify', requireAuth, (req, res) => {
   });
 });
 
-app.post('/api/report', requireAuth, (req, res) => {
-  const target = String(req.body?.target || '').trim();
-  const locale = req.body?.locale === 'ne' ? 'ne' : 'en';
-  if (!target) return res.status(400).json({ detail: 'Target is required' });
-  const job = visibleValues(jobs, req).reverse().find((j) => j.target === target);
-  if (!job) return res.status(404).json({ detail: 'No assessment found for this target' });
-  const chain = verifyAuditChain();
-  const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
-  for (const f of job.findings || []) counts[f.severity] = (counts[f.severity] || 0) + 1;
-  const doc = activeScope.doc || {};
-  res.json({
-    product: locale === 'ne' ? 'इशअस्त्र (IshAstra)' : 'IshAstra',
-    job_id: job.id,
-    target: job.target,
-    state: job.state,
-    verdict: job.verdict,
-    program: doc.program || 'Default Scope',
-    authorization_ref: doc.authorization_ref || 'N/A',
-    authorized_by: doc.authorized_by || 'Unspecified',
-    generated_at: new Date().toISOString(),
-    generated_bs: formatBikramSambat(new Date(), locale),
-    severity_counts: counts,
-    findings: job.findings || [],
-    integrity: { chain_valid: chain.valid, chain_hash: lastAuditHash },
-  });
-});
 
-// ============================================================================
-// HUMAN VALIDATION / PTaaS WORKFLOW
-// ============================================================================
 app.get('/api/ptaas/reviews', requireAuth, requirePlanTier('pro'), (req, res) => {
   const items = visibleValues(ptaasReviews, req).reverse();
   res.json({ items, total: items.length, retest_credits: platformSettings.retest_credits });
@@ -2313,9 +2087,7 @@ app.patch('/api/ptaas/reviews/:id', requireAuth, requirePlanTier('pro'), async (
   res.json({ ...review, retest_credits: platformSettings.retest_credits });
 });
 
-// ============================================================================
-// NATIVE INTEGRATIONS & HMAC WEBHOOKS (SSRF-PROTECTED)
-// ============================================================================
+
 app.get('/api/integrations', requireAuth, requireAdmin, (_req, res) => {
   res.json({ items: Array.from(integrations.values()).map(sanitizeIntegration) });
 });
@@ -2365,9 +2137,7 @@ app.post('/api/integrations/:id/test', requireAuth, requireAdmin, requirePlanTie
   });
 });
 
-// ============================================================================
-// COMMERCIAL LICENSING, NEPAL PAYMENT ORDERS & PARTNER WHITE-LABEL PORTAL
-// ============================================================================
+
 app.get('/api/licensing/plans', requireAuth, (_req, res) => {
   res.json({
     plans: COMMERCIAL_PLANS,
@@ -2470,9 +2240,7 @@ app.delete('/api/partners/:id', requireAuth, requireAdmin, requirePlanTier('ente
   res.json({ id: req.params.id, deleted: true });
 });
 
-// ============================================================================
-// TRUST PASSPORT, 6-HOUR EMERGENCY ROLL-CALL & SAFE-HARBOR TESTING PERMITS
-// ============================================================================
+
 app.get('/api/passports', requireAuth, (req, res) => {
   const items = visibleValues(passports, req).sort((a, b) => b.issued_at - a.issued_at);
   const total = items.length;
@@ -2621,7 +2389,6 @@ app.get('/api/public/passport/:id', (req, res) => {
   res.json(toPublicPassportView(p));
 });
 
-// 6-Hour Emergency Roll-Call Command Center
 app.get('/api/rollcalls', requireAuth, requirePlanTier('standard'), (req, res) => {
   const items = visibleValues(rollcalls, req)
     .sort((a, b) => b.created_at - a.created_at)
@@ -2757,7 +2524,6 @@ app.get('/api/rollcalls/:id/dossier', requireAuth, requirePlanTier('standard'), 
   res.json({ dossier: dossierBody, sha256_digest: sha256Digest, signature, algorithm: 'HMAC-SHA256' });
 });
 
-// Safe-Harbor Digital Testing Permits
 app.get('/api/permits', requireAuth, requirePlanTier('standard'), (req, res) => {
   const items = visibleValues(permits, req)
     .sort((a, b) => b.valid_from - a.valid_from)
@@ -2826,7 +2592,6 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
     organizations,
     teams,
     memberships,
-    complianceSchedules,
     evidenceBundles,
     ptaasReviews,
     partners,
@@ -2839,7 +2604,6 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
   for (const col of resetCollections) {
     Map.prototype.clear.call(col);
   }
-  complianceReports.length = 0;
   revokedPermits.clear();
   if (dbActive) {
     await Promise.all([
@@ -2854,19 +2618,6 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
   res.json({ reset: true, sample_passports: seeded.samplePassports.length, sample_rollcalls: 1 });
 });
 
-// ============================================================================
-// STUBS FOR UNMIGRATED ENTERPRISE ROUTES
-// ============================================================================
-app.use('/auth/oidc', notMigrated);
-app.use('/auth/saml', notMigrated);
-app.use('/api/scim', notMigrated);
-app.use('/api/metrics', notMigrated);
-app.use('/api/scheduler', notMigrated);
-app.use('/api/probe', notMigrated);
-app.use('/api/proof', notMigrated);
-app.use('/api/exceptions', notMigrated);
-app.use('/api/monitoring', notMigrated);
-app.use('/api/ownership', notMigrated);
 app.use('/api/pricing', (_req, res) => {
   res.json({ plans: COMMERCIAL_PLANS, payment_methods: PAYMENT_METHODS });
 });
@@ -2875,23 +2626,50 @@ app.use('/api', (_req, res) => {
   res.status(404).json({ detail: 'API endpoint not found' });
 });
 
-// ============================================================================
-// STATIC FRONTEND
-// ============================================================================
+
+const INDEX_HTML_TEMPLATE = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+
+function getPublicOrigin(req) {
+  const rawHost = req.get('host') || `localhost:${PORT}`;
+  const host = /^[a-zA-Z0-9.\-:[\]]+$/.test(rawHost) ? rawHost : `localhost:${PORT}`;
+  const protocol = req.protocol === 'https' ? 'https' : 'http';
+  return `${protocol}://${host}`;
+}
+
+app.get('/index.html', (_req, res) => res.redirect(301, '/'));
+app.get('/static/index.html', (_req, res) => res.redirect(301, '/'));
+
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send([
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /api/',
+    'Disallow: /auth/',
+    '',
+    `Sitemap: ${getPublicOrigin(req)}/sitemap.xml`,
+    '',
+  ].join('\n'));
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const origin = getPublicOrigin(req);
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${origin}/</loc>\n    <changefreq>weekly</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`);
+});
+
 app.use('/static', express.static(PUBLIC_DIR, { etag: true, maxAge: '1h', index: false }));
 
-app.get('/', (_req, res) => {
-  res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+app.get('/', (req, res) => {
+  const origin = getPublicOrigin(req);
+  res.type('html').send(INDEX_HTML_TEMPLATE.replaceAll('__PUBLIC_ORIGIN__', origin));
 });
 
 app.use((req, res) => {
   if (req.method === 'GET' || req.method === 'HEAD') {
-    return res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+    return res.status(404).type('text/plain').send('Not found');
   }
   return res.status(404).json({ detail: 'Not found' });
 });
 
-// Clean JSON error handler (never leaks HTML stack traces)
 app.use((err, _req, res, _next) => {
   if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
     return res.status(400).json({ detail: 'Invalid JSON request body' });

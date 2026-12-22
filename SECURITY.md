@@ -1,6 +1,6 @@
 # Security Policy
 
-**Version:** 4.0.2 · **Last updated:** 2026-12-21
+**Version:** 4.0.2 · **Last updated:** 2026-12-22
 
 IshAstra handles security assessment scopes, vendor readiness dossiers, and audit logs, so the platform itself enforces default-deny authorization, SSRF validation, tamper-evident audit chains, and non-leaky error handling. This policy defines supported versions, vulnerability reporting, security controls, and honest operational limits.
 
@@ -58,6 +58,7 @@ There is currently **no paid cash bug bounty program** or commercial SLA; resear
 | **SQL Safety** | Drizzle ORM parameterized queries (`src/db/store.ts`) against PostgreSQL; generic sanitized client errors so SQL details never reach callers. |
 | **Audit Integrity & SIEM Export** | Hash-chained `audit_entries` (`prev_hash` → `chain_hash`) sealed with SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable via `/api/audit/verify` and streamable as NDJSON/CEF via `/api/audit/export`. |
 | **Signed Artifacts** | Purpose-separated HMAC signatures for evidence bundles (`ISHASTRA_BUNDLE_SECRET`), Trust Passports & Roll-Call attestations (`ISHASTRA_PASSPORT_SECRET`), Safe-Harbor permits (`PERMIT.*` with DB revocation list), and commercial licenses (`ISHASTRA_LICENSE_SECRET`). |
+| **HTTP Headers** | Content-Security-Policy, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP, nosniff, and HSTS on HTTPS/production responses. |
 | **Container Hardening** | Non-root `node` user in `node:22-alpine` (`Dockerfile`), read-only filesystem with dropped capabilities in `docker-compose.yml`. |
 
 ## Documented Limitations

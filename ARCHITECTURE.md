@@ -6,13 +6,13 @@ IshAstra is an **authorization-first security assessment, audit-evidence, and su
 
 | Layer | Files | Responsibility |
 |---|---|---|
-| **API Server & Scope Gate** | `server.js`, `scope.example.json` | Express 5 REST API on port `3000`, default-deny Scope Gate enforcement, SSRF destination validator, security headers (`Permissions-Policy`, `COOP`, `nosniff`, `Referrer-Policy`, `no-store` on APIs), sanitized `X-Request-ID`, clean JSON errors, lazy DB hydration, and graceful `SIGTERM`/`SIGINT` shutdown. |
+| **API Server & Scope Gate** | `server.js`, `scope.example.json` | Express 5 REST API on port `3000`, default-deny Scope Gate enforcement, SSRF destination validator, security headers (CSP, `X-Frame-Options`, `Permissions-Policy`, `COOP`, `nosniff`, `Referrer-Policy`, HSTS on HTTPS, `no-store` on APIs), sanitized `X-Request-ID`, clean JSON errors, lazy DB hydration, and graceful `SIGTERM`/`SIGINT` shutdown. |
 | **Database & Persistence** | `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `src/db/drizzle.config.ts` | Drizzle ORM backed by `pg.Pool` (`SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`). Persists `users`, `workspace_state`, `workspace_records`, `audit_entries`, and `revoked_permit_ids` with parameterized queries and sanitized error handling. Falls back automatically to clean in-memory storage if `SQL_*` vars are omitted. |
 | **Identity, Tenant Isolation & MFA** | `src/lib/firebase-admin.ts`, `public/auth.js`, `lib/mfa.js`, `lib/permissions.js`, `firebase-config.json` | Firebase Admin ID token verification (tokens never stored in browser storage), SHA-256-hashed Bearer API keys, per-workspace RFC 6238 TOTP MFA with `scrypt`-hashed recovery codes, and workspace-scoped record access with admin-only platform routes. Unknown Firebase users map to personal non-admin workspaces; admin mapping needs `ISHASTRA_ADMIN_EMAILS` or workspace owner-email match. |
 | **Compliance Engine** | `lib/compliance.js` | Source-aligned NTA Byelaw 2077 (clauses 31, 49, 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2023, and 7 regional Asian frameworks plus automated `20/20` accuracy & brand-hygiene verifier. |
 | **Trust Network & Permits** | `lib/trust_network.js` | Trust Passport (`PASSPORT.*`) due-care scoring/signing, SSRF-blocked safe header probes, 6-Hour Emergency Roll-Call (`ATTEST.*`) coordination, regulator dossier exports, and Safe-Harbor Digital Testing Permits (`PERMIT.*`) with persisted kill-switch revocation. |
 | **Licensing & Commercial** | `lib/licensing.js` | Commercial tiers (NPR/USD), offline HMAC license key generation/verification, and payment order workflow. |
-| **Web Frontend** | `public/index.html`, `public/app.js`, `public/auth.js`, `public/styles.css`, `public/design-tokens.css` | Bilingual English / नेपाली (`इशअस्त्र`) SPA with Swiss-security CSS tokens, print-ready Trust Passport certificate mode, and zero inline layout styles. |
+| **Web Frontend** | `public/index.html`, `public/app.js`, `public/auth.js`, `public/styles.css`, `public/design-tokens.css` | Bilingual English / नेपाली (`इशअस्त्र`) SPA with warm editorial CSS tokens and print-ready Trust Passport certificate mode. |
 
 ## System Data Flow
 
@@ -33,7 +33,7 @@ flowchart LR
 | Table | Purpose |
 |---|---|
 | `users` | Authenticated operator identities (`uid`, `email`, `display_name`, `role`, timestamps). |
-| `workspace_state` | Key/value JSONB singletons (`platform_settings`, legacy admin `mfa_state`, `compliance_reports`, `active_scope`). |
+| `workspace_state` | Key/value JSONB singletons (`platform_settings`, legacy admin `mfa_state`, `active_scope`). |
 | `workspace_records` | Collections keyed by `(collection, record_id)` for tenants, per-workspace MFA states, API keys (hashed secrets), policies, organizations, teams, memberships, jobs, assets, findings, evidence bundles, PTaaS reviews, partners, licenses, orders, integrations, passports, roll-calls, and permits. |
 | `audit_entries` | Hash-chained audit log (`seq`, `entry_id`, `event`, `target`, `tenant_id`, `actor_uid`, `prev_hash`, `chain_hash`, JSONB `payload`). |
 | `revoked_permit_ids` | Persistent kill-switch revocation registry for `PERMIT.*` tokens. |

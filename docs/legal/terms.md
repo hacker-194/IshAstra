@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Last updated:** 2026-12-21
+**Last updated:** 2026-12-22
 
 IshAstra is open-source software released under the **Apache License 2.0** ([LICENSE](../../LICENSE)). This page summarizes how the repository software is offered; it does not replace the license.
 

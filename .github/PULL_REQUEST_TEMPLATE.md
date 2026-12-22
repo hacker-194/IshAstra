@@ -30,7 +30,6 @@
 ## Verification
 
 - [ ] `npm run lint` passes
-- [ ] `npm run build` passes
 - [ ] `npm test` passes (`node --test tests/*.test.js`)
 - [ ] If API or example behavior changed, `npm run demo` passes
 - [ ] Manual browser check done for UI changes (EN & नेपाली, light & dark, desktop & mobile)

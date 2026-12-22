@@ -27,7 +27,6 @@ docker-compose*.yml
 
 # Docs and non-runtime directories (keep CLAIMS.md for Dockerfile COPY)
 docs/
-assets/
 *.md
 !CLAIMS.md
 !README.md

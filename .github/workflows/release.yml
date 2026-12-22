@@ -43,7 +43,6 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run lint
-          npm run build
           npm test
 
       - name: Package release archive & SHA-256 checksums

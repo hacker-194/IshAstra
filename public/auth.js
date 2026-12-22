@@ -1,8 +1,3 @@
-/**
- * IshAstra Firebase Google Authentication Module
- * Uses short-lived ID tokens on demand; never persists raw tokens in browser storage.
- */
-
 let firebaseAuth = null;
 let googleProvider = null;
 let signInWithPopupFn = null;
@@ -15,9 +10,7 @@ function notify(user) {
   for (const cb of listeners) {
     try {
       cb(user);
-    } catch {
-      // ignore listener errors
-    }
+    } catch {}
   }
 }
 

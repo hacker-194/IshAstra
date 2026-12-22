@@ -185,7 +185,7 @@ export async function loadAuditChain(): Promise<
   }
 }
 
-export async function insertAuditEntry(entry: {
+async function insertAuditEntry(entry: {
   seq: number;
   entryId: string;
   event: string;

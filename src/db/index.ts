@@ -14,7 +14,7 @@ export const isDatabaseConfigured = (): boolean =>
       process.env['SQL_DB_NAME'],
   );
 
-export const createPool = (): Pool => {
+const createPool = (): Pool => {
   if (!global._postgresPool) {
     global._postgresPool = new Pool({
       host: process.env['SQL_HOST'],

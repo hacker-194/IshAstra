@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** 2026-12-21
+**Last updated:** 2026-12-22
 
 This notice covers the open-source IshAstra platform codebase.
 
@@ -9,7 +9,7 @@ This notice covers the open-source IshAstra platform codebase.
 IshAstra contains no hidden telemetry and does not phone home to maintainers. Outbound network calls occur only for operator-configured capabilities:
 - **PostgreSQL / Cloud SQL** persistence when `SQL_*` environment variables are configured
 - **Firebase Google Sign-In** ID-token verification when enabled via `firebase-config.json`
-- **Explicit operator actions** such as Safe Header Probes (`/api/passports/:id/probe`) or configured webhooks/integrations, all protected by the SSRF destination guard
+- **Explicit operator actions** such as Safe Header Probes (`/api/passports/:id/probe`), authorized assessment targets, or optional external scanner binaries, protected by the Scope Gate and SSRF destination guard
 
 ## Data You Process
 

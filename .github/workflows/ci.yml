@@ -44,7 +44,6 @@ jobs:
       - name: Syntax check & unit tests (lint, build, test)
         run: |
           npm run lint
-          npm run build
           npm test
 
       - name: Check for legacy brand and unsafe browser APIs
@@ -101,6 +100,8 @@ jobs:
               });
               assert(h.status === 200, "health 200");
               assert(h.headers.get("x-content-type-options") === "nosniff", "nosniff");
+              assert((h.headers.get("content-security-policy") || "").includes("default-src 'self'"), "CSP header");
+              assert(h.headers.get("x-frame-options") === "DENY", "X-Frame-Options");
               assert(h.headers.get("cache-control") === "no-store", "api no-store");
               assert(/^[a-f0-9-]{36}$/.test(h.headers.get("x-request-id") || ""), "sanitized X-Request-ID");
 

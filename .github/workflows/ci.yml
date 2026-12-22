@@ -75,7 +75,7 @@ jobs:
           node --input-type=module -e '
             import { spawn } from "node:child_process";
 
-            const child = spawn("./node_modules/.bin/tsx", ["server.js"], {
+            const child = spawn("node", ["--import", "tsx/esm", "server.js"], {
               env: { ...process.env, PORT: "3001", ISHASTRA_API_KEY: "", SQL_HOST: "", SQL_DB_NAME: "", SQL_USER: "", SQL_PASSWORD: "" },
               stdio: ["ignore", "pipe", "pipe"],
             });
@@ -156,7 +156,8 @@ jobs:
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ target: "169.254.169.254" }),
               });
-              assert(ssrf.status === 400, "SSRF metadata IP blocked");
+              const ssrfBody = await ssrf.json();
+              assert(ssrf.status === 403 && ssrfBody.blocked === true, "Scope Gate / SSRF metadata IP blocked (403)");
 
               // Roll-call, signed attestation, dossier
               const rc = await (await fetch("http://127.0.0.1:3001/api/rollcalls", {
@@ -191,7 +192,7 @@ jobs:
 
               // Workspace reset & audit chain integrity
               const rst = await (await fetch("http://127.0.0.1:3001/api/workspace/reset", { method: "POST" })).json();
-              assert(rst.reset === true && rst.sample_passports === 4, "workspace reset ok");
+              assert(rst.reset === true && rst.cleared === true, "workspace reset ok");
               const aud = await (await fetch("http://127.0.0.1:3001/api/audit/verify")).json();
               assert(aud.valid === true, "audit chain valid");
 

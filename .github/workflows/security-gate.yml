@@ -30,12 +30,24 @@ jobs:
       - name: Run IshAstra Continuous Assurance Gate
         id: gate
         env:
+          EVENT_NAME: ${{ github.event_name }}
           ISHASTRA_SERVER_URL: ${{ secrets.ISHASTRA_SERVER_URL }}
           ISHASTRA_API_KEY: ${{ secrets.ISHASTRA_API_KEY }}
           TARGET_URL: ${{ github.event.inputs.target_url || secrets.ISHASTRA_TARGET_URL }}
           FAIL_ON: ${{ github.event.inputs.fail_threshold || 'high' }}
         run: |
           set -euo pipefail
+
+          # On automatic push/PR runs, skip gracefully when operator CI secrets are not configured yet.
+          # On manual workflow_dispatch (or when partially configured), fail closed.
+          if [ "${EVENT_NAME}" != "workflow_dispatch" ] && [ -z "${ISHASTRA_SERVER_URL}" ] && [ -z "${ISHASTRA_API_KEY}" ] && [ -z "${TARGET_URL}" ]; then
+            echo "::notice::Skipping IshAstra live security gate: configure ISHASTRA_SERVER_URL, ISHASTRA_API_KEY, and ISHASTRA_TARGET_URL secrets to enable."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+            echo "has_sarif=false" >> "$GITHUB_OUTPUT"
+            echo "exit_code=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           if [ -z "${ISHASTRA_SERVER_URL}" ]; then
             echo "::error::ISHASTRA_SERVER_URL secret is required."
@@ -56,6 +68,7 @@ jobs:
             exit 2
           fi
 
+          echo "skipped=false" >> "$GITHUB_OUTPUT"
           SERVER_URL="${ISHASTRA_SERVER_URL%/}"
           PAYLOAD=$(jq -n \
             --arg target "$TARGET_URL" \
@@ -110,13 +123,13 @@ jobs:
 
       - name: Upload SARIF to GitHub Code Scanning
         uses: github/codeql-action/upload-sarif@v3
-        if: always() && steps.gate.outputs.has_sarif == 'true' && hashFiles('ishastra-results.sarif') != ''
+        if: always() && steps.gate.outputs.skipped != 'true' && steps.gate.outputs.has_sarif == 'true' && hashFiles('ishastra-results.sarif') != ''
         with:
           sarif_file: ishastra-results.sarif
           category: ishastra-security-analysis
 
       - name: Enforce Pipeline Gate
-        if: steps.gate.outputs.passed != 'true'
+        if: steps.gate.outputs.skipped != 'true' && steps.gate.outputs.passed != 'true'
         run: |
           EXIT_CODE="${{ steps.gate.outputs.exit_code || '1' }}"
           echo "::error::IshAstra security gate failed (exit code ${EXIT_CODE})."

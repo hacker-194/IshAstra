@@ -34,7 +34,7 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 |---|---|---|
 | Default-deny Scope Gate matching hostname, wildcards, exclusions, and allowed ports | IMPLEMENTED (Runtime) | Exposed in `GET /api/scope`, `POST /api/scope`, and live tester `POST /api/scope/check`. |
 | Scope-gated assessment creation returning HTTP `403` on out-of-scope targets | IMPLEMENTED (Runtime) | Logged to the tamper-evident audit chain as `scope_gate_denied`. |
-| Live outbound network scanning / raw TCP sockets | PARTIAL | Only the scope-gated, DNS-pinned HTTP/TLS security-header baseline (`ishastra-http`) performs a live check. Crawl, git-exposure, OpenAPI, authz-differential, SSRF-OOB, dynamic validation, mobile, cloud-config, TCP, and external binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) are marked `unavailable` / `not_run` with zero elapsed time. Jobs with any unavailable check are marked `partial` and never reported as clean. |
+| Live outbound network scanning / raw TCP sockets | PARTIAL | Live scope-gated checks exist for HTTP/TLS headers, exposure paths (`.git`, `.env`, `.svn`, backups), same-origin crawl, OpenAPI discovery, and TCP connect/banner on the allowed target port. External binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) run only when installed and `ISHASTRA_EXTERNAL_SCANNERS` is not `0`; they use fixed safe flags and the profile time budget. Authz differential, SSRF-OOB, dynamic validation, mobile manifest, and cloud config checks are still `unavailable`. Jobs with any unavailable or failed check are marked `partial` and never reported as clean. |
 
 ### 2. Persistence, Identity & Multi-User Access
 | Claim | Status | Notes |

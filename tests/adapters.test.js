@@ -30,7 +30,7 @@ test('evaluateAdapterRuns reports unavailable adapters honestly and never fakes 
   assert.equal(http?.state, 'not_run');
   assert.equal(http?.elapsed_ms, 0);
   const gitExposure = quick.runs.find((r) => r.adapter === 'ishastra-git-exposure');
-  assert.equal(gitExposure?.state, 'unavailable');
+  assert.equal(gitExposure?.state, 'not_run');
   assert.equal(gitExposure?.elapsed_ms, 0);
 
   const withProbe = evaluateAdapterRuns('quick-evidence', {
@@ -48,6 +48,14 @@ test('evaluateAdapterRuns reports unavailable adapters honestly and never fakes 
   const nuclei = deep.runs.find((r) => r.adapter === 'nuclei');
   assert.equal(nuclei?.state, 'unavailable');
   assert.equal(nuclei?.elapsed_ms, 0);
+
+  // Runtime scan results override the static fallback state
+  const withScan = evaluateAdapterRuns('web-full', null, ADAPTER_LIST, {
+    nuclei: { state: 'ok', elapsed_ms: 1234, detail: 'nuclei completed with 1 match.' },
+  });
+  const nucleiScanned = withScan.runs.find((r) => r.adapter === 'nuclei');
+  assert.equal(nucleiScanned?.state, 'ok');
+  assert.equal(nucleiScanned?.elapsed_ms, 1234);
 
   assert.throws(() => evaluateAdapterRuns('does-not-exist'), /Unknown assessment profile/);
 });

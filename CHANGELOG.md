@@ -4,6 +4,9 @@
 
 ### Security & Honesty Fixes (2026-12-22)
 
+- Implemented live scope-gated checks in `lib/scanner.js`: exposure paths (`.git`, `.env`, `.svn`, backups), same-origin crawl (links, directory listing, server banner), OpenAPI/Swagger discovery and security-scheme review, and TCP connect/banner on the allowed port. All HTTP checks use `runSafeHttpGet` with public-host validation and pinned DNS.
+- Added runners for installed scanner binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) with fixed arguments, profile time budgets, no shell, and output parsing into findings. External scanners are enabled by default when installed and can be disabled with `ISHASTRA_EXTERNAL_SCANNERS=0`; `/api/adapters` reports per-host availability.
+- Added `tests/scanner.test.js` with mocked live targets; `lib/ssrf_guard.js` now exports bounded `runSafeHttpGet`.
 - Authorization scopes are now per workspace (`scopes` collection); `GET/POST /api/scope`, `POST /api/scope/check`, assessments, permits, PTaaS defaults, and evidence bundle `scope.json` use the caller workspace scope. The admin workspace keeps `active_scope`; a workspace can no longer affect another workspace's scope.
 - Enforced plan-tier entitlements from `COMMERCIAL_PLANS`: compliance pack export, roll-calls, permits, and integrations need `standard`+; PTaaS review queue needs `pro`+; white-label partners need `enterprise`+; assessment creation enforces `max_targets` per tier with HTTP `402`. Added `getEntitlementsForTier()` in `lib/licensing.js`.
 - Enforced workspace isolation across assessments, findings, assets, policies, Trust Passports, roll-calls, permits, evidence bundles, PTaaS reviews, API keys, orders, organizations, and audit reads. Global scope, platform settings, tenant creation, integrations, partners, license keys, and workspace reset now require the admin workspace. Org routes enforce membership plus minimum roles (`team_lead` / `org_admin`) and role-assignment limits.

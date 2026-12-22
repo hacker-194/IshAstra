@@ -66,7 +66,7 @@ See [CLAIMS.md](CLAIMS.md) for the complete matrix:
 - **No third-party security audit or compliance certificate** (no SOC 2, ISO 27001, or PCI DSS attestation yet; external pentest targeted Q2 2027).
 - **Compliance outputs are control mappings**, not regulatory sign-off.
 - **Single-writer PostgreSQL baseline**: Designed for single-host Cloud SQL / PostgreSQL rather than multi-writer distributed active/active clustering.
-- **Assessment adapters**: Only the live HTTP/TLS security-header baseline is implemented. All other built-in and external adapters are reported as `unavailable` / `not_run` (no fabricated findings or timings), and such jobs are marked `partial` rather than `completed`.
+- **Assessment adapters**: Live scope-gated checks cover HTTP/TLS headers, exposure paths, same-origin crawl, OpenAPI discovery, and TCP connect/banner. External binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) run only when installed and `ISHASTRA_EXTERNAL_SCANNERS` is not `0`, using fixed arguments and the profile time budget; disable them with `ISHASTRA_EXTERNAL_SCANNERS=0`. External tools resolve DNS themselves after the target is validated, so a small DNS-rebinding window remains; `authz`, `ssrf-oob`, `dynamic-validation`, `mobile`, and `cloud-config` adapters remain unavailable and honest.
 - **Platform settings are workspace-wide**: `mfa_required`, residency, and retest credits are platform-level settings managed by the admin workspace; per-workspace MFA enrollment and state are isolated.
 
 ## Operator Hardening Checklist

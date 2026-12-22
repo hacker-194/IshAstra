@@ -39,6 +39,7 @@ import {
 } from './lib/trust_network.js';
 import { checkScopeGate, loadScopeFromFile } from './lib/scope_gate.js';
 import { normalizeDomainHost, runSafeHeaderProbe, validateExternalUrl } from './lib/ssrf_guard.js';
+import { getExternalScannerAvailability, runAdapterScan } from './lib/scanner.js';
 import {
   computeChainHash,
   formatAuditAsCef,
@@ -713,14 +714,17 @@ function computeComplianceContext(req = null) {
   };
 }
 
-function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult = null) {
+function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult = null, scanFindings = []) {
   const created = nowEpoch();
-  const base = synthesizeRawFindings({
-    target,
-    profile,
-    probeResult,
-    residencyRegion: platformSettings.residency_region,
-  });
+  const base = [
+    ...synthesizeRawFindings({
+      target,
+      profile,
+      probeResult,
+      residencyRegion: platformSettings.residency_region,
+    }),
+    ...(Array.isArray(scanFindings) ? scanFindings : []),
+  ];
   return base.map((item) => {
     const fingerprint = sha256Hex(`${tenantId}:${target}:${item.category}:${item.title}`).slice(0, 16);
     const existing = findings.get(fingerprint);
@@ -1259,11 +1263,22 @@ app.post('/api/scope/check', requireAuth, (req, res) => {
   res.json({ target, ...gate, source: scope.source, workspace_id: scope.tenant_id });
 });
 
-app.get('/api/adapters', requireAuth, (_req, res) => {
+app.get('/api/adapters', requireAuth, async (_req, res) => {
+  const availability = await getExternalScannerAvailability();
   res.json({
     profiles: PROFILES,
     time_budgets: PROFILE_TIME_BUDGETS,
-    adapters: ADAPTER_LIST,
+    adapters: ADAPTER_LIST.map((adapter) => {
+      if (adapter.kind !== 'external') return adapter;
+      const installed = Boolean(availability[adapter.id]);
+      return {
+        ...adapter,
+        available: installed,
+        detail: installed
+          ? `External binary ${adapter.id} detected; runs on scope-approved targets while external scanners are enabled.`
+          : `External binary ${adapter.id} is not installed or external scanners are disabled (ISHASTRA_EXTERNAL_SCANNERS=0).`,
+      };
+    }),
   });
 });
 
@@ -1389,10 +1404,11 @@ app.post('/api/assess', requireAuth, async (req, res) => {
   if (adapterIds.includes('ishastra-http') && validateExternalUrl(target).valid) {
     httpProbe = await runSafeHeaderProbe(target, { timeoutMs: 2500 });
   }
+  const scan = await runAdapterScan(profile, target, adapterIds, ADAPTER_LIST);
 
-  const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe);
+  const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe, ADAPTER_LIST, scan.runs);
 
-  const jobFindings = buildAssessmentFindings(id, req.tenant.tenant_id, target, profile, httpProbe);
+  const jobFindings = buildAssessmentFindings(id, req.tenant.tenant_id, target, profile, httpProbe, scan.findings);
 
   const job = {
     id,

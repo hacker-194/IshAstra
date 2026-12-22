@@ -55,5 +55,5 @@ flowchart LR
 ## Deployment Constraints
 
 - **Database Topology**: Designed for single-host PostgreSQL / Cloud SQL (`SQL_POOL_MAX`, default 20 pool connections). Multi-writer horizontal scaling across separate in-memory caches is not supported yet; run a single authoritative app writer behind your TLS reverse proxy.
-- **Assessment Coverage Is Honest, Not Broad**: Only `ishastra-http` runs a live scope-gated header probe. Other built-in adapters and external scanner binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) report `unavailable` / `not_run` with zero elapsed time, so affected jobs are marked `partial` and never reported as clean.
+- **Assessment Coverage Is Honest, Not Broad**: Live scope-gated checks run for HTTP/TLS headers, exposure paths, same-origin crawl, OpenAPI discovery, and TCP connect/banner. External binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) run only when installed and `ISHASTRA_EXTERNAL_SCANNERS` is not `0`, with fixed arguments and per-adapter time budgets. Unimplemented adapters (`authz`, `ssrf-oob`, `dynamic-validation`, `mobile`, `cloud-config`) report `unavailable`; jobs with any missing check are marked `partial` and never clean.
 - **TLS Termination**: Terminate TLS at the ingress/reverse proxy or Cloud Run proxy and pass HTTP traffic to port `3000`.

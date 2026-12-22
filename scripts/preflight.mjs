@@ -32,13 +32,27 @@ async function main() {
     for (const e of config.errors) fail(e);
   }
 
+  let fbProjectId = '';
   try {
     const fb = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase-config.json'), 'utf-8'));
     const missing = ['projectId', 'apiKey', 'authDomain', 'oAuthClientId'].filter((k) => !String(fb[k] || '').trim());
     if (missing.length) fail(`firebase-config.json is missing: ${missing.join(', ')}`);
-    else ok(`firebase-config.json present (project ${fb.projectId})`);
+    else {
+      fbProjectId = String(fb.projectId).trim();
+      ok(`firebase-config.json present (project ${fbProjectId})`);
+    }
   } catch (err) {
     fail(`firebase-config.json cannot be read: ${err.message}`);
+  }
+
+  try {
+    const fbApplet = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase-applet-config.json'), 'utf-8'));
+    const appletPid = String(fbApplet.projectId || '').trim();
+    if (!appletPid) fail('firebase-applet-config.json is missing projectId');
+    else if (fbProjectId && appletPid !== fbProjectId) fail(`firebase-applet-config.json projectId (${appletPid}) does not match firebase-config.json (${fbProjectId})`);
+    else ok(`firebase-applet-config.json present (project ${appletPid})`);
+  } catch (err) {
+    fail(`firebase-applet-config.json cannot be read: ${err.message}`);
   }
 
   const scopeFile = process.env.ISHASTRA_SCOPE_FILE || 'scope.example.json';

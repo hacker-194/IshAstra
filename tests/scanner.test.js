@@ -76,15 +76,16 @@ test('Live crawler flags server banner and directory listing', async () => {
   assert.match(result.runs['ishastra-crawl'].detail, /2 page/);
 });
 
-test('Scanner avoids network checks for private targets and marks unimplemented adapters unavailable', async () => {
+test('Scanner blocks private targets on live built-in adapters and marks unknown adapters unavailable', async () => {
   const result = await runAdapterScan(
     'web-full',
     'https://127.0.0.1/',
-    ['ishastra-git-exposure', 'ishastra-dynamic-validation'],
+    ['ishastra-git-exposure', 'ishastra-dynamic-validation', 'unknown-adapter'],
     ADAPTER_LIST,
   );
   assert.equal(result.runs['ishastra-git-exposure'].state, 'blocked');
-  assert.equal(result.runs['ishastra-dynamic-validation'].state, 'unavailable');
+  assert.equal(result.runs['ishastra-dynamic-validation'].state, 'blocked');
+  assert.equal(result.runs['unknown-adapter'].state, 'unavailable');
   assert.equal(result.findings.length, 0);
 });
 

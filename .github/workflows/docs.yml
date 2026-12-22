@@ -32,14 +32,14 @@ jobs:
       - name: Verify required root documentation files
         run: |
           set -euo pipefail
-          for f in README.md ARCHITECTURE.md DEPLOYMENT.md CLAIMS.md CHANGELOG.md SECURITY.md LICENSE; do
+          for f in README.md ARCHITECTURE.md DEPLOYMENT.md CLAIMS.md CHANGELOG.md SECURITY.md ROADMAP.md CONTRIBUTING.md GOVERNANCE.md ACCEPTABLE_USE.md SUPPORT.md examples/README.md LICENSE; do
             test -s "$f" || { echo "::error::Missing or empty $f"; exit 1; }
           done
 
       - name: Check root documentation for legacy brand terms
         run: |
           set -euo pipefail
-          if grep -rnIE '\bStrix\b|स्ट्रिक्स|Byelaw 2078' README.md ARCHITECTURE.md DEPLOYMENT.md CLAIMS.md | grep -v 'outdated "2078' | grep -v 'zero legacy "Strix"'; then
+          if grep -rnIE '\bStrix\b|स्ट्रिक्स|Byelaw 2078' README.md ARCHITECTURE.md DEPLOYMENT.md CLAIMS.md ROADMAP.md SECURITY.md | grep -v 'outdated "2078' | grep -v 'zero legacy "Strix"'; then
             echo "::error::Legacy brand or outdated byelaw reference found in root docs."
             exit 1
           fi

@@ -82,8 +82,10 @@ import {
   loadRevokedPermits,
   saveRevokedPermit,
   saveState,
+  tryClaimQueuedJob,
   upsertRecord,
   upsertUser,
+  withSchedulerLock,
 } from './src/db/store.ts';
 import { adminAuth, publicFirebaseConfig } from './src/lib/firebase-admin.ts';
 import { validateProductionConfig } from './lib/config.js';
@@ -878,6 +880,12 @@ async function runPreparedAssessment({ jobId, scopeDoc, allowLoopback, trigger =
   if (!existing || existing.state === 'cancelled') {
     return { job: existing || null, chainHash: null };
   }
+  if (dbActive && existing.state === 'queued') {
+    const claimed = await tryClaimQueuedJob(jobId);
+    if (!claimed) {
+      return { job: jobs.get(jobId) || existing, chainHash: null };
+    }
+  }
 
   const tenantId = existing.tenant_id || DEFAULT_TENANT_ID;
   const targetClean = existing.target;
@@ -1252,7 +1260,7 @@ async function resumeDurableJobsOnStartup() {
   }
 }
 
-async function runScheduledScanJob() {
+async function runScheduledScanJobInternal() {
   const adminTenant = tenants.get(DEFAULT_TENANT_ID) || { tenant_id: DEFAULT_TENANT_ID, tier: 'unlimited', admin: true };
   const candidateTargets = new Set();
   for (const asset of assets.values()) {
@@ -1299,6 +1307,24 @@ async function runScheduledScanJob() {
   };
   await commitWorkspaceChanges();
   return scheduleSettings.last_summary;
+}
+
+async function runScheduledScanJob() {
+  if (!dbActive) {
+    return runScheduledScanJobInternal();
+  }
+  const locked = await withSchedulerLock(() => runScheduledScanJobInternal());
+  if (!locked.acquired) {
+    return {
+      skipped: true,
+      reason: 'Another instance holds the scheduler advisory lock',
+      executed_at: nowEpoch(),
+      target_count: 0,
+      success_count: 0,
+      results: [],
+    };
+  }
+  return locked.result;
 }
 
 if (!process.env.ISHASTRA_NO_LISTEN) {

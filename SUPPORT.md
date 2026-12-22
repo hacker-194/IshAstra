@@ -14,7 +14,7 @@ IshAstra is an open-source Apache-2.0 project maintained on a best-effort commun
 ## Before Opening an Issue
 
 - Check [README.md](README.md), [CLAIMS.md](CLAIMS.md), and [DEPLOYMENT.md](DEPLOYMENT.md).
-- Include your Node.js version (`node -v`), operating system / Docker image tag, and storage mode (`in-memory` or `postgresql` from `/api/ready`).
+- Include your Node.js version (`node -v`), operating system / Docker image tag, `npm run preflight` status (with secrets redacted), and storage mode (`in-memory` or `postgresql` from `/api/ready`).
 - Include reproduction steps, expected vs. actual HTTP response or console error, and redact all API keys, secrets, target hostnames, and customer data.
 
 ## Supported Environment

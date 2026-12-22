@@ -1,0 +1,181 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import { ADAPTER_LIST } from '../lib/adapters.js';
+import { runAdapterScan } from '../lib/scanner.js';
+import { validateProductionConfig } from '../lib/config.js';
+import { runSafeHttpGet } from '../lib/ssrf_guard.js';
+
+function startFixtureServer(handler) {
+  return new Promise((resolve) => {
+    const server = http.createServer(handler);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({
+        server,
+        port: addr.port,
+        origin: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise((r) => server.close(r)),
+      });
+    });
+  });
+}
+
+test('All five newly implemented built-in adapters detect real issues on authorized localhost and block out-of-scope targets', async () => {
+  let receivedHostHeader = '';
+  const fixture = await startFixtureServer((req, res) => {
+    const reqUrl = new URL(req.url, 'http://127.0.0.1');
+    if (reqUrl.pathname === '/api/admin') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ admin: true, users: 42 }));
+    }
+    if (reqUrl.pathname === '/admin') {
+      if (req.headers['x-forwarded-for'] === '127.0.0.1') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        return res.end('admin panel');
+      }
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      return res.end('forbidden');
+    }
+    if (reqUrl.pathname === '/.well-known/assetlinks.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { package_name: 'com.example.app' } }]));
+    }
+    if (reqUrl.pathname === '/metrics') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      return res.end('# HELP http_requests_total Total requests\n# TYPE http_requests_total counter\nhttp_requests_total 7\n');
+    }
+    if (reqUrl.pathname === '/config.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ apiKey: 'redacted-test-value' }));
+    }
+    if (reqUrl.searchParams.has('next')) {
+      res.writeHead(302, { Location: reqUrl.searchParams.get('next') });
+      return res.end('');
+    }
+    receivedHostHeader = String(req.headers.host || '');
+    const q = reqUrl.searchParams.get('q') || '';
+    const origin = req.headers.origin;
+    const headers = {
+      'Content-Type': 'text/html',
+      'Set-Cookie': 'sid=abc123; Path=/',
+    };
+    if (origin) {
+      headers['Access-Control-Allow-Origin'] = origin;
+      headers['Access-Control-Allow-Credentials'] = 'true';
+    }
+    res.writeHead(200, headers);
+    res.end(`<html><body><a href="/go?callback=http://x.test">go</a><div>${q}</div></body></html>`);
+  });
+
+  try {
+    const scopeDoc = {
+      include: ['127.0.0.1'],
+      exclude: [],
+      allowed_ports: [fixture.port],
+    };
+    const res = await runAdapterScan(
+      'api-full',
+      `${fixture.origin}/`,
+      ['ishastra-authz', 'ishastra-ssrf-oob', 'ishastra-dynamic-validation', 'ishastra-mobile', 'ishastra-cloud-config'],
+      ADAPTER_LIST,
+      { scopeDoc, allowLoopback: true },
+    );
+
+    assert.equal(res.runs['ishastra-authz'].state, 'ok');
+    assert.ok(res.findings.some((f) => f.category === 'authz' && f.cwe === 'CWE-306'));
+    assert.ok(res.findings.some((f) => f.category === 'authz' && f.cwe === 'CWE-290'));
+
+    assert.equal(res.runs['ishastra-ssrf-oob'].state, 'ok');
+    assert.ok(res.findings.some((f) => f.category === 'ssrf-surface' && f.cwe === 'CWE-601'));
+    assert.ok(res.findings.some((f) => f.category === 'ssrf-surface' && f.cwe === 'CWE-918'));
+    assert.match(res.runs['ishastra-ssrf-oob'].detail, /no OOB callback/i);
+
+    assert.equal(res.runs['ishastra-dynamic-validation'].state, 'ok');
+    assert.ok(res.findings.some((f) => f.category === 'cors' && f.severity === 'high'));
+    assert.ok(res.findings.some((f) => f.category === 'cookies'));
+    assert.ok(res.findings.some((f) => f.category === 'xss-hygiene' && f.cwe === 'CWE-79'));
+
+    assert.equal(res.runs['ishastra-mobile'].state, 'ok');
+    assert.ok(res.findings.some((f) => f.category === 'mobile' && f.cwe === 'CWE-319'));
+    assert.match(res.runs['ishastra-mobile'].detail, /manual/i);
+
+    assert.equal(res.runs['ishastra-cloud-config'].state, 'ok');
+    assert.ok(res.findings.some((f) => f.category === 'cloud-config' && f.evidence.includes('/metrics')));
+    assert.ok(res.findings.some((f) => f.category === 'cloud-config' && f.evidence.includes('/config.json')));
+    assert.match(res.runs['ishastra-cloud-config'].detail, /cloud credentials/i);
+
+    // Ensure forbidden header overrides cannot hijack Host
+    await runSafeHttpGet(`${fixture.origin}/`, {
+      allowLoopback: true,
+      headers: { Host: 'evil.example.com', 'X-Safe': 'ok', 'X-Bad': 'a\r\nInjected: 1' },
+    });
+    assert.equal(receivedHostHeader, `127.0.0.1:${fixture.port}`);
+
+    // Out-of-scope target must be blocked on all 5 checks with zero target hits
+    let forbiddenHits = 0;
+    const forbidden = await startFixtureServer((_req, res2) => {
+      forbiddenHits += 1;
+      res2.writeHead(200);
+      res2.end('nope');
+    });
+    try {
+      const blocked = await runAdapterScan(
+        'api-full',
+        `${forbidden.origin}/`,
+        ['ishastra-authz', 'ishastra-ssrf-oob', 'ishastra-dynamic-validation', 'ishastra-mobile', 'ishastra-cloud-config'],
+        ADAPTER_LIST,
+        { scopeDoc, allowLoopback: true },
+      );
+      for (const id of ['ishastra-authz', 'ishastra-ssrf-oob', 'ishastra-dynamic-validation', 'ishastra-mobile', 'ishastra-cloud-config']) {
+        assert.equal(blocked.runs[id].state, 'blocked', `${id} must block out-of-scope target`);
+      }
+      assert.equal(forbiddenHits, 0);
+    } finally {
+      await forbidden.close();
+    }
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('CI security gate workflow removes third-party URLs and uses safe jq payload construction', () => {
+  const workflow = fs.readFileSync('.github/workflows/security-gate.yml', 'utf8');
+  assert.ok(!workflow.includes('prashannaghimire'), 'Must not hardcode third-party URL');
+  assert.ok(workflow.includes('jq -n'), 'Must build JSON safely with jq -n');
+  assert.ok(workflow.includes('ISHASTRA_SERVER_URL secret is required'));
+  assert.ok(workflow.includes('ISHASTRA_API_KEY secret is required'));
+  assert.ok(workflow.includes('has_sarif'));
+});
+
+test('Production config validator warns on unsafe test overrides and missing webhook allowlist', () => {
+  const res = validateProductionConfig({
+    NODE_ENV: 'production',
+    ISHASTRA_API_KEY: 'a'.repeat(32),
+    ISHASTRA_AUDIT_HMAC_KEY: 'b'.repeat(32),
+    ISHASTRA_BUNDLE_SECRET: 'c'.repeat(32),
+    ISHASTRA_LICENSE_SECRET: 'd'.repeat(32),
+    ISHASTRA_PASSPORT_SECRET: 'e'.repeat(32),
+    SQL_HOST: 'db.internal',
+    SQL_DB_NAME: 'ishastra',
+    SQL_USER: 'ishastra_app',
+    SQL_PASSWORD: 'strong-db-password-value',
+    ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1',
+    ISHASTRA_RATE_LIMIT_DISABLED: '1',
+    ISHASTRA_AUDIT_FAILURE_MODE: 'throw',
+  });
+  assert.equal(res.ok, true);
+  assert.ok(res.warnings.some((w) => w.includes('ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE')));
+  assert.ok(res.warnings.some((w) => w.includes('ISHASTRA_RATE_LIMIT_DISABLED')));
+  assert.ok(res.warnings.some((w) => w.includes('ISHASTRA_AUDIT_FAILURE_MODE')));
+  assert.ok(res.warnings.some((w) => w.includes('ISHASTRA_WEBHOOK_ALLOWLIST')));
+});
+
+test('Backup, restore, and Caddy TLS ops templates exist without hardcoded passwords', () => {
+  for (const file of ['scripts/backup-db.sh', 'scripts/restore-db.sh', 'examples/Caddyfile']) {
+    const content = fs.readFileSync(file, 'utf8');
+    assert.ok(content.length > 100, `${file} should be populated`);
+    assert.ok(!/password\s*=\s*['"][^$]/i.test(content), `${file} must not hardcode passwords`);
+  }
+});

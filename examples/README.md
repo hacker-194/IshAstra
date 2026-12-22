@@ -61,5 +61,7 @@ curl -fsS http://127.0.0.1:3000/api/ready
 | `examples/scopes/nepal-bfsi.scope.json` | Regulated Nepal BFSI maintenance-window scope template |
 | `examples/profiles/quick-evidence.json` | Fast CI baseline evidence request payload (`15s` budget) |
 | `examples/profiles/bfsi-api.json` | API & OpenAPI compliance assessment payload (`25s` budget) |
+| `examples/Caddyfile` | Production HTTPS TLS reverse-proxy template forwarding to `127.0.0.1:3000` |
 | `examples/docker-compose.postgres.yml` | Self-contained IshAstra + PostgreSQL 16 local stack |
+| `examples/scripts/pilot-flow-demo.mjs` | Zero-setup localhost end-to-end pilot flow demo (`npm run demo:pilot`) |
 | `examples/scripts/quickstart-demo.mjs` | Zero-dependency Node.js 22 walkthrough script (`npm run demo`) |

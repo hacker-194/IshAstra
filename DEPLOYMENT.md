@@ -76,7 +76,7 @@ Run the preflight check before a pilot or deployment (set `ISHASTRA_BASE_URL` to
 npm run preflight
 ```
 
-Preflight checks Node.js version, production secrets, SQL variables, `firebase-config.json`, the scope file, PostgreSQL connectivity and the 5 tables. If you intentionally use local preview mode, add `-- --allow-insecure` to downgrade secret/database failures to warnings.
+Preflight checks Node.js version, production secrets (plus warnings for unsafe test overrides and empty webhook allowlists), SQL variables, matching `firebase-config.json` / `firebase-applet-config.json` project IDs, the scope file, PostgreSQL connectivity, and the 5 tables. If you intentionally use local preview mode, add `-- --allow-insecure` to downgrade secret/database failures to warnings.
 
 ---
 
@@ -129,12 +129,17 @@ curl -sI https://your-domain.example/ | grep -iE 'content-security-policy|x-fram
 
 1. **Before upgrading**, export a custom-format PostgreSQL backup and store it off-host:
    ```bash
-   pg_dump -h "$SQL_HOST" -U "$SQL_ADMIN_USER" -d "$SQL_DB_NAME" -Fc -f ishastra-backup.dump
+   scripts/backup-db.sh ishastra-backup.dump
    ```
-2. Back up all signing keys (`ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, `ISHASTRA_PASSPORT_SECRET`) and `firebase-config.json` in your secret manager. Rotating signing keys invalidates previously signed offline tokens unless rotated intentionally.
-3. Rehearse a restore (`pg_restore`) into a staging database before trusting backups.
-4. For upgrades, push schema changes (`npx drizzle-kit push --config=src/db/drizzle.config.ts --force`), deploy the reviewed container digest or commit SHA, and verify `/api/ready` and `/api/audit/verify`.
-5. When `NODE_ENV=production`, `server.js` refuses to start if any required secret, placeholder value, or SQL variable is missing. Run `npm run preflight` after configuring `.env`.
+2. Back up all signing keys (`ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, `ISHASTRA_PASSPORT_SECRET`), `firebase-config.json`, and `firebase-applet-config.json` in your secret manager. Rotating signing keys invalidates previously signed offline tokens unless rotated intentionally.
+3. Verify the archive and rehearse a restore into a staging database before trusting backups:
+   ```bash
+   scripts/restore-db.sh --verify ishastra-backup.dump
+   scripts/restore-db.sh ishastra-backup.dump --confirm
+   ```
+4. For HTTPS TLS termination, adapt `examples/Caddyfile` (or your cloud ingress/load balancer) in front of `127.0.0.1:3000`.
+5. For upgrades, push schema changes (`npx drizzle-kit push --config=src/db/drizzle.config.ts --force`), deploy the reviewed container digest or commit SHA, and verify `/api/ready` and `/api/audit/verify`.
+6. When `NODE_ENV=production`, `server.js` refuses to start if any required secret, placeholder value, or SQL variable is missing. Run `npm run preflight` after configuring `.env`.
 
 ## Verified Pilot Test (PostgreSQL)
 

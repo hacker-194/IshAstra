@@ -44,7 +44,7 @@ flowchart TD
     end
 
     subgraph Tier4 ["4. Live Assessment & Compliance Crosswalks"]
-        Scanners["⚡ Live Inspection Suite<br/>(HTTP/TLS · Git/Config · Crawler · OpenAPI · TCP)"]
+        Scanners["⚡ Live Inspection Suite<br/>(10 Built-In Scope-Gated Checks + Optional External Binaries)"]
         Matrix["📋 Compliance Engine<br/>(NTA 2077 · NRB CRG 2023 · NCSP · Asian Frameworks)"]
     end
 
@@ -177,7 +177,7 @@ Open `http://localhost:3000` in your browser. *If PostgreSQL environment variabl
    curl -fsS http://localhost:3000/api/ready
    ```
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for production hardening, backups (`pg_dump`), and TLS termination.
+See [DEPLOYMENT.md](DEPLOYMENT.md) for production hardening, PostgreSQL backup/restore scripts (`scripts/backup-db.sh`, `scripts/restore-db.sh`), and TLS termination (`examples/Caddyfile`).
 
 ---
 
@@ -185,13 +185,18 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for production hardening, backups (`pg_dump`)
 
 | Guide | Description |
 |---|---|
-| [Architecture](ARCHITECTURE.md) | Comprehensive component breakdown, data flow, and database schema |
-| [Deployment Operations](DEPLOYMENT.md) | Environment setup, PostgreSQL migration, Docker Compose, and backups |
+| [Architecture](ARCHITECTURE.md) | Component breakdown, data flow, DB locking, and schema |
+| [Deployment Operations](DEPLOYMENT.md) | Environment setup, PostgreSQL migrations, Docker Compose, backups, and TLS |
 | [Security Policy](SECURITY.md) | Vulnerability disclosure, threat model, and operator hardening checklist |
-| [Claims & Verification](CLAIMS.md) | Implemented controls, partial test coverage, and regulatory disclaimers |
-| [Roadmap](ROADMAP.md) | Beta milestone status and planned Q1/Q2 2027 milestones |
-| [Examples & Profiles](examples/README.md) | Scope JSON files, profile time budgets, and quickstart demo script |
+| [Claims & Verification](CLAIMS.md) | Implemented controls, honest boundaries, and regulatory disclaimers |
+| [Roadmap](ROADMAP.md) | Current Beta `4.0.2` milestones and planned 2027 goals |
+| [Changelog](CHANGELOG.md) | Release history and unreleased changes |
+| [Examples & Profiles](examples/README.md) | Scope JSON files, profile payloads, Caddyfile, and demo scripts |
+| [Contributing](CONTRIBUTING.md) | Development setup, DCO sign-off, quality gates, and key files |
+| [Governance](GOVERNANCE.md) | Roles, decision principles, and release requirements |
+| [Support](SUPPORT.md) | Community channels, supported runtime matrix, and issue template notes |
 | [Acceptable Use Policy](ACCEPTABLE_USE.md) | Mandatory rules of engagement for authorized security testing |
+| [Privacy & Terms](docs/legal/privacy.md) | Open-source [privacy notice](docs/legal/privacy.md) and [terms summary](docs/legal/terms.md) |
 
 ---
 

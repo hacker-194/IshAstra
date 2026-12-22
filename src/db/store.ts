@@ -354,3 +354,65 @@ export async function appendAuditTransactional(
   }
 }
 
+const SCHEDULER_LOCK_ID = 748292;
+
+/**
+ * Atomically claims a queued job in PostgreSQL so two replicas cannot execute
+ * the same queued assessment concurrently. Returns true in non-SQL mode.
+ */
+export async function tryClaimQueuedJob(jobId: string): Promise<boolean> {
+  if (!pool) return true;
+  try {
+    const res = await pool.query(
+      `UPDATE workspace_records
+          SET data = jsonb_set(
+                jsonb_set(data, '{state}', '"running"'::jsonb, true),
+                '{updated_at}',
+                to_jsonb(floor(extract(epoch from now()))::bigint),
+                true
+              ),
+              updated_at = NOW()
+        WHERE collection = 'jobs'
+          AND record_id = $1
+          AND COALESCE(data->>'state', '') = 'queued'
+      RETURNING record_id`,
+      [jobId],
+    );
+    return (res.rowCount || 0) > 0;
+  } catch (error) {
+    throw sanitizeDbError(`tryClaimQueuedJob(${jobId})`, error);
+  }
+}
+
+/**
+ * Runs a scheduler tick while holding a PostgreSQL session advisory lock on a
+ * single checked-out client connection, preventing duplicate scheduled scans
+ * across multiple replicas.
+ */
+export async function withSchedulerLock<T>(
+  fn: () => Promise<T>,
+): Promise<{ acquired: boolean; result?: T }> {
+  if (!pool) {
+    return { acquired: true, result: await fn() };
+  }
+  const client = await pool.connect();
+  let acquired = false;
+  try {
+    const lockRes = await client.query<{ locked: boolean }>(
+      'SELECT pg_try_advisory_lock($1) AS locked',
+      [SCHEDULER_LOCK_ID],
+    );
+    acquired = Boolean(lockRes.rows[0]?.locked);
+    if (!acquired) {
+      return { acquired: false };
+    }
+    const result = await fn();
+    return { acquired: true, result };
+  } finally {
+    if (acquired) {
+      await client.query('SELECT pg_advisory_unlock($1)', [SCHEDULER_LOCK_ID]).catch(() => {});
+    }
+    client.release();
+  }
+}
+

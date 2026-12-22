@@ -45,7 +45,9 @@ Run before opening a pull request:
 ```bash
 npm run lint
 npm test
-npm run demo   # against a running local server
+npm run demo:pilot
+npm run preflight   # when PostgreSQL and .env are configured
+npm run demo        # against a running local server
 ```
 
 CI (`.github/workflows/ci.yml`) also verifies:
@@ -57,8 +59,9 @@ CI (`.github/workflows/ci.yml`) also verifies:
 ## Architecture & Security Standards
 
 ### Never
-- Bypass `checkScopeGate()` before creating or running an assessment
-- Fetch user-supplied URLs without `validateExternalUrl()` and DNS private-IP validation (`runSafeHeaderProbe()`)
+- Bypass `checkScopeGate()`, `withScopedNetworkPolicy()`, or the scoped egress proxy before opening outbound connections
+- Fetch user-supplied URLs without `validateExternalUrl()` and DNS private-IP validation (`runSafeHeaderProbe()` / `runSafeHttpGet()`)
+- Report `ok` or `completed` when zero probes could reach the target (return `unreachable`)
 - Construct raw SQL strings or use `DATABASE_URL` instead of parameterized Drizzle queries (`src/db/store.ts`)
 - Store auth tokens or API keys in `localStorage` / `sessionStorage` or expose secrets in API responses
 - Add `window.alert`, `window.confirm`, `window.prompt`, or `window.open` in frontend code
@@ -73,16 +76,16 @@ CI (`.github/workflows/ci.yml`) also verifies:
 
 | Area | Files |
 |---|---|
-| Express API & Scope Gate | `server.js`, `lib/scope_gate.js`, `lib/ssrf_guard.js`, `scope.example.json` |
-| Adapters & RBAC Permissions | `lib/adapters.js`, `lib/permissions.js` |
-| Compliance Frameworks & Verifier | `lib/compliance.js` |
+| Express API, CLI & Scope Gate | `server.js`, `bin/ishastra.mjs`, `lib/scope_gate.js`, `lib/config.js`, `scope.example.json` |
+| Network Egress, SSRF & Scanner | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, `lib/network_guard.js`, `lib/network_guard_preload.mjs`, `lib/scanner.js` |
+| Adapters, Job Queue & RBAC | `lib/adapters.js`, `lib/job_queue.js`, `lib/permissions.js` |
+| Compliance & Signed Reports | `lib/compliance.js`, `lib/executive_report.js` |
 | TOTP MFA, Rate Limits & SIEM Audit | `lib/mfa.js`, `lib/rate_limit.js`, `lib/audit_chain.js` |
-| Licensing & Commercial Tiers | `lib/licensing.js` |
-| Trust Passport, Roll-Call & Permits | `lib/trust_network.js` |
+| Licensing & Trust Network | `lib/licensing.js`, `lib/trust_network.js` |
 | PostgreSQL Schema & Store | `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `src/db/drizzle.config.ts` |
-| Firebase Auth Integration | `src/lib/firebase-admin.ts`, `public/auth.js`, `firebase-config.json` |
-| Bilingual SPA Frontend | `public/index.html`, `public/app.js`, `public/styles.css`, `public/design-tokens.css` |
-| Runnable Examples & Tests | `examples/`, `tests/` |
+| Firebase Auth Integration | `src/lib/firebase-admin.ts`, `public/auth.js`, `firebase-config.json`, `firebase-applet-config.json` |
+| Bilingual SPA Frontend | `public/index.html`, `public/app.js`, `public/executive-report.js`, `public/styles.css`, `public/design-tokens.css` |
+| Ops Scripts, Examples & Tests | `scripts/`, `examples/`, `tests/` |
 | Container & CI/Release Workflows | `Dockerfile`, `docker-compose.yml`, `.github/workflows/` |
 
 ## Looking for a Starter Task?

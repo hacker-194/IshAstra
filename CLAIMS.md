@@ -1,6 +1,6 @@
 # Claims and Verification Status
 
-**Version:** 4.0.2 · **Last updated:** 2026-12-21
+**Version:** 4.0.2 · **Last updated:** 2026-12-22
 
 This document explicitly states **what IshAstra proves** and **what it does not prove**. It is written for bank CISOs, auditors, regulators, and partners evaluating IshAstra for Nepal and Asian markets.
 
@@ -34,7 +34,7 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 |---|---|---|
 | Default-deny Scope Gate matching hostname, wildcards, exclusions, `allowed_ports`, `expires_at`, and policy revocation | IMPLEMENTED (Runtime) | Exposed in `GET /api/scope`, `POST /api/scope`, `POST /api/scope/check`, `POST /api/passports/:id/probe` (`403`), and restart queue recovery. |
 | Scope-gated assessment creation returning HTTP `403` on out-of-scope targets & fail-closed `503` on audit failure | IMPLEMENTED (Runtime) | Audit commit (`assessment_started`/`assessment_queued`) runs before any outbound connection; denials emit `scope_gate_denied`. |
-| Runtime network guard, scoped egress proxy, and external scanner containment | PARTIAL | Built-in live HTTP/TCP checks run DNS-pinned under Node runtime socket/DNS/`fetch` hooks (`lib/network_guard.js`). `nuclei`, `nikto`, and `sqlmap` are wired to `lib/egress_proxy.js` (blocking out-of-scope destinations and redirects with `403`), and `nmap` uses `-n` against the validated IP. Because `nmap`/`nuclei`/`nikto`/`sqlmap` and `docker` are absent in this sandbox, upstream binaries were tested via local proxy + preload child subprocess + `runBinary` harnesses; OS-level containment of arbitrary native sockets requires Linux network namespaces or `scripts/egress-firewall.sh` (`CAP_NET_ADMIN`). Five adapters remain `unavailable`. |
+| Runtime network guard, scoped egress proxy, and external scanner containment | PARTIAL | Built-in live checks (HTTP headers, crawl, git exposure, OpenAPI, authz differential, SSRF/redirect surface, dynamic validation, mobile deep-link well-known files, cloud/runtime config exposure, TCP banner) run DNS-pinned under Node runtime socket/DNS/`fetch` hooks (`lib/network_guard.js`). `nuclei`, `nikto`, and `sqlmap` are wired to `lib/egress_proxy.js`, and `nmap` uses `-n` against the validated IP. Because `nmap`/`nuclei`/`nikto`/`sqlmap` and `docker` are absent in this sandbox, upstream binaries were tested via local proxy + preload child subprocess + `runBinary` harnesses; OS-level containment of arbitrary native sockets requires Linux network namespaces or `scripts/egress-firewall.sh` (`CAP_NET_ADMIN`). OOB SSRF callbacks, APK/IPA binary manifest parsing, and AWS/Azure/GCP IAM API audits still require external tooling/credentials. |
 
 ### 2. Persistence, Identity & Multi-User Access
 | Claim | Status | Notes |
@@ -43,7 +43,7 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 | Firebase Google Sign-In & Bearer API key enforcement | IMPLEMENTED (Runtime) | `src/lib/firebase-admin.ts` verifies ID tokens server-side. Issued API keys are stored as SHA-256 hashes (raw secret shown once at creation; legacy plaintext keys migrate on first use). Unknown Firebase users get a personal non-admin workspace; admin workspace access requires `ISHASTRA_ADMIN_EMAILS` or a workspace `owner_email` match. Optional `ISHASTRA_ALLOWED_EMAILS` / `ISHASTRA_ALLOWED_DOMAINS` restrict sign-in. |
 | Tenant isolation & admin-only platform routes | IMPLEMENTED (Runtime) | Jobs, findings, assets, policies, scopes, passports, roll-calls, permits, evidence, PTaaS reviews, orgs, API keys, orders, and audit reads are scoped to the caller's workspace (or workspace membership); platform settings, tenants, integrations, partners, license keys, and workspace reset require an admin workspace. Org memberships enforce minimum roles (`team_lead` / `org_admin`) and `canAssignRole`. |
 | Plan-tier enforcement | IMPLEMENTED (Runtime) | Each workspace has a tier (`free`, `standard`, `pro`, `enterprise`, `unlimited`) mapped to `COMMERCIAL_PLANS` entitlements: compliance pack export, roll-calls, permits, and integrations need `standard`+, PTaaS review queue needs `pro`+, white-label partners need `enterprise`+. Assessment creation enforces `max_targets` per tier and returns HTTP `402` at the limit. Seat and tenant-count limits are not enforced automatically. |
-| Multi-region active/active PostgreSQL HA clustering | ROADMAP / UNVERIFIED | Current tested baseline is single-host Cloud SQL / PostgreSQL. |
+| Multi-replica locking & HA database clustering | PARTIAL | PostgreSQL transactional audit locking (`pg_advisory_xact_lock`), atomic queued-job claiming (`tryClaimQueuedJob`), and scheduler advisory locking (`pg_try_advisory_lock`) are implemented. Multi-region active/active PostgreSQL HA clustering remains unverified. |
 
 ### 3. Compliance Mapping Accuracy (Nepal & Asia)
 | Claim | Status | Notes |

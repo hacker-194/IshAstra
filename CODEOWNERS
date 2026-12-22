@@ -5,14 +5,17 @@
 # Default: everything needs a maintainer review.
 * @hacker-194
 
-# Core API, authorization scope gate, and domain engines
+# Core API, authorization scope gate, CLI, and domain engines
 /server.js @hacker-194
+/bin/ @hacker-194
 /lib/ @hacker-194
+/scripts/ @hacker-194
 /scope.example.json @hacker-194
 
 # Database schema, persistence, and Firebase authentication
 /src/ @hacker-194
 /firebase-config.json @hacker-194
+/firebase-applet-config.json @hacker-194
 
 # Frontend SPA
 /public/ @hacker-194

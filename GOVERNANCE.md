@@ -14,7 +14,7 @@ IshAstra is governed transparently so contributors, auditors, and pilot organiza
 
 - **Default-Deny Authorization First**: Changes touching `checkScopeGate()`, `validateExternalUrl()`, `runSafeHeaderProbe()`, `runSafeHttpGet()`, `lib/egress_proxy.js`, `lib/network_guard.js`, `lib/scanner.js`, auth middleware (`server.js`), or persistence boundaries (`src/db/store.ts`) require explicit maintainer review and verification tests.
 - **Honest Claims**: No capability is marked `IMPLEMENTED` in [CLAIMS.md](CLAIMS.md) or [README.md](README.md) unless working code and verification checks exist in the repository.
-- **Scope Discipline**: IshAstra focuses on authorized assessment orchestration, compliance evidence, vendor Trust Passports, emergency roll-calls, and Safe-Harbor testing permits.
+- **Scope Discipline**: IshAstra focuses on authorized assessment orchestration, compliance evidence, vendor Trust Passports, and Safe-Harbor testing permits.
 
 ## Pull Request & Release Gates
 
@@ -33,7 +33,7 @@ Never report vulnerabilities in public issues. Follow [SECURITY.md](SECURITY.md)
 
 ## Licensing & Sustainability
 
-The core codebase in this repository is licensed under **Apache-2.0** ([LICENSE](LICENSE)). Commercial deployment tiers, partner white-labeling, offline license signing (`lib/licensing.js`), and PTaaS review workflows are built transparently into the platform to support regulated BFSI, telecom, and partner deployments.
+The core codebase in this repository is licensed under **Apache-2.0** ([LICENSE](LICENSE)). PTaaS review workflows and workspace target quotas are built transparently into the platform to support regulated BFSI and telecom deployments.
 
 ---
 

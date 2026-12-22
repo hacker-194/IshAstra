@@ -1,25 +1,57 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ishastra-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SQL_DB_NAME:-ishastra}
+      POSTGRES_USER: ${SQL_USER:-ishastra_app}
+      POSTGRES_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set in .env}
+    volumes:
+      - ishastra-pgdata:/var/lib/postgresql/data
+    networks:
+      - ishastra-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SQL_USER:-ishastra_app} -d ${SQL_DB_NAME:-ishastra}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+
   ishastra:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: ishastra-app
     image: ishastra:4.0.2
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "127.0.0.1:3000:3000"
     environment:
       NODE_ENV: production
       PORT: "3000"
-      ISHASTRA_API_KEY: ${ISHASTRA_API_KEY:-}
-      ISHASTRA_AUDIT_HMAC_KEY: ${ISHASTRA_AUDIT_HMAC_KEY:-}
-      ISHASTRA_BUNDLE_SECRET: ${ISHASTRA_BUNDLE_SECRET:-}
-      ISHASTRA_LICENSE_SECRET: ${ISHASTRA_LICENSE_SECRET:-}
-      ISHASTRA_PASSPORT_SECRET: ${ISHASTRA_PASSPORT_SECRET:-}
-      ISHASTRA_SCOPE_FILE: ${ISHASTRA_SCOPE_FILE:-/app/scope.example.json}
-      SQL_HOST: ${SQL_HOST:-}
-      SQL_DB_NAME: ${SQL_DB_NAME:-}
-      SQL_USER: ${SQL_USER:-}
-      SQL_PASSWORD: ${SQL_PASSWORD:-}
+      ISHASTRA_API_KEY: ${ISHASTRA_API_KEY:?ISHASTRA_API_KEY must be set in .env}
+      ISHASTRA_AUDIT_HMAC_KEY: ${ISHASTRA_AUDIT_HMAC_KEY:?ISHASTRA_AUDIT_HMAC_KEY must be set in .env}
+      ISHASTRA_BUNDLE_SECRET: ${ISHASTRA_BUNDLE_SECRET:?ISHASTRA_BUNDLE_SECRET must be set in .env}
+      ISHASTRA_PASSPORT_SECRET: ${ISHASTRA_PASSPORT_SECRET:?ISHASTRA_PASSPORT_SECRET must be set in .env}
+      ISHASTRA_ALLOWED_DOMAINS: ${ISHASTRA_ALLOWED_DOMAINS:-}
+      ISHASTRA_ALLOWED_EMAILS: ${ISHASTRA_ALLOWED_EMAILS:-}
+      ISHASTRA_ADMIN_EMAILS: ${ISHASTRA_ADMIN_EMAILS:-}
+      ISHASTRA_SCOPE_FILE: ${ISHASTRA_SCOPE_FILE:-}
+      ISHASTRA_REQUIRE_APPROVAL: ${ISHASTRA_REQUIRE_APPROVAL:-0}
+      ISHASTRA_ERROR_WEBHOOK_URL: ${ISHASTRA_ERROR_WEBHOOK_URL:-}
+      SQL_HOST: ${SQL_HOST:-postgres}
+      SQL_PORT: ${SQL_PORT:-5432}
+      SQL_DB_NAME: ${SQL_DB_NAME:-ishastra}
+      SQL_USER: ${SQL_USER:-ishastra_app}
+      SQL_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set in .env}
+      SQL_SSL: ${SQL_SSL:-false}
+    networks:
+      - ishastra-net
     restart: unless-stopped
     stop_grace_period: 15s
     read_only: true
@@ -34,4 +66,32 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 15s
+
+  backup:
+    image: postgres:16-alpine
+    profiles: ["backup"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SQL_HOST: postgres
+      SQL_PORT: "5432"
+      SQL_DB_NAME: ${SQL_DB_NAME:-ishastra}
+      SQL_USER: ${SQL_USER:-ishastra_app}
+      SQL_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set in .env}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./scripts:/scripts:ro
+      - ishastra-backups:/backups
+    networks:
+      - ishastra-net
+    entrypoint: ["sh", "-c", "bash /scripts/backup-db.sh /backups/ishastra-$$(date -u +%Y%m%dT%H%M%SZ).dump"]
+
+volumes:
+  ishastra-pgdata:
+  ishastra-backups:
+
+networks:
+  ishastra-net:
+    driver: bridge

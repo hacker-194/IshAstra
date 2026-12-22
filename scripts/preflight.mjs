@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import { REQUIRED_SQL_VARS, validateProductionConfig } from '../lib/config.js';
+import { checkFirebaseDomainConfig } from '../lib/auth_guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -32,36 +33,34 @@ async function main() {
     for (const e of config.errors) fail(e);
   }
 
-  let fbProjectId = '';
-  try {
-    const fb = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase-config.json'), 'utf-8'));
-    const missing = ['projectId', 'apiKey', 'authDomain', 'oAuthClientId'].filter((k) => !String(fb[k] || '').trim());
-    if (missing.length) fail(`firebase-config.json is missing: ${missing.join(', ')}`);
-    else {
-      fbProjectId = String(fb.projectId).trim();
-      ok(`firebase-config.json present (project ${fbProjectId})`);
-    }
-  } catch (err) {
-    fail(`firebase-config.json cannot be read: ${err.message}`);
-  }
-
   try {
     const fbApplet = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase-applet-config.json'), 'utf-8'));
-    const appletPid = String(fbApplet.projectId || '').trim();
-    if (!appletPid) fail('firebase-applet-config.json is missing projectId');
-    else if (fbProjectId && appletPid !== fbProjectId) fail(`firebase-applet-config.json projectId (${appletPid}) does not match firebase-config.json (${fbProjectId})`);
-    else ok(`firebase-applet-config.json present (project ${appletPid})`);
+    const missing = ['projectId', 'apiKey', 'authDomain', 'oAuthClientId'].filter((k) => !String(fbApplet[k] || '').trim());
+    if (missing.length) fail(`firebase-applet-config.json is missing: ${missing.join(', ')}`);
+    else ok(`firebase-applet-config.json present (project ${String(fbApplet.projectId).trim()})`);
+    const domainCheck = checkFirebaseDomainConfig(fbApplet, { ...process.env, NODE_ENV: process.env.NODE_ENV || 'production' });
+    for (const w of domainCheck.warnings) warn(w);
+    if (!domainCheck.ok) {
+      for (const e of domainCheck.errors) {
+        if (allowInsecure) warn(`(allowed by --allow-insecure) ${e}`);
+        else fail(e);
+      }
+    }
   } catch (err) {
     fail(`firebase-applet-config.json cannot be read: ${err.message}`);
   }
 
-  const scopeFile = process.env.ISHASTRA_SCOPE_FILE || 'scope.example.json';
-  try {
-    const scope = JSON.parse(fs.readFileSync(path.resolve(ROOT, scopeFile), 'utf-8'));
-    if (!Array.isArray(scope.include) || scope.include.length === 0) fail(`scope file ${scopeFile} has no include hosts`);
-    else ok(`scope file loaded (${scopeFile}, ${scope.include.length} include pattern(s))`);
-  } catch (err) {
-    fail(`scope file ${scopeFile} cannot be read: ${err.message}`);
+  const scopeFile = String(process.env.ISHASTRA_SCOPE_FILE || '').trim();
+  if (!scopeFile) {
+    warn('ISHASTRA_SCOPE_FILE is not set; workspace starts default-deny until scope is approved');
+  } else {
+    try {
+      const scope = JSON.parse(fs.readFileSync(path.resolve(ROOT, scopeFile), 'utf-8'));
+      if (!Array.isArray(scope.include) || scope.include.length === 0) fail(`scope file ${scopeFile} has no include hosts`);
+      else ok(`scope file loaded (${scopeFile}, ${scope.include.length} include pattern(s))`);
+    } catch (err) {
+      fail(`scope file ${scopeFile} cannot be read: ${err.message}`);
+    }
   }
 
   const sqlConfigured = REQUIRED_SQL_VARS.every((k) => String(process.env[k] || '').trim());
@@ -88,7 +87,7 @@ async function main() {
       );
       const found = new Set(res.rows.map((r) => r.table_name));
       const missing = tables.filter((t) => !found.has(t));
-      if (missing.length) fail(`database is missing tables: ${missing.join(', ')} (run npx drizzle-kit push --config=src/db/drizzle.config.ts --force)`);
+      if (missing.length) fail(`database is missing tables: ${missing.join(', ')} (run npm run db:migrate)`);
       else ok(`database tables present (${tables.length}/${tables.length})`);
     } catch (err) {
       fail(`PostgreSQL check failed: ${err.message}`);

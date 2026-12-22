@@ -6,6 +6,7 @@
  * 3. Block an out-of-scope local target (and verify 0 connections reached it)
  * 4. Export a signed executive report + evidence bundle, verify signatures & tamper detection, and verify the audit hash chain
  */
+import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,7 +60,7 @@ export async function runPilotFlowDemo({ silent = false } = {}) {
   });
 
   const port = String(4700 + Math.floor(Math.random() * 500));
-  const apiKey = 'ishastra_pilot_demo_key_2026_!@#$';
+  const apiKey = `ishastra_demo_${crypto.randomBytes(16).toString('hex')}`;
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['--import', 'tsx/esm', 'server.js'], {
     cwd: ROOT_DIR,
@@ -67,8 +68,8 @@ export async function runPilotFlowDemo({ silent = false } = {}) {
       ...process.env,
       PORT: port,
       ISHASTRA_API_KEY: apiKey,
-      ISHASTRA_BUNDLE_SECRET: 'pilot-demo-bundle-secret-32bytes!',
-      ISHASTRA_AUDIT_HMAC_KEY: 'pilot-demo-audit-hmac-secret-32b!',
+      ISHASTRA_BUNDLE_SECRET: crypto.randomBytes(24).toString('hex'),
+      ISHASTRA_AUDIT_HMAC_KEY: crypto.randomBytes(24).toString('hex'),
       ISHASTRA_RATE_LIMIT_DISABLED: '1',
       ISHASTRA_EXTERNAL_SCANNERS: '0',
       ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1',

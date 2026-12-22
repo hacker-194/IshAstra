@@ -15,13 +15,14 @@
   "files": [
     "bin/",
     "lib/",
+    "routes/",
     "src/",
+    "drizzle/",
     "public/",
     "scripts/",
     "examples/",
     "server.js",
     "scope.example.json",
-    "firebase-config.json",
     "firebase-applet-config.json",
     "LICENSE",
     "NOTICE",
@@ -39,9 +40,10 @@
     "start": "node --import tsx/esm server.js",
     "demo": "node examples/scripts/quickstart-demo.mjs",
     "demo:pilot": "node examples/scripts/pilot-flow-demo.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
     "preflight": "node scripts/preflight.mjs",
     "test": "node --test tests/*.test.js",
-    "lint": "node --check server.js && node --check bin/ishastra.mjs && node --check examples/scripts/pilot-flow-demo.mjs && node --check lib/adapters.js && node --check lib/env.js && node --check lib/permissions.js && node --check lib/compliance.js && node --check lib/mfa.js && node --check lib/licensing.js && node --check lib/trust_network.js && node --check lib/scope_gate.js && node --check lib/ssrf_guard.js && node --check lib/egress_proxy.js && node --check lib/network_guard.js && node --check lib/network_guard_preload.mjs && node --check lib/scanner.js && node --check lib/job_queue.js && node --check lib/config.js && node --check lib/audit_chain.js && node --check lib/rate_limit.js && node --check lib/executive_report.js && node --check scripts/preflight.mjs && node --check public/auth.js && node --check public/app.js && node --check public/executive-report.js"
+    "lint": "eslint . && tsc --noEmit"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
@@ -51,7 +53,11 @@
     "tsx": "^4.23.16"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/pg": "^8.23.1",
-    "drizzle-kit": "^0.31.11"
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "typescript": "^7.1.2"
   }
 }

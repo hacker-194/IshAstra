@@ -1,5 +1,5 @@
 {
-  "target": "https://uat-portal.bank-example.com.np",
+  "target": "https://uat-portal.example.test",
   "profile": "api",
   "priority": "high"
 }

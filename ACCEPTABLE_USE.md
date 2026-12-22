@@ -4,7 +4,7 @@ IshAstra is a security assessment and audit-evidence platform built exclusively 
 
 ## Authorization Is Yours to Obtain
 
-- You must hold explicit, documented written permission from the owner of every domain, IP address, or application before running an assessment or configuring it in `scope.example.json` (`ISHASTRA_SCOPE_FILE`).
+- You must hold explicit, documented written permission from the owner of every domain, IP address, or application before running an assessment or configuring it in your scope file (`ISHASTRA_SCOPE_FILE`) or via `/api/scope`.
 - A scope document or Safe-Harbor Digital Testing Permit (`PERMIT.*`) is a **technical and operational control**, not independent legal authority if issued without the asset owner's consent.
 - If authorization is ambiguous or expired, stop immediately.
 
@@ -18,7 +18,7 @@ IshAstra is a security assessment and audit-evidence platform built exclusively 
 
 ## Operator Responsibilities
 
-- Safeguard `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, `ISHASTRA_PASSPORT_SECRET`, PostgreSQL credentials, and collected evidence packs.
+- Safeguard `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_PASSPORT_SECRET`, PostgreSQL credentials, and collected evidence packs.
 - Review and redact sensitive evidence before sharing compliance dossiers or Trust Passports externally.
 - Keep dependencies and container images patched; report vulnerabilities privately per [SECURITY.md](SECURITY.md).
 

@@ -102,7 +102,7 @@ test('Tenant isolation: overview audit_events, audit verify count, compliance pa
       });
     }
     const keyA = await (await fetch(`${baseUrl}/api/auth/api-keys`, {
-      method: 'POST', headers: adminHeaders, body: JSON.stringify({ name: 'key-a', tenant_id: 'iso-a' }),
+      method: 'POST', headers: adminHeaders, body: JSON.stringify({ name: 'key-a', tenant_id: 'iso-a', role: 'approver' }),
     })).json();
     const keyB = await (await fetch(`${baseUrl}/api/auth/api-keys`, {
       method: 'POST', headers: adminHeaders, body: JSON.stringify({ name: 'key-b', tenant_id: 'iso-b' }),

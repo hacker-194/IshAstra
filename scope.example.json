@@ -1,52 +1,23 @@
 {
   "version": 2,
-  "program": "NRB Compliance Assessment - Sample Bank",
-  "authorized_by": "Chief Information Security Officer",
-  "authorization_ref": "NRB-DIR-SEC-2024-001",
+  "program": "Example Authorized Security Assessment (Template)",
+  "authorized_by": "REPLACE_WITH_APPROVER_NAME_AND_ROLE",
+  "authorization_ref": "REPLACE-WITH-SIGNED-AUTH-REF",
   "include": [
-    "*.prashannaghimire.info.np",
-    "prashannaghimire.info.np",
-    "www.prashannaghimire.info.np",
-    "*.examplebank.com",
-    "api.examplebank.com",
-    "mobile.examplebank.com",
-    "ibank.examplebank.com"
+    "app.example.test",
+    "api.example.test",
+    "*.staging.example.test"
   ],
   "exclude": [
-    "test.examplebank.com",
-    "dev.examplebank.com",
-    "staging.examplebank.com"
+    "admin.staging.example.test",
+    "prod.example.test"
   ],
-  "authorized_networks": [
-    "10.0.0.0/8",
-    "172.16.0.0/12"
-  ],
-  "allowed_ports": [80, 443, 8443, 9443],
+  "authorized_networks": [],
+  "allowed_ports": [443],
   "allow_broad_networks": false,
-  "auth": {
-    "users": [
-      {
-        "id": "test-user",
-        "cookies": [
-          {"name": "sessionid", "value": "abc123"},
-          {"name": "csrftoken", "value": "xyz789"}
-        ],
-        "headers": {
-          "X-Custom-Header": "custom-value"
-        },
-        "bearer": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-      }
-    ]
-  },
-  "collab": {
-    "host": "canary.examplebank.com",
-    "port": 0
-  },
-  "expires_at": "2099-12-31T23:59:59Z",
+  "expires_at": "2026-12-31T23:59:59Z",
   "metadata": {
-    "engagement_type": "pentest",
-    "compliance_frameworks": "NRB,NTA,NCSP",
-    "scope_creator": "ishastra scope editor",
-    "tenant_id": "sample-bank"
+    "engagement_type": "authorized_assessment",
+    "tenant_id": "example-tenant"
   }
 }

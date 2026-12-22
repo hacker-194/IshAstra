@@ -1,18 +1,18 @@
 # IshAstra Architecture
 
-IshAstra is an **authorization-first security assessment, audit-evidence, and supply-chain readiness platform** that enforces default-deny scope gates, records tamper-evident audit chains in PostgreSQL, and exports regulatory compliance packs, Trust Passports, emergency roll-call dossiers, and Safe-Harbor testing permits.
+IshAstra is an **authorization-first security assessment, audit-evidence, and supply-chain readiness platform** that enforces default-deny scope gates, records tamper-evident audit chains in PostgreSQL, and exports regulatory compliance packs, Trust Passports, and Safe-Harbor testing permits.
 
 ## Active Runtime Architecture (Node.js 22 / Express 5 / PostgreSQL)
 
 | Layer | Files | Responsibility |
 |---|---|---|
-| **API Server & Scope Gate** | `server.js`, `bin/ishastra.mjs`, `lib/scope_gate.js`, `scope.example.json` | Express 5 REST API on port `3000`, CLI entrypoint (`start`/`demo`/`preflight`), default-deny Scope Gate (`include`/`exclude`, `allowed_ports`, `expires_at`, policy revocation), security headers (CSP, `X-Frame-Options`, `Permissions-Policy`, `COOP`, `nosniff`, `Referrer-Policy`, HSTS on HTTPS, `no-store` on APIs), fail-closed audit gating, and graceful `SIGTERM`/`SIGINT` shutdown. |
+| **API Server & Scope Gate** | `server.js`, `bin/ishastra.mjs`, `lib/scope_gate.js` | Express 5 REST API on port `3000`, CLI entrypoint (`start`/`demo`/`preflight`), default-deny Scope Gate (`include`/`exclude`, `allowed_ports`, `expires_at`, strict policy narrowing, server-generated policy IDs, policy revocation), security headers (CSP, `X-Frame-Options`, `Permissions-Policy`, `COOP`, `nosniff`, `Referrer-Policy`, HSTS on HTTPS, `no-store` on APIs), fail-closed audit gating, and graceful `SIGTERM`/`SIGINT` shutdown. |
 | **Network Egress & Scanner Sandbox** | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, `lib/network_guard.js`, `lib/network_guard_preload.mjs`, `lib/scanner.js`, `scripts/egress-firewall.sh` | Pinned DNS probes, scoped HTTP/CONNECT egress proxy with out-of-scope redirect interception (`403`), Node runtime socket/DNS/`fetch` Policy hooks (`AsyncLocalStorage` + child preload), 10 live non-destructive built-in checks, `nmap -n`, `nuclei -dr`, `sqlmap --ignore-redirects`, and an operator Linux/Docker `iptables` firewall template. |
-| **Durable Queue & Database Persistence** | `lib/job_queue.js`, `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `src/db/drizzle.config.ts`, `scripts/backup-db.sh`, `scripts/restore-db.sh` | Drizzle ORM backed by `pg.Pool` (`SQL_*`), atomic queued-job claiming (`tryClaimQueuedJob`), advisory scheduler lock (`withSchedulerLock`), local queue snapshots (`ISHASTRA_JOB_QUEUE_FILE`), startup recovery with scope/revocation revalidation, `AbortController` live job cancellation, and backup/restore scripts. |
-| **Identity, Tenant Isolation & MFA** | `src/lib/firebase-admin.ts`, `public/auth.js`, `lib/mfa.js`, `lib/permissions.js`, `firebase-config.json`, `firebase-applet-config.json` | Firebase Admin ID token verification, SHA-256-hashed Bearer API keys, per-workspace RFC 6238 TOTP MFA with `scrypt`-hashed recovery codes, and workspace-isolated jobs, findings, audit reads, compliance counts, and retest credits. |
-| **Compliance & Signed Reports** | `lib/compliance.js`, `lib/executive_report.js`, `lib/audit_chain.js` | Source-aligned NTA Byelaw 2077, NRB CRG 2023, NCSP 2023, and 7 Asian frameworks plus canonical-JSON HMAC-signed evidence bundles and executive audit reports (`/api/reports/executive/verify`). |
-| **Trust Network & Permits** | `lib/trust_network.js` | Trust Passport (`PASSPORT.*`) due-care scoring/signing, SSRF-blocked safe header probes, 6-Hour Emergency Roll-Call (`ATTEST.*`) coordination, regulator dossier exports, and Safe-Harbor Digital Testing Permits (`PERMIT.*`) with persisted kill-switch revocation. |
-| **Licensing, Ops & Web Frontend** | `lib/licensing.js`, `examples/Caddyfile`, `public/index.html`, `public/app.js`, `public/auth.js`, `public/executive-report.js`, `public/styles.css`, `public/design-tokens.css` | Commercial tiers (NPR/USD), offline HMAC licenses, Caddy TLS reverse-proxy template, and bilingual English / नेपाली (`इशअस्त्र`) SPA with print-ready Trust Passport certificates. |
+| **Durable Queue & Database Persistence** | `lib/job_queue.js`, `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `src/db/drizzle.config.ts`, `scripts/backup-db.sh`, `scripts/restore-db.sh` | Drizzle ORM backed by `pg.Pool` (`SQL_*`), atomic queued-job claiming (`tryClaimQueuedJob`), advisory scheduler lock (`withSchedulerLock`), local queue snapshots with signed audit checkpoints (`ISHASTRA_JOB_QUEUE_FILE`), startup recovery with scope/revocation revalidation, `AbortController` live job cancellation, and backup/restore scripts. |
+| **Identity, Tenant Isolation & MFA** | `src/lib/firebase-admin.ts`, `public/auth.js`, `lib/mfa.js`, `lib/permissions.js`, `firebase-applet-config.json` | Firebase Admin ID token verification (requiring verified emails and production sign-in allowlists), SHA-256-hashed Bearer API keys with least-privilege roles (`viewer`, `operator`, `approver`, `admin`), per-workspace RFC 6238 TOTP MFA with `scrypt`-hashed recovery codes, and workspace-isolated jobs, findings, audit reads, compliance counts, and retest credits. |
+| **Compliance & Signed Reports** | `lib/compliance.js`, `lib/executive_report.js`, `lib/audit_chain.js` | Source-aligned NTA Byelaw 2077, NRB CRG 2023, NCSP 2023, and 7 Asian frameworks plus canonical-JSON HMAC-signed evidence bundles, executive audit reports (`/api/reports/executive/verify`), and signed audit checkpoints verified from PostgreSQL via keyset pagination. |
+| **Trust Network & Permits** | `lib/trust_network.js` | Trust Passport (`PASSPORT.*`) due-care scoring/signing, SSRF-blocked safe header probes, and Safe-Harbor Digital Testing Permits (`PERMIT.*`) with persisted kill-switch revocation. |
+| **Ops & Web Frontend** | `examples/Caddyfile`, `public/index.html`, `public/app.js`, `public/auth.js`, `public/executive-report.js`, `public/styles.css`, `public/design-tokens.css` | Caddy TLS reverse-proxy template and bilingual English / नेपाली (`इशअस्त्र`) SPA with print-ready Trust Passport certificates. |
 
 ## System Data Flow
 
@@ -38,7 +38,7 @@ flowchart TD
 |---|---|
 | `users` | Authenticated operator identities (`uid`, `email`, `display_name`, `role`, timestamps). |
 | `workspace_state` | Key/value JSONB singletons (`platform_settings`, legacy admin `mfa_state`, `active_scope`). |
-| `workspace_records` | Collections keyed by `(collection, record_id)` for tenants, per-workspace MFA states, API keys (hashed secrets), policies, organizations, teams, memberships, jobs, assets, findings, evidence bundles, PTaaS reviews, partners, licenses, orders, integrations, passports, roll-calls, and permits. |
+| `workspace_records` | Collections keyed by `(collection, record_id)` for tenants, per-workspace MFA states, API keys (hashed secrets), policies, organizations, teams, memberships, jobs, assets, findings, evidence bundles, PTaaS reviews, integrations, passports, and permits. |
 | `audit_entries` | Hash-chained audit log (`seq`, `entry_id`, `event`, `target`, `tenant_id`, `actor_uid`, `prev_hash`, `chain_hash`, JSONB `payload`). |
 | `revoked_permit_ids` | Persistent kill-switch revocation registry for `PERMIT.*` tokens. |
 
@@ -49,12 +49,12 @@ flowchart TD
 3. **Token, Secret Hygiene & Tenant Isolation**:
    - Browser clients obtain short-lived Firebase ID tokens on demand via `getFreshIdToken()` and never persist auth tokens in browser storage.
    - Issued API keys are stored as SHA-256 hashes; the raw secret is returned once. Legacy plaintext keys are migrated on first successful use. Integration secrets are masked on read (`secret_configured: true`).
-   - Jobs, findings, assets, policies, scopes, Trust Passports, roll-calls, permits, evidence bundles, PTaaS reviews, API keys, orders, and audit reads are filtered to the caller's workspace (admin workspace sees all). Platform settings, tenants, integrations, partners, license keys, and workspace reset are admin-only.
-   - Workspace tiers map to plan entitlements: `standard`+ for compliance pack export, roll-calls, permits, and integrations; `pro`+ for PTaaS reviews; `enterprise`+ for white-label partners. Assessment creation enforces `max_targets` per tier with HTTP `402`.
+   - Jobs, findings, assets, policies, scopes, Trust Passports, permits, evidence bundles, PTaaS reviews, API keys, and audit reads are filtered to the caller's workspace (admin workspace sees all). Platform settings, tenants, integrations, and workspace reset are admin-only.
+   - Workspace tiers define `max_tenants` and `max_targets` quotas in `lib/permissions.js` (`getEntitlementsForTier`); assessment creation enforces `max_targets` per tier with HTTP `402`.
    - Database errors are logged server-side and returned to API callers only as generic non-leaky HTTP messages.
 4. **Tamper-Evident Audit & Signed Artifacts**:
-   - Every audit entry links `prev_hash` → `chain_hash` using SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable via `GET /api/audit/verify`.
-   - Evidence bundles, Trust Passports (`PASSPORT.*`), Emergency Roll-Call attestations (`ATTEST.*`), Safe-Harbor Permits (`PERMIT.*`), and offline licenses are HMAC-signed with separate purpose-scoped keys.
+   - Every audit entry links `prev_hash` → `chain_hash` using SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable from genesis in PostgreSQL (batched keyset scan) or via signed memory-eviction checkpoints when running without SQL (`GET /api/audit/verify`).
+   - Evidence bundles, Trust Passports (`PASSPORT.*`), and Safe-Harbor Permits (`PERMIT.*`) are HMAC-signed with separate purpose-scoped keys.
 
 ## Deployment Constraints
 

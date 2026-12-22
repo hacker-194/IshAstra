@@ -143,7 +143,7 @@ git clone https://github.com/hacker-194/IshAstra.git
 cd IshAstra
 
 # 2. Install dependencies
-npm install
+npm ci
 
 # 3. Initialize environment configuration
 cp .env.example .env
@@ -165,7 +165,7 @@ Open `http://localhost:3000` in your browser. *If PostgreSQL environment variabl
 
 ## 📦 Production Deployment (PostgreSQL & Docker)
 
-1. Configure production secrets (`ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, `ISHASTRA_PASSPORT_SECRET`) and PostgreSQL connection variables in `.env`.
+1. Configure production secrets (`ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_PASSPORT_SECRET`), a sign-in allowlist (`ISHASTRA_ALLOWED_EMAILS` or `ISHASTRA_ALLOWED_DOMAINS`), and PostgreSQL connection variables in `.env`.
 2. Push Drizzle ORM schema:
    ```bash
    npx drizzle-kit push --config=src/db/drizzle.config.ts --force

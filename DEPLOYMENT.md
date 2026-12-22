@@ -25,11 +25,14 @@ Generate strong random keys with `openssl rand -hex 32`:
 ISHASTRA_API_KEY=<32-byte hex or strong token>
 ISHASTRA_AUDIT_HMAC_KEY=<32-byte hex>
 ISHASTRA_BUNDLE_SECRET=<32-byte hex>
-ISHASTRA_LICENSE_SECRET=<32-byte hex>
 ISHASTRA_PASSPORT_SECRET=<32-byte hex>
 
-# Scope document & egress controls
-ISHASTRA_SCOPE_FILE=scope.example.json
+# Required production sign-in allowlist (set at least one)
+ISHASTRA_ALLOWED_DOMAINS=your-org.example
+# ISHASTRA_ALLOWED_EMAILS=lead@your-org.example
+
+# Scope document & egress controls (no default fallback; leave empty to configure via /api/scope)
+ISHASTRA_SCOPE_FILE=
 ISHASTRA_WEBHOOK_ALLOWLIST=hooks.slack.com,api.github.com   # optional comma-separated webhook allowlist
 ISHASTRA_JOB_QUEUE_FILE=/tmp/ishastra-jobs.json           # local queue fallback when SQL_* is omitted
 
@@ -48,15 +51,15 @@ In `NODE_ENV=production`, the server refuses to start if required secrets are mi
 
 For host/container network containment when running optional native external scanners (`nmap`, `nuclei`, `nikto`, `sqlmap`), review and adapt `scripts/egress-firewall.sh` inside a dedicated network namespace or `CAP_NET_ADMIN` firewall setup.
 
-Ensure `firebase-config.json` and `firebase-applet-config.json` contain your matching Firebase project config when Google Sign-In is enabled. Firebase Admin uses Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS` or Google Cloud metadata).
+Ensure `firebase-applet-config.json` contains your Firebase project config when Google Sign-In is enabled. Firebase Admin uses Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS` or Google Cloud metadata).
 
 ---
 
 ## PostgreSQL Schema Setup & Start (Native Node.js)
 
 ```bash
-npm install --no-audit --no-fund
-npx drizzle-kit push --config=src/db/drizzle.config.ts --force
+npm ci --no-audit --no-fund
+npm run db:migrate
 npm run lint
 npm start
 ```
@@ -76,7 +79,7 @@ Run the preflight check before a pilot or deployment (set `ISHASTRA_BASE_URL` to
 npm run preflight
 ```
 
-Preflight checks Node.js version, production secrets (plus warnings for unsafe test overrides and empty webhook allowlists), SQL variables, matching `firebase-config.json` / `firebase-applet-config.json` project IDs, the scope file, PostgreSQL connectivity, and the 5 tables. If you intentionally use local preview mode, add `-- --allow-insecure` to downgrade secret/database failures to warnings.
+Preflight checks Node.js version, production secrets (plus warnings for unsafe test overrides and empty webhook allowlists), SQL variables, `firebase-applet-config.json` required fields, the optional scope file, PostgreSQL connectivity, and the 5 tables. If you intentionally use local preview mode, add `-- --allow-insecure` to downgrade secret/database failures to warnings.
 
 ---
 
@@ -90,13 +93,15 @@ docker run -d --name ishastra -p 127.0.0.1:3000:3000 --env-file .env ishastra:4.
 curl -fsS http://127.0.0.1:3000/api/health
 ```
 
-For `examples/docker-compose.postgres.yml`, set all five `ISHASTRA_*` secrets in `.env` first; the example file no longer provides demo defaults.
+For `examples/docker-compose.postgres.yml`, set all four `ISHASTRA_*` secrets and `SQL_PASSWORD` in `.env` first; the example file provides no demo defaults.
 
-Or validate and run with the hardened root `docker-compose.yml` (read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, `tmpfs /tmp`). Set strong secrets in `.env` before starting because `NODE_ENV=production`:
+The root `docker-compose.yml` now includes PostgreSQL 16 (`postgres` service with healthcheck and persistent volume), an optional `backup` profile, and a hardened non-root app container (read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, `tmpfs /tmp`). Set strong secrets and `SQL_PASSWORD` in `.env` before starting because `NODE_ENV=production`:
 
 ```bash
 docker compose config --quiet
 docker compose up -d --build
+# Run reviewed database migrations
+docker compose exec ishastra npm run db:migrate
 ```
 
 ---
@@ -127,19 +132,22 @@ curl -sI https://your-domain.example/ | grep -iE 'content-security-policy|x-fram
 
 ## Backups, Upgrades & Rollback
 
-1. **Before upgrading**, export a custom-format PostgreSQL backup and store it off-host:
+1. **Before upgrading**, export a custom-format PostgreSQL backup (writes a `.sha256` sidecar and optionally prunes dumps older than `BACKUP_RETENTION_DAYS`):
    ```bash
    scripts/backup-db.sh ishastra-backup.dump
    ```
-2. Back up all signing keys (`ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, `ISHASTRA_PASSPORT_SECRET`), `firebase-config.json`, and `firebase-applet-config.json` in your secret manager. Rotating signing keys invalidates previously signed offline tokens unless rotated intentionally.
-3. Verify the archive and rehearse a restore into a staging database before trusting backups:
+   For scheduled backups, adapt `examples/cron-backup.sh` or run `docker compose --profile backup run --rm backup`.
+2. Back up all signing keys (`ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_PASSPORT_SECRET`) and `firebase-applet-config.json` in your secret manager. Rotating signing keys invalidates previously signed offline tokens unless rotated intentionally.
+3. Verify the checksum, archive, and rehearse a restore into a temporary database before trusting backups:
    ```bash
    scripts/restore-db.sh --verify ishastra-backup.dump
-   scripts/restore-db.sh ishastra-backup.dump --confirm
+   scripts/test-backup-restore.sh --restore-temp
    ```
-4. For HTTPS TLS termination, adapt `examples/Caddyfile` (or your cloud ingress/load balancer) in front of `127.0.0.1:3000`.
-5. For upgrades, push schema changes (`npx drizzle-kit push --config=src/db/drizzle.config.ts --force`), deploy the reviewed container digest or commit SHA, and verify `/api/ready` and `/api/audit/verify`.
-6. When `NODE_ENV=production`, `server.js` refuses to start if any required secret, placeholder value, or SQL variable is missing. Run `npm run preflight` after configuring `.env`.
+4. **Error monitoring**: Set `ISHASTRA_ERROR_WEBHOOK_URL` to send redacted structured error alerts to an allowlisted HTTPS endpoint. Admins can inspect/clear recent in-memory redacted errors via `GET /api/ops/errors` and `POST /api/ops/errors/clear`.
+5. **Firebase Authorized Domains**: In Firebase Console → Authentication → Settings → Authorized domains, remove unused preview hosts and keep only your production hostname alongside `ISHASTRA_ALLOWED_DOMAINS` / `ISHASTRA_ALLOWED_EMAILS`.
+6. For HTTPS TLS termination, adapt `examples/Caddyfile` (or your cloud ingress/load balancer) in front of `127.0.0.1:3000`.
+7. For upgrades, run `npm run db:migrate` (safe idempotent SQL migrations tracked in `schema_migrations`), deploy the reviewed container digest or commit SHA, and verify `/api/ready` and `/api/audit/verify`.
+8. When `NODE_ENV=production`, `server.js` refuses to start if any required secret, placeholder value, or SQL variable is missing. Run `npm run preflight` after configuring `.env`.
 
 ## Verified Pilot Test (PostgreSQL)
 
@@ -155,11 +163,12 @@ curl -fsS http://127.0.0.1:3000/api/ready
 
 ## Pre-Production Go-Live Checklist
 
-- [ ] Strong unique secrets configured for `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, and `ISHASTRA_PASSPORT_SECRET`
+- [ ] Strong unique secrets configured for `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, and `ISHASTRA_PASSPORT_SECRET`
+- [ ] `ISHASTRA_ALLOWED_EMAILS` or `ISHASTRA_ALLOWED_DOMAINS` configured (required in production)
 - [ ] `npm run preflight` passes for the deployment environment
 - [ ] PostgreSQL connected via `SQL_*` vars and Drizzle schema pushed (`5` core tables)
-- [ ] `firebase-config.json` verified and OAuth authorized domains updated for your production domain
-- [ ] `scope.example.json` replaced with a signed/reviewed production authorization scope (`ISHASTRA_SCOPE_FILE`)
+- [ ] `firebase-applet-config.json` verified and OAuth authorized domains updated for your production domain
+- [ ] Explicit reviewed authorization scope set via `ISHASTRA_SCOPE_FILE` or approved via `POST /api/scope` (no default fallback)
 - [ ] TLS termination active in front of port `3000`; HSTS and CSP headers verified
 - [ ] Database backup taken and restore verified
 - [ ] Monitoring and alerting configured for `/api/health`, `/api/ready`, disk use, and backup failures

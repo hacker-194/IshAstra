@@ -1,15 +1,16 @@
 {
-  "program": "Nepal BFSI Regulated Maintenance Window Scope (NRB CRG / NTA 2077)",
-  "authorized_by": "CISO & Compliance Committee",
-  "authorization_ref": "NRB-VAPT-2083-Q2",
+  "program": "BFSI Regulated Maintenance Window Scope (Template)",
+  "authorized_by": "REPLACE_WITH_CISO_OR_COMMITTEE",
+  "authorization_ref": "REPLACE-WITH-AUTH-REF",
   "residency_region": "nepal-onprem",
   "include": [
-    "uat-portal.bank-example.com.np",
-    "*.uat-api.bank-example.com.np"
+    "uat-portal.example.test",
+    "*.uat-api.example.test"
   ],
   "exclude": [
-    "core-cbs.bank-example.com.np",
-    "swift.bank-example.com.np"
+    "core-cbs.example.test",
+    "payments.example.test"
   ],
-  "allowed_ports": [443]
+  "allowed_ports": [443],
+  "expires_at": "2026-12-31T23:59:59Z"
 }

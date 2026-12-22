@@ -7,6 +7,19 @@ import {
   signInWithGoogle,
   signOutUser,
 } from '/static/auth.js';
+import { I18N } from '/static/js/i18n.js';
+import {
+  debounce,
+  downloadJsonFile,
+  escapeHtml,
+  formatDate,
+  formatRelativeTime,
+  safeNum,
+  setElementText,
+  showToast,
+} from '/static/js/dom.js';
+import { createApiClient } from '/static/js/api.js';
+import { renderTrendsSvg as renderTrendsChartSvg } from '/static/js/charts.js';
 
 const state = {
   apiKey: null,
@@ -20,173 +33,6 @@ const state = {
 };
 
 
-const I18N = {
-  en: {
-    brand: 'IshAstra',
-    langSwitch: 'नेपाली',
-    nav: {
-      dashboard: 'Dashboard',
-      assessments: 'Assessments',
-      targets: 'Targets',
-      findings: 'Findings',
-      passports: 'Trust Passport',
-      permits: 'Safe-Harbor Permits',
-      policies: 'Policies',
-      scopes: 'Scopes',
-      organizations: 'Organizations',
-      tenants: 'Tenants',
-      audit: 'Audit Log',
-      compliance: 'Compliance',
-      evidence: 'Evidence',
-      ptaas: 'PTaaS Reviews',
-      partners: 'Partners & Plans',
-      settings: 'Settings',
-    },
-    pages: {
-      dashboard: ['Dashboard', 'Overview of your authorized security posture and audit readiness'],
-      assessments: ['Assessments', 'Run fast scope-gated checks with explicit time budgets'],
-      targets: ['Targets', 'Authorized targets and asset inventory'],
-      findings: ['Findings', 'Discovered issues, SLAs, bulk triage, and remediation'],
-      passports: ['Trust Passport & 6h Roll-Call', 'Supply-chain vendor readiness cards, live safe probe & emergency CVE roll-call'],
-      permits: ['Safe-Harbor Testing Permits', 'Signed, time-boxed legal authorization for testers with instant kill-switch'],
-      policies: ['Policies', 'Reusable authorization scopes and rules'],
-      scopes: ['Scopes', 'Active written authorization and live Scope Gate tester'],
-      organizations: ['Organizations', 'Share assessments and findings across teams'],
-      tenants: ['Tenants', 'Multi-tenant workspaces and data-residency metadata'],
-      audit: ['Audit Log', 'Tamper-evident hash-chained trail of platform actions'],
-      compliance: ['Compliance', 'NTA Byelaw 2077, NRB CRG 2023, NCSP 2080 & Asian frameworks'],
-      evidence: ['Evidence', 'Signed evidence bundles and offline tamper-detection verifier'],
-      ptaas: ['PTaaS Reviews', 'Human validation queue, reviewer sign-off & retest credits'],
-      partners: ['Partners & Plans', 'Nepal/Asia commercial tiers, offline licensing & white-label portal'],
-      settings: ['Settings', 'Residency, TOTP MFA, native integrations & API keys'],
-    },
-    connected: 'API Connected',
-    authNeeded: 'Sign in required',
-    offline: 'API Unreachable',
-    ui: {
-      tagline: 'Authorized Assurance',
-      navSecWorkspace: 'Workspace',
-      navSecConfiguration: 'Configuration',
-      navSecCompliance: 'Compliance',
-      navSecSettings: 'Settings',
-      authBannerTitle: 'Connect your workspace',
-      authBannerDesc: 'Sign in with Google to inspect Cloud SQL audit chains, compliance packs, Trust Passports, and run scope-gated checks.',
-      signInBtn: 'Sign in with Google',
-      apiKeyShortcut: 'Use API Key',
-      kpiAssessments: 'Assessments',
-      kpiFindings: 'Open Findings',
-      kpiTargets: 'Tracked Targets',
-      kpiCompliance: 'Compliance Score',
-      calloutTitle: 'Supply-Chain Trust Passport & 6-Hour Emergency Roll-Call',
-      slaBadge: '6h SLA Readiness',
-      calloutDesc: 'Built for shared data-center outages, zero-day CVEs, and CERT-In / NRB / NTA response SLAs.',
-      openTrustBoard: 'Open Trust Board',
-      issuePermit: 'Issue Testing Permit',
-      quickActionsTitle: 'Quick Actions',
-      actNewAssessment: 'New Assessment',
-      actNewAssessmentDesc: 'Run a scope-gated security check with time budget',
-      actCreatePolicy: 'Create Policy',
-      actCreatePolicyDesc: 'Define assessment scope and port constraints',
-      actDefineScope: 'Define Scope',
-      actDefineScopeDesc: 'Register written authorization and verify Scope Gate',
-      actAddTenant: 'Add Tenant',
-      actAddTenantDesc: 'Onboard an isolated organization workspace',
-      recentActivityTitle: 'Recent Activity',
-      viewAll: 'View all',
-      noActivityYet: 'No activity yet',
-      noActivityDesc: 'Run an assessment or sign in to inspect recent audit activity.',
-      runAssessmentBtn: 'Run Assessment',
-      trendsTitle: 'Finding Trends',
-      period7d: 'Last 7 days',
-      period30d: 'Last 30 days',
-      period90d: 'Last 90 days',
-      trustMatrixTitle: 'Verification Guarantees & Scope Boundaries',
-    },
-  },
-  ne: {
-    brand: 'इशअस्त्र',
-    langSwitch: 'English',
-    nav: {
-      dashboard: 'ड्यासबोर्ड',
-      assessments: 'मूल्याङ्कन',
-      targets: 'लक्ष्यहरू',
-      findings: 'पत्ता लागेका जोखिम',
-      passports: 'ट्रस्ट पासपोर्ट र रोल-कल',
-      permits: 'डिजिटल अनुमति पत्र',
-      policies: 'नीतिहरू',
-      scopes: 'अनुमति दायरा',
-      organizations: 'संस्थाहरू',
-      tenants: 'टेनेन्टहरू',
-      audit: 'अडिट लग',
-      compliance: 'अनुपालन',
-      evidence: 'प्रमाण बन्डल',
-      ptaas: 'मानव प्रमाणीकरण',
-      partners: 'साझेदार र योजना',
-      settings: 'सेटिङहरू',
-    },
-    pages: {
-      dashboard: ['ड्यासबोर्ड', 'इशअस्त्र — अधिकृत सुरक्षा मूल्याङ्कन र लेखापरीक्षण तयारीको सारांश'],
-      assessments: ['मूल्याङ्कन', 'समय सीमासहित सुरक्षित र अधिकृत परीक्षण सञ्चालन गर्नुहोस्'],
-      targets: ['लक्ष्यहरू', 'अनुमति प्राप्त प्रणाली र सम्पत्ति सूची'],
-      findings: ['पत्ता लागेका जोखिम', 'जोखिम वर्गीकरण, SLA र समाधान ट्र्याकिङ'],
-      passports: ['ट्रस्ट पासपोर्ट र ६-घण्टे रोल-कल', 'आपूर्ति शृङ्खला भेन्डर तयारी कार्ड र आपतकालीन CVE रोल-कल'],
-      permits: ['डिजिटल अनुमति पत्र', 'परीक्षकका लागि हस्ताक्षरित कानुनी अनुमति र तत्काल किल-स्विच'],
-      policies: ['नीतिहरू', 'मूल्याङ्कन नीति र दायरा नियमहरू'],
-      scopes: ['अनुमति दायरा', 'लिखित अनुमति र प्रत्यक्ष Scope Gate परीक्षण'],
-      organizations: ['संस्थाहरू', 'टोली र सदस्य व्यवस्थापन'],
-      tenants: ['टेनेन्टहरू', 'मल्टि-टेनेन्ट कार्यक्षेत्र र डाटा रेजिडेन्सी'],
-      audit: ['अडिट लग', 'टेम्पर-एभिडेन्ट ह्यास चेन अडिट अभिलेख'],
-      compliance: ['अनुपालन', 'NTA विनियमावली २०७७, NRB CRG २०२३, NCSP २०८० र एशियाली मापदण्ड'],
-      evidence: ['प्रमाण बन्डल', 'हस्ताक्षरित प्रमाण बन्डल र अफलाइन प्रमाणिकरण'],
-      ptaas: ['मानव प्रमाणीकरण (PTaaS)', 'स्वतन्त्र परीक्षकको समीक्षा, हस्ताक्षर र रिटेस्ट क्रेडिट'],
-      partners: ['साझेदार र योजना', 'नेपाल/एशिया मूल्य योजना, अफलाइन इजाजतपत्र र ह्वाइट-लेबल पोर्टल'],
-      settings: ['सेटिङहरू', 'डाटा रेजिडेन्सी, TOTP MFA, एकीकरण र API कुञ्जी'],
-    },
-    connected: 'API जडित',
-    authNeeded: 'लग-इन आवश्यक',
-    offline: 'API उपलब्ध छैन',
-    ui: {
-      tagline: 'अधिकृत सुरक्षा प्लेटफर्म',
-      navSecWorkspace: 'कार्यक्षेत्र',
-      navSecConfiguration: 'संरचना',
-      navSecCompliance: 'अनुपालन',
-      navSecSettings: 'सेटिङहरू',
-      authBannerTitle: 'तपाईंको कार्यक्षेत्र जडान गर्नुहोस्',
-      authBannerDesc: 'Cloud SQL अडिट चेन, अनुपालन प्रमाण बन्डल, ट्रस्ट पासपोर्ट र सुरक्षित परीक्षण सञ्चालन गर्न Google बाट साइन इन गर्नुहोस्।',
-      signInBtn: 'Google बाट साइन इन गर्नुहोस्',
-      apiKeyShortcut: 'API कुञ्जी प्रयोग गर्नुहोस्',
-      kpiAssessments: 'मूल्याङ्कनहरू',
-      kpiFindings: 'खुला जोखिमहरू',
-      kpiTargets: 'निगरानी लक्ष्यहरू',
-      kpiCompliance: 'अनुपालन स्कोर',
-      calloutTitle: 'आपूर्ति शृङ्खला ट्रस्ट पासपोर्ट र ६-घण्टे आपतकालीन रोल-कल',
-      slaBadge: '६-घण्टे SLA तयारी',
-      calloutDesc: 'साझा डाटा-सेन्टर समस्या, zero-day CVE र CERT-In / NRB / NTA समयसीमा अनुपालनका लागि निर्मित।',
-      openTrustBoard: 'ट्रस्ट बोर्ड खोल्नुहोस्',
-      issuePermit: 'परीक्षण अनुमति जारी गर्नुहोस्',
-      quickActionsTitle: 'द्रुत कार्यहरू',
-      actNewAssessment: 'नयाँ मूल्याङ्कन',
-      actNewAssessmentDesc: 'समय सीमासहित अधिकृत लक्ष्यमा सुरक्षित जाँच चलाउनुहोस्',
-      actCreatePolicy: 'नीति सिर्जना गर्नुहोस्',
-      actCreatePolicyDesc: 'मूल्याङ्कन दायरा र पोर्ट नियम परिभाषित गर्नुहोस्',
-      actDefineScope: 'दायरा परिभाषित गर्नुहोस्',
-      actDefineScopeDesc: 'लिखित अनुमति दर्ता गरी Scope Gate परीक्षण गर्नुहोस्',
-      actAddTenant: 'टेनेन्ट थप्नुहोस्',
-      actAddTenantDesc: 'नयाँ संस्था कार्यक्षेत्र सुरु गर्नुहोस्',
-      recentActivityTitle: 'हालका गतिविधिहरू',
-      viewAll: 'सबै हेर्नुहोस्',
-      noActivityYet: 'अहिलेसम्म गतिविधि छैन',
-      noActivityDesc: 'अडिट गतिविधि हेर्न साइन इन गर्नुहोस् वा पहिलो मूल्याङ्कन चलाउनुहोस्।',
-      runAssessmentBtn: 'मूल्याङ्कन सुरु गर्नुहोस्',
-      trendsTitle: 'जोखिम प्रवृत्ति',
-      period7d: 'पछिल्लो ७ दिन',
-      period30d: 'पछिल्लो ३० दिन',
-      period90d: 'पछिल्लो ९० दिन',
-      trustMatrixTitle: 'प्रमाणीकरण ग्यारेन्टी र दायरा सीमाहरू',
-    },
-  },
-};
-
 function t() {
   return I18N[state.lang] || I18N.en;
 }
@@ -195,105 +41,13 @@ function isSignedOutGate() {
   return isAuthRequired() && !getCurrentUser() && !state.apiKey;
 }
 
-
-function escapeHtml(str) {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-async function getAuthHeaders(extra = {}) {
-  const headers = { ...extra };
-  const idToken = await getFreshIdToken();
-  if (idToken) {
-    headers.Authorization = `Bearer ${idToken}`;
-  } else if (state.apiKey) {
-    headers.Authorization = `Bearer ${state.apiKey}`;
-  }
-  return headers;
-}
-
-async function apiFetch(url, options = {}) {
-  const headers = await getAuthHeaders({
-    ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-    ...(options.headers || {}),
-  });
-  const res = await fetch(url, { ...options, headers });
-  const data = await res.json().catch(() => null);
-  if (res.status === 401 && !options.silentAuth) {
-    if (isSignedOutGate()) {
-      openModal('modal-signin');
-    } else {
-      showToast('Sign in with Google or enter a valid API key under Settings → API Keys.', 'warning', 'Authentication Required');
-    }
-  }
-  if (!res.ok) {
-    throw new Error((data && (data.detail || data.error)) || `Request failed (${res.status})`);
-  }
-  return data;
-}
-
-function formatDate(epoch) {
-  if (!epoch) return '--';
-  const d = new Date(Number(epoch) * 1000);
-  return Number.isNaN(d.valueOf()) ? '--' : d.toLocaleString();
-}
-
-function formatRelativeTime(epoch) {
-  if (!epoch) return '--';
-  const diff = Math.floor((Date.now() - Number(epoch) * 1000) / 1000);
-  if (diff < 60) return 'just now';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
-}
-
-function setElementText(id, text) {
-  const el = document.getElementById(id);
-  if (el) el.textContent = text;
-}
-
-function debounce(fn, delay) {
-  let id;
-  return (...args) => {
-    clearTimeout(id);
-    id = setTimeout(() => fn(...args), delay);
-  };
-}
-
-function downloadJsonFile(filename, data) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-
-function showToast(message, type = 'info', title = null) {
-  const container = document.getElementById('toast-container');
-  if (!container) return;
-  const toast = document.createElement('div');
-  toast.className = `toast toast-${type}`;
-  toast.setAttribute('role', 'alert');
-  toast.innerHTML = `
-    <span class="toast-dot" aria-hidden="true"></span>
-    <div class="toast-content">
-      ${title ? `<div class="toast-title">${escapeHtml(title)}</div>` : ''}
-      <div class="toast-message">${escapeHtml(message)}</div>
-    </div>
-    <button class="toast-close" type="button" aria-label="Dismiss">×</button>
-  `;
-  toast.querySelector('.toast-close')?.addEventListener('click', () => toast.remove());
-  container.appendChild(toast);
-  setTimeout(() => toast.remove(), 4500);
-}
+const { getAuthHeaders, apiFetch } = createApiClient({
+  getFreshIdToken,
+  getApiKey: () => state.apiKey,
+  isSignedOutGate,
+  openSignInModal: () => openModal('modal-signin'),
+  showToast,
+});
 
 function openModal(id) {
   const modal = document.getElementById(id);
@@ -318,16 +72,22 @@ function showConfirmModal({ title = 'Confirm Action', message, confirmLabel = 'C
   const cancelBtn = modal.querySelector('button[value="cancel"]');
   if (okBtn) {
     okBtn.textContent = confirmLabel;
-    okBtn.onclick = async () => {
+    const newOk = okBtn.cloneNode(true);
+    okBtn.parentNode.replaceChild(newOk, okBtn);
+    newOk.addEventListener('click', async () => {
       closeModal('modal-confirm');
       try {
         await onConfirm?.();
       } catch (err) {
         showToast(err.message, 'error');
       }
-    };
+    });
   }
-  if (cancelBtn) cancelBtn.onclick = () => closeModal('modal-confirm');
+  if (cancelBtn) {
+    const newCancel = cancelBtn.cloneNode(true);
+    cancelBtn.parentNode.replaceChild(newCancel, cancelBtn);
+    newCancel.addEventListener('click', () => closeModal('modal-confirm'));
+  }
   openModal('modal-confirm');
 }
 
@@ -422,7 +182,7 @@ async function loadViewData(viewId) {
       case 'assessments': await loadAssessments(); break;
       case 'targets': await loadTargets(); break;
       case 'findings': await loadFindings(); break;
-      case 'passports': await Promise.all([loadPassports(), loadRollcalls()]); break;
+      case 'passports': await loadPassports(); break;
       case 'permits': await loadPermits(); break;
       case 'policies': await loadPolicies(); break;
       case 'scopes': await loadScopes(); break;
@@ -432,7 +192,6 @@ async function loadViewData(viewId) {
       case 'compliance': await loadCompliance(); break;
       case 'evidence': await loadEvidence(); break;
       case 'ptaas': await loadPtaas(); break;
-      case 'partners': await loadPartnersAndPlans(); break;
       case 'settings': await loadSettings(); break;
     }
   } catch (err) {
@@ -495,51 +254,7 @@ function renderTrustMatrixContent(el, data) {
 }
 
 function renderTrendsSvg(buckets) {
-  const container = document.getElementById('trends-chart');
-  if (!container || !buckets.length) return;
-  const total = buckets.reduce((sum, b) => sum + (b.observations || 0), 0);
-  if (total === 0) {
-    const isNe = state.lang === 'ne';
-    container.innerHTML = `
-      <div class="chart-empty">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 17l5-5 4 3 5-7 4 4"/>
-          <path d="M3 21h18"/>
-        </svg>
-        <div class="chart-empty-title">${isNe ? 'यस अवधिमा कुनै जोखिम छैन' : 'No findings in this period'}</div>
-        <div class="chart-empty-desc">${isNe ? 'प्रवृत्ति हेर्न पहिलो मूल्याङ्कन सञ्चालन गर्नुहोस्।' : 'Run an assessment to start tracking finding trends.'}</div>
-      </div>
-    `;
-    return;
-  }
-  const max = Math.max(1, ...buckets.map((b) => b.observations || 0));
-  const width = Math.max(container.clientWidth || 640, 320);
-  const height = 210;
-  const pad = { top: 18, right: 16, bottom: 30, left: 36 };
-  const cw = width - pad.left - pad.right;
-  const ch = height - pad.top - pad.bottom;
-  const x = (i) => pad.left + (buckets.length === 1 ? cw / 2 : (i / (buckets.length - 1)) * cw);
-  const y = (v) => pad.top + ch - (v / max) * ch;
-  const pts = buckets.map((b, i) => `${x(i).toFixed(1)},${y(b.observations || 0).toFixed(1)}`).join(' ');
-  const areaPts = `${x(0).toFixed(1)},${(pad.top + ch).toFixed(1)} ${pts} ${x(buckets.length - 1).toFixed(1)},${(pad.top + ch).toFixed(1)}`;
-  const ticks = max <= 2 ? [max, 0] : [max, Math.round(max / 2), 0];
-  container.innerHTML = `
-    <svg width="100%" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Finding trend">
-      <defs>
-        <linearGradient id="trend-area-grad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="var(--brand-gold)" stop-opacity="0.2"/>
-          <stop offset="100%" stop-color="var(--brand-gold)" stop-opacity="0"/>
-        </linearGradient>
-      </defs>
-      ${ticks.map((v) => `<line x1="${pad.left}" y1="${y(v).toFixed(1)}" x2="${width - pad.right}" y2="${y(v).toFixed(1)}" stroke="var(--border-subtle)"${v ? ' stroke-dasharray="3 5"' : ' stroke="var(--border-medium)"'} />`).join('')}
-      <polygon points="${areaPts}" fill="url(#trend-area-grad)" />
-      <polyline points="${pts}" fill="none" stroke="var(--brand-gold)" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" />
-      ${buckets.length <= 32 ? buckets.map((b, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(b.observations || 0).toFixed(1)}" r="2.2" fill="var(--bg-surface)" stroke="var(--brand-gold)" stroke-width="1.5" />`).join('') : ''}
-      ${ticks.map((v) => `<text x="${pad.left - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${v}</text>`).join('')}
-      <text x="${pad.left}" y="${height - 8}" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${escapeHtml(buckets[0].bucket)}</text>
-      <text x="${width - pad.right}" y="${height - 8}" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--text-tertiary)">${escapeHtml(buckets[buckets.length - 1].bucket)}</text>
-    </svg>
-  `;
+  return renderTrendsChartSvg(buckets, state.lang);
 }
 
 async function loadDashboard() {
@@ -563,21 +278,13 @@ async function loadDashboardKPIs() {
   setElementText('kpi-compliance', `${data.compliance_score ?? 0}%`);
   setElementText('kpi-compliance-trend', data.mfa_enabled ? 'MFA enabled' : 'MFA recommended');
   setElementText('trust-region-badge', data.residency_region || 'nepal-onprem');
-  const pendingRc = Number(data.vendors_pending_rollcall || 0);
-  const rcNavBadge = document.getElementById('nav-badge-rollcall');
-  if (rcNavBadge) {
-    rcNavBadge.textContent = pendingRc;
-    rcNavBadge.hidden = pendingRc === 0;
-  }
   const dashRcBadge = document.getElementById('dash-rollcall-badge');
   if (dashRcBadge) {
-    dashRcBadge.textContent = data.active_rollcalls > 0
-      ? `${data.active_rollcalls} active roll-call · ${pendingRc} pending`
-      : `${data.passports_verified || 0}/${data.passports_total || 0} passports verified`;
+    dashRcBadge.textContent = `${data.passports_verified || 0}/${data.passports_total || 0} passports verified`;
   }
   setElementText(
     'dash-rollcall-summary',
-    `${data.passports_verified || 0}/${data.passports_total || 0} vendor passports verified · ${pendingRc} awaiting 6-hour roll-call attestation · ${data.active_permits || 0} active testing permit(s).`
+    `${data.passports_verified || 0}/${data.passports_total || 0} vendor passports verified · ${data.active_permits || 0} active testing permit(s).`
   );
 }
 
@@ -1105,20 +812,12 @@ async function loadCompliance() {
 
 
 async function loadEvidence() {
-  const [bundlesData, partnersData] = await Promise.all([
-    apiFetch('/api/evidence'),
-    apiFetch('/api/partners').catch(() => ({ items: [] })),
-  ]);
-  const pSel = document.getElementById('evidence-partner');
-  if (pSel) {
-    pSel.innerHTML = '<option value="">IshAstra Default</option>' +
-      (partnersData.items || []).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.brand_name)} (${escapeHtml(p.country)})</option>`).join('');
-  }
+  const bundlesData = await apiFetch('/api/evidence');
   const tbody = document.getElementById('evidence-tbody');
   if (!tbody) return;
   const items = bundlesData.items || [];
   if (!items.length) {
-    tbody.innerHTML = '<tr class="table-empty-row"><td colspan="8" class="table-empty"><h3>No evidence bundles yet</h3><p>Run an assessment, then click Generate Signed Bundle.</p></td></tr>';
+    tbody.innerHTML = '<tr class="table-empty-row"><td colspan="7" class="table-empty"><h3>No evidence bundles yet</h3><p>Run an assessment, then click Generate Signed Bundle.</p></td></tr>';
     return;
   }
   tbody.innerHTML = items.map((b) => `
@@ -1126,7 +825,6 @@ async function loadEvidence() {
       <td><code>${escapeHtml(b.bundle_id)}</code></td>
       <td><code>${escapeHtml(b.target)}</code></td>
       <td>${escapeHtml(b.framework_id)}</td>
-      <td>${escapeHtml(b.brand_header)}</td>
       <td><code>${escapeHtml(b.residency_region)}</code></td>
       <td>${escapeHtml(b.generated_bs)}</td>
       <td><code>${escapeHtml(b.signature_preview)}…</code></td>
@@ -1155,10 +853,9 @@ async function loadEvidence() {
 async function generateEvidenceBundle() {
   const framework_id = document.getElementById('evidence-framework')?.value || 'nta-2077';
   const locale = document.getElementById('evidence-locale')?.value || state.lang;
-  const partner_id = document.getElementById('evidence-partner')?.value || '';
   const bundle = await apiFetch('/api/evidence/generate', {
     method: 'POST',
-    body: JSON.stringify({ framework_id, locale, partner_id }),
+    body: JSON.stringify({ framework_id, locale }),
   });
   document.getElementById('evidence-verify-input').value = JSON.stringify(bundle, null, 2);
   setElementText('evidence-status-badge', 'SIGNED');
@@ -1224,58 +921,6 @@ async function loadPtaas() {
 }
 
 
-async function loadPartnersAndPlans() {
-  const [plansData, partnersData, ordersData] = await Promise.all([
-    apiFetch('/api/licensing/plans'),
-    apiFetch('/api/partners'),
-    apiFetch('/api/licensing/orders'),
-  ]);
-  const grid = document.getElementById('plans-grid');
-  if (grid) {
-    grid.innerHTML = (plansData.plans || []).map((p) => `
-      <article class="plan-card">
-        <h3>${escapeHtml(state.lang === 'ne' ? p.name_ne : p.name)}</h3>
-        <div class="plan-price">${escapeHtml(state.lang === 'ne' ? p.price_display_ne : p.price_display_en)}</div>
-        <p class="plan-buyer">${escapeHtml(p.target_buyer)}</p>
-        <ul class="plan-features">
-          ${(p.features || []).map((ft) => `<li>${escapeHtml(ft)}</li>`).join('')}
-        </ul>
-      </article>
-    `).join('');
-  }
-  const ordersEl = document.getElementById('orders-list');
-  if (ordersEl) {
-    const orders = ordersData.items || [];
-    ordersEl.innerHTML = orders.length
-      ? orders.map((o) => `<div class="order-row"><div><code>${escapeHtml(o.id)}</code> · <strong>${escapeHtml(o.org_name)}</strong> — ${escapeHtml(o.plan_name)} (${escapeHtml(o.amount_display)} via ${escapeHtml(o.payment_label)})</div><span class="badge tag-neutral">${escapeHtml(o.status)}</span></div>`).join('')
-      : '<p class="card-subtitle">No invoice requests yet.</p>';
-  }
-  const tbody = document.getElementById('partners-tbody');
-  if (tbody) {
-    const partners = partnersData.items || [];
-    tbody.innerHTML = partners.length
-      ? partners.map((p) => `
-        <tr>
-          <td>${escapeHtml(p.name)}</td>
-          <td><strong>${escapeHtml(p.brand_name)}</strong></td>
-          <td>${escapeHtml(p.country)}</td>
-          <td><code>${escapeHtml(p.license_ref || 'pending')}</code></td>
-          <td>${p.seats}</td>
-          <td><button class="btn btn-ghost btn-sm" data-del-partner="${escapeHtml(p.id)}">Remove</button></td>
-        </tr>
-      `).join('')
-      : '<tr class="table-empty-row"><td colspan="6" class="table-empty"><p>No white-label partners registered yet.</p></td></tr>';
-    tbody.querySelectorAll('[data-del-partner]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        await apiFetch(`/api/partners/${encodeURIComponent(btn.dataset.delPartner)}`, { method: 'DELETE' });
-        showToast('Partner removed', 'info');
-        await loadPartnersAndPlans();
-      });
-    });
-  }
-}
-
-
 let activePublicPassportUrl = '';
 
 async function copyTextSafe(text, label = 'Copied to clipboard') {
@@ -1302,13 +947,6 @@ function tierBadgeClass(tier) {
   return 'severity-high';
 }
 
-function rollcallStatusClass(status) {
-  if (status === 'patched' || status === 'unaffected') return 'severity-low';
-  if (status === 'isolated_mitigated') return 'severity-medium';
-  if (status === 'exposed_action_required') return 'severity-high';
-  return 'tag-neutral';
-}
-
 async function loadPassports() {
   const data = await apiFetch('/api/passports');
   const sum = data.summary || {};
@@ -1329,7 +967,7 @@ async function loadPassports() {
     let probeHtml = '<span class="card-subtitle">Not run</span>';
     if (probe) {
       if (probe.mode === 'live_checked') {
-        probeHtml = `<span class="badge severity-low">LIVE ${probe.headers_score}%</span>`;
+        probeHtml = `<span class="badge severity-low">LIVE ${safeNum(probe.headers_score)}%</span>`;
       } else {
         probeHtml = '<span class="badge tag-neutral" title="Outbound egress unreachable in sandbox">Sandbox Unreachable</span>';
       }
@@ -1342,7 +980,7 @@ async function loadPassports() {
         </td>
         <td>${escapeHtml(p.category)}</td>
         <td>
-          <span class="badge ${tierBadgeClass(p.tier)}">${p.score}/100 · ${escapeHtml(p.tier)}</span>
+          <span class="badge ${tierBadgeClass(p.tier)}">${safeNum(p.score)}/100 · ${escapeHtml(p.tier)}</span>
         </td>
         <td>${p.signals?.backup_dr_tested ? '<span class="badge severity-low">Tested</span>' : '<span class="badge severity-high">Missing</span>'}</td>
         <td>${p.signals?.patch_sla_ready ? '<span class="badge severity-low">Ready</span>' : '<span class="badge severity-medium">Pending</span>'}</td>
@@ -1412,7 +1050,7 @@ async function openPublicPassportModal(passportId) {
           <h3 class="passport-cert-title">${escapeHtml(p.org_name)}</h3>
           <p class="card-subtitle rollcall-meta"><code>${escapeHtml(p.domain)}</code> · ${escapeHtml(p.category)} · ${escapeHtml(p.country)}</p>
         </div>
-        <span class="badge ${tierBadgeClass(p.tier)} passport-score-badge">${p.score}/100 · ${escapeHtml(p.tier)}</span>
+        <span class="badge ${tierBadgeClass(p.tier)} passport-score-badge">${safeNum(p.score)}/100 · ${escapeHtml(p.tier)}</span>
       </div>
       <div class="passport-meta-grid">
         <div><strong>Issued (BS):</strong> ${escapeHtml(p.issued_bs)}</div>
@@ -1425,14 +1063,14 @@ async function openPublicPassportModal(passportId) {
         ${(p.breakdown || []).map((b) => `
           <li>
             <span class="breakdown-label"><span class="breakdown-status ${b.met ? 'is-met' : 'is-gap'}">${b.met ? 'Met' : 'Open'}</span>${escapeHtml(b.label)}</span>
-            <strong>${b.points}/${b.max}</strong>
+            <strong>${safeNum(b.points)}/${safeNum(b.max)}</strong>
           </li>
         `).join('')}
       </ul>
       ${p.last_probe_summary ? `
         <p class="section-gap-sm mono-xs">
           <strong>Last Safe Probe:</strong> ${escapeHtml(p.last_probe_summary.mode)}
-          ${p.last_probe_summary.headers_score !== null ? ` · Header Score ${p.last_probe_summary.headers_score}%` : ''}
+          ${p.last_probe_summary.headers_score !== null ? ` · Header Score ${safeNum(p.last_probe_summary.headers_score)}%` : ''}
         </p>
       ` : ''}
       <div class="form-group section-gap-sm">
@@ -1443,94 +1081,6 @@ async function openPublicPassportModal(passportId) {
     </div>
   `;
   openModal('modal-passport-public');
-}
-
-async function loadRollcalls() {
-  const data = await apiFetch('/api/rollcalls');
-  const items = data.items || [];
-  const openCount = items.filter((rc) => rc.pending_count > 0).length;
-  const pendingTotal = items.reduce((s, rc) => s + (rc.pending_count || 0), 0);
-  const exposedTotal = items.reduce((s, rc) => s + (rc.exposed_count || 0), 0);
-  setElementText('rc-kpi-open', openCount);
-  setElementText('rc-kpi-pending', pendingTotal);
-  setElementText('rc-kpi-exposed', `${exposedTotal} exposed`);
-  const badge = document.getElementById('nav-badge-rollcall');
-  if (badge) { badge.textContent = pendingTotal; badge.hidden = pendingTotal === 0; }
-
-  const list = document.getElementById('rollcalls-list');
-  if (!list) return;
-  if (!items.length) {
-    list.innerHTML = '<p class="card-subtitle">No emergency roll-calls broadcast yet.</p>';
-    return;
-  }
-  list.innerHTML = items.map((rc) => `
-    <div class="rollcall-card">
-      <div class="rollcall-header">
-        <div>
-          <h3 class="rollcall-title">${escapeHtml(rc.title)}</h3>
-          <p class="card-subtitle rollcall-meta">
-            <code>${escapeHtml(rc.advisory_ref)}</code> · SLA: ${rc.sla_hours}h ·
-            <strong class="rc-countdown" data-deadline="${rc.deadline_at}">${formatCountdown(rc.seconds_remaining)}</strong>
-            ${rc.overdue ? ' <span class="badge severity-high">OVERDUE</span>' : ''}
-          </p>
-        </div>
-        <div class="inline-actions">
-          <span class="badge ${rc.completion_pct === 100 ? 'severity-low' : 'severity-medium'}">${rc.responded_count}/${rc.total_vendors} (${rc.completion_pct}%)</span>
-          <button class="btn btn-secondary btn-sm" type="button" data-export-dossier="${escapeHtml(rc.id)}">Export Regulator Dossier</button>
-        </div>
-      </div>
-      ${rc.description ? `<p class="section-gap-sm">${escapeHtml(rc.description)}</p>` : ''}
-      <div class="progress-track">
-        <div class="progress-fill" style="width: ${rc.completion_pct}%;"></div>
-      </div>
-      <div class="table-wrapper">
-        <table class="data-table">
-          <thead><tr><th>Vendor</th><th>Status</th><th>Proof Ref / Note</th><th>Attestation</th><th>Quick Attest</th></tr></thead>
-          <tbody>
-            ${(rc.responses_list || []).map((r) => `
-              <tr>
-                <td><strong>${escapeHtml(r.org_name)}</strong></td>
-                <td><span class="badge ${rollcallStatusClass(r.status)}">${escapeHtml(r.status.replace(/_/g, ' '))}</span></td>
-                <td>${escapeHtml(r.proof_ref || '—')}<div class="card-subtitle">${escapeHtml(r.note || '')}</div></td>
-                <td><code>${r.attestation_token ? escapeHtml(r.attestation_token.slice(0, 18)) + '…' : 'awaiting'}</code></td>
-                <td class="cell-actions">
-                  <button class="btn btn-secondary btn-sm" type="button" data-rc-resp="patched" data-rc-id="${escapeHtml(rc.id)}" data-pid="${escapeHtml(r.passport_id)}">Patched</button>
-                  <button class="btn btn-ghost btn-sm" type="button" data-rc-resp="unaffected" data-rc-id="${escapeHtml(rc.id)}" data-pid="${escapeHtml(r.passport_id)}">Unaffected</button>
-                  <button class="btn btn-ghost btn-sm" type="button" data-rc-resp="isolated_mitigated" data-rc-id="${escapeHtml(rc.id)}" data-pid="${escapeHtml(r.passport_id)}">Isolated</button>
-                  <button class="btn btn-ghost btn-sm" type="button" data-rc-resp="exposed_action_required" data-rc-id="${escapeHtml(rc.id)}" data-pid="${escapeHtml(r.passport_id)}">Exposed</button>
-                </td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `).join('');
-
-  list.querySelectorAll('[data-export-dossier]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const dossier = await apiFetch(`/api/rollcalls/${encodeURIComponent(btn.dataset.exportDossier)}/dossier`);
-      downloadJsonFile(`ishastra-rollcall-dossier-${btn.dataset.exportDossier}.json`, dossier);
-      showToast('Signed regulator dossier exported (SHA-256 + HMAC)', 'success');
-    });
-  });
-  list.querySelectorAll('[data-rc-resp]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const status = btn.dataset.rcResp;
-      const proofRef = `ATTEST-${Date.now().toString().slice(-6)}`;
-      await apiFetch(`/api/rollcalls/${encodeURIComponent(btn.dataset.rcId)}/respond`, {
-        method: 'POST',
-        body: JSON.stringify({
-          passport_id: btn.dataset.pid,
-          status,
-          proof_ref: proofRef,
-          note: `Signed vendor attestation submitted via Trust Board (${status}).`,
-        }),
-      });
-      showToast(`Vendor attestation signed (${status})`, 'success');
-      await loadRollcalls();
-    });
-  });
 }
 
 async function loadPermits() {
@@ -1682,7 +1232,7 @@ async function openExecutiveReportModal() {
   }
   const container = document.getElementById('executive-report-content');
   if (container) {
-    container.innerHTML = '<div style="text-align:center;padding:24px;color:var(--text-secondary);">Generating signed Executive Audit Dossier…</div>';
+    container.innerHTML = '<div class="modal-loading-state">Generating signed Executive Audit Dossier…</div>';
   }
   openModal('modal-executive-report');
   const report = await apiFetch('/api/reports/executive?format=json');
@@ -1710,15 +1260,15 @@ async function printExecutiveReport() {
     frame.style.opacity = '0';
     frame.style.pointerEvents = 'none';
     document.body.appendChild(frame);
+    frame.addEventListener('load', () => {
+      try {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+      } catch {
+        showToast('Print dialog blocked by browser; use Export JSON instead.', 'info');
+      }
+    });
   }
-  frame.onload = () => {
-    try {
-      frame.contentWindow?.focus();
-      frame.contentWindow?.print();
-    } catch {
-      showToast('Print dialog blocked by browser; use Export JSON instead.', 'info');
-    }
-  };
   frame.srcdoc = html;
 }
 
@@ -2118,55 +1668,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadPtaas();
   });
 
-  document.getElementById('btn-issue-license')?.addEventListener('click', async () => {
-    const org_name = document.getElementById('lic-org').value.trim();
-    const plan_id = document.getElementById('lic-plan').value;
-    if (!org_name) return showToast('Enter organization name', 'warning');
-    const res = await apiFetch('/api/licensing/keys', { method: 'POST', body: JSON.stringify({ org_name, plan_id }) });
-    document.getElementById('lic-verify-input').value = res.license_key;
-    showToast(`Issued license for ${org_name}`, 'success');
-  });
-  document.getElementById('btn-verify-license')?.addEventListener('click', async () => {
-    const license_key = document.getElementById('lic-verify-input').value.trim();
-    const out = document.getElementById('lic-verify-result');
-    try {
-      const res = await apiFetch('/api/licensing/verify', { method: 'POST', body: JSON.stringify({ license_key }) });
-      out.innerHTML = `<span class="badge severity-low">VALID</span> ${escapeHtml(res.payload.org_name)} · ${escapeHtml(res.payload.plan_name)} (${res.payload.seats} seats)`;
-    } catch (err) {
-      out.innerHTML = `<span class="badge severity-high">INVALID</span> ${escapeHtml(err.message)}`;
-    }
-  });
-  document.getElementById('order-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const order = await apiFetch('/api/licensing/orders', {
-      method: 'POST',
-      body: JSON.stringify({
-        org_name: document.getElementById('order-org').value.trim(),
-        contact_email: document.getElementById('order-email').value.trim(),
-        plan_id: document.getElementById('order-plan').value,
-        payment_method: document.getElementById('order-method').value,
-      }),
-    });
-    e.target.reset();
-    showToast(`Invoice request ${order.id} recorded (${order.amount_display})`, 'success');
-    await loadPartnersAndPlans();
-  });
-  document.getElementById('partner-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    await apiFetch('/api/partners', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: document.getElementById('partner-name').value.trim(),
-        brand_name: document.getElementById('partner-brand').value.trim(),
-        country: document.getElementById('partner-country').value,
-        license_ref: document.getElementById('partner-license').value.trim(),
-      }),
-    });
-    e.target.reset();
-    showToast('White-label partner added', 'success');
-    await loadPartnersAndPlans();
-  });
-
   document.getElementById('general-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     await apiFetch('/api/settings', {
@@ -2273,7 +1774,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btn-dash-open-passports')?.addEventListener('click', () => switchView('passports'));
   document.getElementById('btn-dash-open-permits')?.addEventListener('click', () => switchView('permits'));
 
-  document.getElementById('btn-refresh-passports')?.addEventListener('click', () => Promise.all([loadPassports(), loadRollcalls()]).catch((e) => showToast(e.message, 'error')));
+  document.getElementById('btn-refresh-passports')?.addEventListener('click', () => loadPassports().catch((e) => showToast(e.message, 'error')));
   document.getElementById('passport-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
@@ -2312,29 +1813,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!out) return;
     try {
       const res = await apiFetch('/api/passports/verify', { method: 'POST', body: JSON.stringify({ token }) });
-      out.innerHTML = `<span class="badge severity-low">VALID</span> ${escapeHtml(res.payload.org_name)} (${escapeHtml(res.payload.domain)}) · ${res.payload.score}/100 ${escapeHtml(res.payload.tier)}`;
+      out.innerHTML = `<span class="badge severity-low">VALID</span> ${escapeHtml(res.payload.org_name)} (${escapeHtml(res.payload.domain)}) · ${safeNum(res.payload.score)}/100 ${escapeHtml(res.payload.tier)}`;
     } catch (err) {
       out.innerHTML = `<span class="badge severity-high">INVALID / TAMPERED</span> ${escapeHtml(err.message)}`;
-    }
-  });
-  document.getElementById('rollcall-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/rollcalls', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: document.getElementById('rc-title').value.trim(),
-          advisory_ref: document.getElementById('rc-advisory').value.trim() || 'URGENT-ADVISORY',
-          sla_hours: Number(document.getElementById('rc-sla').value) || 6,
-          description: 'Please confirm exposure posture and attach a change/ticket reference within the SLA window.',
-        }),
-      });
-      e.target.reset();
-      document.getElementById('rc-sla').value = '6';
-      showToast('Emergency roll-call broadcast to all registered vendors', 'success');
-      await loadRollcalls();
-    } catch (err) {
-      showToast(err.message, 'error');
     }
   });
   document.getElementById('btn-copy-passport-url')?.addEventListener('click', () => copyTextSafe(activePublicPassportUrl, 'Public passport URL copied'));

@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: ${SQL_DB_NAME:-ishastra}
       POSTGRES_USER: ${SQL_USER:-ishastra}
-      POSTGRES_PASSWORD: ${SQL_PASSWORD:-ishastra_dev_only_change_me}
+      POSTGRES_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set}
     volumes:
       - ishastra_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -32,16 +32,15 @@ services:
       ISHASTRA_API_KEY: ${ISHASTRA_API_KEY:-}
       ISHASTRA_AUDIT_HMAC_KEY: ${ISHASTRA_AUDIT_HMAC_KEY:-}
       ISHASTRA_BUNDLE_SECRET: ${ISHASTRA_BUNDLE_SECRET:-}
-      ISHASTRA_LICENSE_SECRET: ${ISHASTRA_LICENSE_SECRET:-}
       ISHASTRA_PASSPORT_SECRET: ${ISHASTRA_PASSPORT_SECRET:-}
-      ISHASTRA_SCOPE_FILE: /app/examples/scopes/staging-web.scope.json
+      ISHASTRA_SCOPE_FILE: ${ISHASTRA_SCOPE_FILE:-}
       SQL_HOST: postgres
       SQL_PORT: "5432"
       SQL_DB_NAME: ${SQL_DB_NAME:-ishastra}
       SQL_USER: ${SQL_USER:-ishastra}
-      SQL_PASSWORD: ${SQL_PASSWORD:-ishastra_dev_only_change_me}
+      SQL_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set}
       SQL_ADMIN_USER: ${SQL_USER:-ishastra}
-      SQL_ADMIN_PASSWORD: ${SQL_PASSWORD:-ishastra_dev_only_change_me}
+      SQL_ADMIN_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 15s

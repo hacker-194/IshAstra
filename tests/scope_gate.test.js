@@ -47,11 +47,16 @@ test('Scope Gate rejects unsupported protocols, missing hosts, invalid ports, an
   assert.equal(checkScopeGate('not-a-valid-url', scope).allowed, false);
 });
 
-test('loadScopeFromFile loads scope.example.json cleanly and fails closed on missing files', () => {
-  const loaded = loadScopeFromFile(ROOT_DIR);
-  assert.equal(loaded.source, 'scope.example.json');
-  assert.ok(Array.isArray(loaded.doc?.include));
-  assert.ok(loaded.doc.include.length >= 1);
+test('loadScopeFromFile fails closed with no default scope file and loads explicit paths only', () => {
+  const unset = loadScopeFromFile(ROOT_DIR, '');
+  assert.equal(unset.source, 'none');
+  assert.equal(unset.doc, null);
+
+  const explicit = loadScopeFromFile(ROOT_DIR, 'scope.example.json');
+  assert.equal(explicit.source, 'scope.example.json');
+  assert.ok(Array.isArray(explicit.doc?.include));
+  assert.ok(explicit.doc.include.length >= 1);
+  assert.equal(explicit.doc.auth, undefined, 'Example scope template must not ship sample credentials');
 
   const missing = loadScopeFromFile(ROOT_DIR, 'non-existent-scope-999.json');
   assert.equal(missing.doc, null);

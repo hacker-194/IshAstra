@@ -22,7 +22,7 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 ## Status Legend
 
 - **IMPLEMENTED (Runtime)**: Working in the active Node.js 22 / Express 5 / PostgreSQL deployment with automated self-checks.
-- **PARTIAL**: Implemented with documented sandbox or integration boundaries (e.g., optional external CLI scanners or manual merchant payment verification).
+- **PARTIAL**: Implemented with documented sandbox or integration boundaries (e.g., optional external CLI scanners).
 - **ROADMAP / UNVERIFIED**: Planned milestone; not yet audited or certified externally.
 
 ---
@@ -32,7 +32,7 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 ### 1. Authorization & Scope Gate
 | Claim | Status | Notes |
 |---|---|---|
-| Default-deny Scope Gate matching hostname, wildcards, exclusions, `allowed_ports`, `expires_at`, and policy revocation | IMPLEMENTED (Runtime) | Exposed in `GET /api/scope`, `POST /api/scope`, `POST /api/scope/check`, `POST /api/passports/:id/probe` (`403`), and restart queue recovery. |
+| Default-deny Scope Gate matching hostname, wildcards, exclusions, `allowed_ports`, `expires_at`, strict policy narrowing, and server-generated policy IDs | IMPLEMENTED (Runtime) | No implicit default scope file is loaded when `ISHASTRA_SCOPE_FILE` is unset. Policies can only narrow the workspace scope; caller-supplied `policy_id` is rejected (`400`). Exposed in `GET /api/scope`, `POST /api/scope`, `POST /api/scope/check`, `POST /api/passports/:id/probe` (`403`), and restart queue recovery. |
 | Scope-gated assessment creation returning HTTP `403` on out-of-scope targets & fail-closed `503` on audit failure | IMPLEMENTED (Runtime) | Audit commit (`assessment_started`/`assessment_queued`) runs before any outbound connection; denials emit `scope_gate_denied`. |
 | Runtime network guard, scoped egress proxy, and external scanner containment | PARTIAL | Built-in live checks (HTTP headers, crawl, git exposure, OpenAPI, authz differential, SSRF/redirect surface, dynamic validation, mobile deep-link well-known files, cloud/runtime config exposure, TCP banner) run DNS-pinned under Node runtime socket/DNS/`fetch` hooks (`lib/network_guard.js`). `nuclei`, `nikto`, and `sqlmap` are wired to `lib/egress_proxy.js`, and `nmap` uses `-n` against the validated IP. Because `nmap`/`nuclei`/`nikto`/`sqlmap` and `docker` are absent in this sandbox, upstream binaries were tested via local proxy + preload child subprocess + `runBinary` harnesses; OS-level containment of arbitrary native sockets requires Linux network namespaces or `scripts/egress-firewall.sh` (`CAP_NET_ADMIN`). OOB SSRF callbacks, APK/IPA binary manifest parsing, and AWS/Azure/GCP IAM API audits still require external tooling/credentials. |
 
@@ -40,9 +40,9 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 | Claim | Status | Notes |
 |---|---|---|
 | Persistent PostgreSQL / Cloud SQL database storage via Drizzle ORM | IMPLEMENTED (Runtime) | Tables `users`, `workspace_state`, `workspace_records`, `audit_entries`, and `revoked_permit_ids` defined in `src/db/schema.ts`. Falls back cleanly to in-memory storage when `SQL_*` vars are unset. |
-| Firebase Google Sign-In & Bearer API key enforcement | IMPLEMENTED (Runtime) | `src/lib/firebase-admin.ts` verifies ID tokens server-side. Issued API keys are stored as SHA-256 hashes (raw secret shown once at creation; legacy plaintext keys migrate on first use). Unknown Firebase users get a personal non-admin workspace; admin workspace access requires `ISHASTRA_ADMIN_EMAILS` or a workspace `owner_email` match. Optional `ISHASTRA_ALLOWED_EMAILS` / `ISHASTRA_ALLOWED_DOMAINS` restrict sign-in. |
-| Tenant isolation & admin-only platform routes | IMPLEMENTED (Runtime) | Jobs, findings, assets, policies, scopes, passports, roll-calls, permits, evidence, PTaaS reviews, orgs, API keys, orders, and audit reads are scoped to the caller's workspace (or workspace membership); platform settings, tenants, integrations, partners, license keys, and workspace reset require an admin workspace. Org memberships enforce minimum roles (`team_lead` / `org_admin`) and `canAssignRole`. |
-| Plan-tier enforcement | IMPLEMENTED (Runtime) | Each workspace has a tier (`free`, `standard`, `pro`, `enterprise`, `unlimited`) mapped to `COMMERCIAL_PLANS` entitlements: compliance pack export, roll-calls, permits, and integrations need `standard`+, PTaaS review queue needs `pro`+, white-label partners need `enterprise`+. Assessment creation enforces `max_targets` per tier and returns HTTP `402` at the limit. Seat and tenant-count limits are not enforced automatically. |
+| Firebase Google Sign-In & Bearer API key enforcement | IMPLEMENTED (Runtime) | `src/lib/firebase-admin.ts` verifies ID tokens server-side and rejects unverified emails. Production refuses to start unless `ISHASTRA_ALLOWED_EMAILS` or `ISHASTRA_ALLOWED_DOMAINS` is set. Issued API keys are stored as SHA-256 hashes (raw secret shown once at creation; legacy plaintext keys migrate on first use) and default to least-privilege `operator` role. Admin workspace access requires `ISHASTRA_ADMIN_EMAILS` or a workspace `owner_email` match. |
+| Tenant isolation, RBAC & admin-only platform routes | IMPLEMENTED (Runtime) | Jobs, findings, assets, policies, scopes, passports, permits, evidence, PTaaS reviews, orgs, API keys, and audit reads are scoped to the caller's workspace (or workspace membership). Scope/permit changes require `approver`+, policy mutations require `POLICY_WRITE`, and platform settings, tenants, integrations, and workspace reset require an admin workspace. Org memberships enforce minimum roles (`team_lead` / `org_admin`) and `canAssignRole`. |
+| Workspace target quotas | IMPLEMENTED (Runtime) | Each workspace has a tier (`free`, `standard`, `pro`, `enterprise`, `unlimited`) mapped in `lib/permissions.js` (`getEntitlementsForTier`); assessment creation enforces `max_targets` per tier and returns HTTP `402` at the limit. Seat and tenant-count limits are not enforced automatically. |
 | Multi-replica locking & HA database clustering | PARTIAL | PostgreSQL transactional audit locking (`pg_advisory_xact_lock`), atomic queued-job claiming (`tryClaimQueuedJob`), and scheduler advisory locking (`pg_try_advisory_lock`) are implemented. Multi-region active/active PostgreSQL HA clustering remains unverified. |
 
 ### 3. Compliance Mapping Accuracy (Nepal & Asia)
@@ -58,7 +58,7 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 | Claim | Status | Notes |
 |---|---|---|
 | Per-workspace RFC 6238 TOTP MFA & `scrypt`-hashed recovery codes | IMPLEMENTED (Runtime) | Pure Node.js `crypto`, ±1 time-step drift window, timing-safe verification; MFA state is stored per workspace (`mfa_states`), with the legacy single `mfa_state` hydrated only for the admin workspace. |
-| Tamper-evident hash-chained audit trail & fail-closed gate | IMPLEMENTED (Runtime) | Canonical-JSON SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), persisted in `audit_entries`; assessments abort HTTP `503` before outbound traffic if strict audit persistence fails. |
+| Tamper-evident hash-chained audit trail & fail-closed gate | IMPLEMENTED (Runtime) | Canonical-JSON SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), persisted in `audit_entries`; PostgreSQL verifies the full chain from genesis via keyset pagination, while in-memory mode uses signed checkpoints past 5,000 events. Assessments abort HTTP `503` before outbound traffic if strict audit persistence fails. |
 | Signed evidence bundles & signed executive reports (`POST /api/reports/executive/verify`) | IMPLEMENTED (Runtime) | Both `POST /api/evidence/verify` and `POST /api/reports/executive/verify` compute canonical-JSON HMAC-SHA256 signatures and detect any field modification. |
 | Restart-surviving job queue & live cancellation | IMPLEMENTED (Runtime) | `async: true` (`HTTP 202`) and in-flight jobs persist via PostgreSQL or `ISHASTRA_JOB_QUEUE_FILE` (`lib/job_queue.js`), re-validate policy revocation and `expires_at` on startup, and abort live probes on `POST /api/assess/:jobId/cancel`. |
 | SSRF guard on webhooks & header probes | IMPLEMENTED (Runtime) | Allows only `http:`/`https:`, resolves DNS to reject private/loopback/metadata IPs (`169.254.169.254`), enforces `ISHASTRA_WEBHOOK_ALLOWLIST`, pins socket IP lookup, and blocks redirects. Integration secrets are masked on read. |
@@ -68,15 +68,12 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 | Claim | Status | Notes |
 |---|---|---|
 | Trust Passport issuance, due-care scoring (0–100), HMAC-signed `PASSPORT.*` token verification & privacy-safe public card | IMPLEMENTED (Runtime) | Score is computed from **self-reported** control signals (`attestation_basis: self_reported_controls`); IshAstra signs the attestation but does not independently verify those controls. Public card (`/api/public/passport/:id`) omits internal `owner_note`; sample entries are clearly tagged as **Sample**. |
-| 6-Hour Emergency Roll-Call broadcast, signed `ATTEST.*` vendor responses & regulator dossier export | IMPLEMENTED (Runtime) | Exports SHA-256 + HMAC-signed dossier linked to the audit chain. Does not replace statutory regulatory filings. |
 | Safe-Harbor Digital Testing Permits (`PERMIT.*`) with instant kill-switch revocation | IMPLEMENTED (Runtime) | Time-boxed HMAC-signed authorization tokens; revocations persist in `revoked_permit_ids` and immediately fail `/api/permits/verify`. |
 | Automated compliance registry & brand verifier (`20/20` checks) | IMPLEMENTED (Runtime) | Verified via `GET /api/compliance/verify`. This is a self-test that the citation registry matches expected clauses and branding rules; it is **not** a legal audit or regulator validation. |
 
-### 6. Commercial, Delivery & Certifications
+### 6. Delivery & Certifications
 | Claim | Status | Notes |
 |---|---|---|
-| Commercial tiers (NPR/USD), offline HMAC license keys, Nepal payment order records (eSewa / Khalti / Bank Transfer / Card) | PARTIAL | Order recording & license issuance workflow is live; automated payment gateway webhook settlement requires operator merchant API credentials. |
 | Human Validation / PTaaS review queue, retest credits & reviewer attestation | IMPLEMENTED (Runtime) | Supports independent tester sign-off and attestation hash chaining. |
-| White-label Partner Portal for local licensed firms | PARTIAL | Admin-only custom brand header, partner records, and seat counts; route access requires the `enterprise` tier or higher, but seat allocation is not enforced automatically. |
 | Third-party penetration test of IshAstra | ROADMAP / UNVERIFIED | Budgeted prior to enterprise BFI GA. |
 | SOC 2 Type II / ISO 27001 / PCI DSS certification | ROADMAP / UNVERIFIED | Informational crosswalks only; no certificate issued yet. |

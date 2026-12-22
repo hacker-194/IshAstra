@@ -36,10 +36,10 @@ There is currently **no paid cash bug bounty program** or commercial SLA; resear
 
 **In scope:**
 - `server.js`, `bin/ishastra.mjs` (Express 5 API, auth/MFA middleware, fail-closed audit gate, durable job queue, CLI)
-- `lib/` (`scope_gate.js`, `ssrf_guard.js`, `egress_proxy.js`, `network_guard.js`, `network_guard_preload.mjs`, `scanner.js`, `job_queue.js`, `executive_report.js`, `adapters.js`, `permissions.js`, `audit_chain.js`, `rate_limit.js`, `compliance.js`, `mfa.js`, `licensing.js`, `trust_network.js`)
+- `lib/` (`scope_gate.js`, `ssrf_guard.js`, `egress_proxy.js`, `network_guard.js`, `network_guard_preload.mjs`, `scanner.js`, `job_queue.js`, `executive_report.js`, `adapters.js`, `permissions.js`, `audit_chain.js`, `rate_limit.js`, `compliance.js`, `mfa.js`, `trust_network.js`)
 - `src/` (`db/index.ts`, `db/schema.ts`, `db/store.ts`, `lib/firebase-admin.ts`)
-- `public/` (`index.html`, `app.js`, `auth.js`, `executive-report.js`, XSS escaping, CSP/header expectations)
-- `Dockerfile`, `docker-compose.yml`, `scripts/egress-firewall.sh`, `examples/docker-compose.postgres.yml`, and `scope.example.json` handling
+- `public/` (`index.html`, `app.js`, `auth.js`, `executive-report.js`, `XSS` escaping, CSP/header expectations)
+- `Dockerfile`, `docker-compose.yml`, `scripts/egress-firewall.sh`, and `examples/docker-compose.postgres.yml` handling
 
 **Out of scope:**
 - Operator infrastructure (Cloud SQL IAM, reverse proxy TLS configuration, DNS)
@@ -50,15 +50,15 @@ There is currently **no paid cash bug bounty program** or commercial SLA; resear
 
 | Control | Implementation |
 |---|---|
-| **Default-Deny Scope Gate** | `checkScopeGate()` in `lib/scope_gate.js` validates normalized URLs, hosts (`include`/`exclude` + wildcards), `allowed_ports`, and `expires_at` before assessments, adapter execution, passport probes (`HTTP 403`), and restart recovery; out-of-scope calls emit `scope_gate_denied`. |
+| **Default-Deny Scope Gate** | `checkScopeGate()` in `lib/scope_gate.js` validates normalized URLs, hosts (`include`/`exclude` + wildcards), `allowed_ports`, `expires_at`, and strict policy narrowing before assessments, adapter execution, passport probes (`HTTP 403`), and restart recovery; no default scope file is loaded when `ISHASTRA_SCOPE_FILE` is unset. Out-of-scope calls emit `scope_gate_denied`. |
 | **SSRF, Scoped Proxy & Runtime Guard** | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, and `lib/network_guard.js` block private/loopback/metadata hosts, pin DNS lookups, intercept out-of-scope `3xx` redirects (`403`), enforce runtime `net.connect`/`dns.lookup`/`fetch` hooks inside JS adapters and `--import`ed child plugins, pass `nmap -n`, `nuclei -dr`, and `sqlmap --ignore-redirects`, and enforce DNS SSRF + `ISHASTRA_WEBHOOK_ALLOWLIST` checks on webhooks. |
 | **Fail-Closed Audit & Durable Queue** | `executeAssessmentCore` records `assessment_started`/`assessment_queued` via `appendAuditStrict()` *before* opening outbound sockets (`HTTP 503` if unavailable). Jobs persist across restarts (PostgreSQL or `lib/job_queue.js`) and re-check policy revocation and `expires_at` before resuming; `/api/assess/:jobId/cancel` aborts live controllers cleanly. |
-| **Authentication, RBAC & MFA** | Server-side Firebase Admin ID-token verification (`src/lib/firebase-admin.ts`); issued API keys stored as SHA-256 hashes (raw secret returned once, legacy plaintext migrated on use); non-admin Firebase users get a personal non-admin workspace, admin access requires `ISHASTRA_ADMIN_EMAILS` or matching workspace owner email, optional `ISHASTRA_ALLOWED_EMAILS` / `ISHASTRA_ALLOWED_DOMAINS` allowlist; RFC 6238 TOTP MFA state per workspace (`lib/mfa.js`); org memberships require minimum roles and anti-escalation checks (`lib/permissions.js`). |
-| **Tenant Isolation & Scopes** | Assessment jobs, findings, assets, policies, authorization scopes, Trust Passports, roll-calls, permits, evidence bundles, PTaaS reviews, API key listings, orders, audit reads (`/api/overview`, `/api/audit/verify`), and PTaaS retest credits are isolated to the caller's workspace (admin workspace sees all). Platform settings, tenant creation, integrations, partners, license keys, and workspace reset require the admin workspace. |
-| **Plan-Tier Limits** | Workspace tiers map to `COMMERCIAL_PLANS` entitlements: compliance pack export, roll-calls, permits, and integrations need `standard`+; PTaaS review queue needs `pro`+; white-label partners need `enterprise`+; assessment creation enforces `max_targets` with HTTP `402`. Seat and tenant-count limits are not enforced automatically. |
+| **Authentication, RBAC & MFA** | Server-side Firebase Admin ID-token verification (`src/lib/firebase-admin.ts`) requiring verified emails; production startup refuses to run without `ISHASTRA_ALLOWED_EMAILS` or `ISHASTRA_ALLOWED_DOMAINS`. Issued API keys are stored as SHA-256 hashes (raw secret returned once, legacy plaintext migrated on use) and default to least-privilege `operator` role; scope/permit mutations require `approver`+. RFC 6238 TOTP MFA state is stored per workspace (`lib/mfa.js`). |
+| **Tenant Isolation & Scopes** | Assessment jobs, findings, assets, policies, authorization scopes, Trust Passports, permits, evidence bundles, PTaaS reviews, API key listings, audit reads (`/api/overview`, `/api/audit/verify`), and PTaaS retest credits are isolated to the caller's workspace (admin workspace sees all). Platform settings, tenant creation, integrations, and workspace reset require the admin workspace. |
+| **Workspace Target Quotas** | Workspace tiers map to `getEntitlementsForTier()` in `lib/permissions.js`; assessment creation enforces `max_targets` with HTTP `402`. Seat and tenant-count limits are not enforced automatically. |
 | **SQL Safety** | Drizzle ORM parameterized queries (`src/db/store.ts`) against PostgreSQL; generic sanitized client errors so SQL details never reach callers. |
-| **Audit Integrity & SIEM Export** | Hash-chained `audit_entries` (`prev_hash` → `chain_hash`) sealed with SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verifiable via `/api/audit/verify` and streamable as NDJSON/CEF via `/api/audit/export`. |
-| **Signed Artifacts & Reports** | Purpose-separated canonical-JSON HMAC signatures for evidence bundles (`POST /api/evidence/verify`), executive reports (`POST /api/reports/executive/verify`), Trust Passports & Roll-Call attestations (`ISHASTRA_PASSPORT_SECRET`), Safe-Harbor permits (`PERMIT.*` with DB revocation list), and commercial licenses (`ISHASTRA_LICENSE_SECRET`). |
+| **Audit Integrity & SIEM Export** | Hash-chained `audit_entries` (`prev_hash` → `chain_hash`) sealed with SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verified from genesis in PostgreSQL (keyset-paginated) or via signed checkpoints past 5,000 in-memory entries (`/api/audit/verify`), and streamable as NDJSON/CEF via `/api/audit/export`. |
+| **Signed Artifacts & Reports** | Purpose-separated canonical-JSON HMAC signatures for evidence bundles (`POST /api/evidence/verify`), executive reports (`POST /api/reports/executive/verify`), Trust Passports (`ISHASTRA_PASSPORT_SECRET`), and Safe-Harbor permits (`PERMIT.*` with DB revocation list). |
 | **HTTP Headers** | Content-Security-Policy, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP, nosniff, and HSTS on HTTPS/production responses. |
 | **Container Hardening** | Non-root `node` user in `node:22-alpine` (`Dockerfile`, including `firebase-applet-config.json`), read-only filesystem with dropped capabilities in `docker-compose.yml`, plus operator UID firewall template (`scripts/egress-firewall.sh`). |
 
@@ -73,10 +73,10 @@ See [CLAIMS.md](CLAIMS.md) for the complete matrix:
 
 ## Operator Hardening Checklist
 
-- [ ] Set `NODE_ENV=production` and populate unique 32-byte secrets for `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_LICENSE_SECRET`, and `ISHASTRA_PASSPORT_SECRET`
+- [ ] Set `NODE_ENV=production` and populate unique 32-byte secrets for `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, and `ISHASTRA_PASSPORT_SECRET`
 - [ ] Configure PostgreSQL (`SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`) and push schema with `drizzle-kit`
-- [ ] Restrict `scope.example.json` (`ISHASTRA_SCOPE_FILE`) strictly to authorized hostnames and ports
-- [ ] Set `ISHASTRA_ADMIN_EMAILS` (and optionally `ISHASTRA_ALLOWED_EMAILS` / `ISHASTRA_ALLOWED_DOMAINS`) before enabling Google Sign-In in production
+- [ ] Configure an explicit signed/reviewed scope file via `ISHASTRA_SCOPE_FILE` (or approve scope via `POST /api/scope`) — there is no default fallback
+- [ ] Set `ISHASTRA_ADMIN_EMAILS` and at least one of `ISHASTRA_ALLOWED_EMAILS` / `ISHASTRA_ALLOWED_DOMAINS` (required in production) before enabling Google Sign-In
 - [ ] Terminate HTTPS TLS at your reverse proxy or ingress in front of port `3000`
 - [ ] Configure automated off-host `pg_dump` backups and test a restore before go-live
 - [ ] Verify `/api/ready`, `/api/compliance/verify`, and `/api/audit/verify` after deployment

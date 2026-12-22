@@ -6,15 +6,17 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
-# Install production dependencies only
-COPY package.json package-lock.json* ./
-RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
+# Install production dependencies deterministically from package-lock.json
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # Copy application source
-COPY --chown=node:node server.js scope.example.json CLAIMS.md firebase-config.json firebase-applet-config.json ./
+COPY --chown=node:node server.js CLAIMS.md firebase-applet-config.json ./
 COPY --chown=node:node bin ./bin
 COPY --chown=node:node lib ./lib
+COPY --chown=node:node routes ./routes
 COPY --chown=node:node src ./src
+COPY --chown=node:node drizzle ./drizzle
 COPY --chown=node:node public ./public
 COPY --chown=node:node scripts ./scripts
 

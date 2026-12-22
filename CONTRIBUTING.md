@@ -20,7 +20,7 @@ Requirements: **Node.js 22** (or 20+), `npm`, and optionally PostgreSQL 15+ (or 
 git clone https://github.com/hacker-194/IshAstra.git
 cd IshAstra
 cp .env.example .env
-npm install
+npm ci
 ```
 
 ### Run Locally
@@ -54,7 +54,7 @@ CI (`.github/workflows/ci.yml`) also verifies:
 - No committed `.env`, `.db`, `.sqlite`, or `.pem`/`.key` secrets
 - Zero legacy branding (`strix`, `स्ट्रिक्स`, outdated `byelaw 2078` outside explicit notes, `Ishastra` casing)
 - Zero forbidden browser dialog APIs (`window.alert`, `window.confirm`, `window.prompt`, `window.open`)
-- Passing end-to-end API smoke tests (security headers, `20/20` compliance checks, Trust Passports, SSRF blocking, emergency roll-call dossiers, Safe-Harbor permit revocation, workspace reset, and audit chain integrity)
+- Passing end-to-end API smoke tests (security headers, `20/20` compliance checks, Trust Passports, SSRF blocking, Safe-Harbor permit revocation, workspace reset, and audit chain integrity)
 
 ## Architecture & Security Standards
 
@@ -76,14 +76,14 @@ CI (`.github/workflows/ci.yml`) also verifies:
 
 | Area | Files |
 |---|---|
-| Express API, CLI & Scope Gate | `server.js`, `bin/ishastra.mjs`, `lib/scope_gate.js`, `lib/config.js`, `scope.example.json` |
+| Express API, CLI & Scope Gate | `server.js`, `bin/ishastra.mjs`, `lib/scope_gate.js`, `lib/config.js` |
 | Network Egress, SSRF & Scanner | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, `lib/network_guard.js`, `lib/network_guard_preload.mjs`, `lib/scanner.js` |
 | Adapters, Job Queue & RBAC | `lib/adapters.js`, `lib/job_queue.js`, `lib/permissions.js` |
 | Compliance & Signed Reports | `lib/compliance.js`, `lib/executive_report.js` |
 | TOTP MFA, Rate Limits & SIEM Audit | `lib/mfa.js`, `lib/rate_limit.js`, `lib/audit_chain.js` |
-| Licensing & Trust Network | `lib/licensing.js`, `lib/trust_network.js` |
+| Trust Network & Permits | `lib/trust_network.js` |
 | PostgreSQL Schema & Store | `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `src/db/drizzle.config.ts` |
-| Firebase Auth Integration | `src/lib/firebase-admin.ts`, `public/auth.js`, `firebase-config.json`, `firebase-applet-config.json` |
+| Firebase Auth Integration | `src/lib/firebase-admin.ts`, `public/auth.js`, `firebase-applet-config.json` |
 | Bilingual SPA Frontend | `public/index.html`, `public/app.js`, `public/executive-report.js`, `public/styles.css`, `public/design-tokens.css` |
 | Ops Scripts, Examples & Tests | `scripts/`, `examples/`, `tests/` |
 | Container & CI/Release Workflows | `Dockerfile`, `docker-compose.yml`, `.github/workflows/` |

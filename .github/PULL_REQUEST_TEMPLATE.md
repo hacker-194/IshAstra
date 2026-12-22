@@ -15,11 +15,11 @@
 
 ## Component(s) Affected
 
-- [ ] API & Scope Gate (`server.js`, `scope.example.json`)
+- [ ] API & Scope Gate (`server.js`, `lib/scope_gate.js`)
 - [ ] Assessment Adapters & SARIF (`lib/adapters.js`)
 - [ ] RBAC & Tenant Permissions (`lib/permissions.js`)
 - [ ] Compliance Engine (`lib/compliance.js`)
-- [ ] Security Modules (`lib/mfa.js`, `lib/audit_chain.js`, `lib/ssrf_guard.js`, `lib/rate_limit.js`, `lib/licensing.js`, `lib/trust_network.js`)
+- [ ] Security Modules (`lib/mfa.js`, `lib/audit_chain.js`, `lib/ssrf_guard.js`, `lib/rate_limit.js`, `lib/trust_network.js`)
 - [ ] PostgreSQL Schema & Store (`src/db/`, `src/lib/firebase-admin.ts`)
 - [ ] Bilingual SPA Frontend (`public/`)
 - [ ] Runnable Examples (`examples/`)

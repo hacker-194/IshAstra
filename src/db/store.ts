@@ -416,3 +416,98 @@ export async function withSchedulerLock<T>(
   }
 }
 
+/**
+ * Verifies the complete audit_entries chain directly from PostgreSQL starting
+ * at genesis using keyset pagination so chains larger than 5,000 events stay
+ * verifiable with bounded memory.
+ */
+export async function verifyAuditChainFromDb(
+  computeChainHashFn: (prevHash: string, payload: unknown) => string,
+  safeEqualFn: (a: string, b: string) => boolean,
+  batchSize = 1000,
+): Promise<{
+  valid: boolean;
+  detail: string;
+  length: number;
+  total_seq: number;
+  checkpoint_seq: number;
+  tail_hash: string;
+  source: string;
+}> {
+  if (!pool) {
+    return {
+      valid: false,
+      detail: 'PostgreSQL pool is not configured',
+      length: 0,
+      total_seq: 0,
+      checkpoint_seq: 0,
+      tail_hash: '0'.repeat(64),
+      source: 'database',
+    };
+  }
+  const size = Math.max(100, Math.min(5000, Number(batchSize) || 1000));
+  let lastSeq = 0;
+  let prev = '0'.repeat(64);
+  let verifiedCount = 0;
+
+  while (true) {
+    const res = await pool.query<{
+      seq: string | number;
+      prev_hash: string;
+      chain_hash: string;
+      payload: Record<string, unknown>;
+    }>(
+      `SELECT seq, prev_hash, chain_hash, payload
+         FROM audit_entries
+        WHERE seq > $1
+        ORDER BY seq ASC
+        LIMIT $2`,
+      [lastSeq, size],
+    );
+    if (res.rows.length === 0) break;
+
+    for (const row of res.rows) {
+      const seqNum = Number(row.seq);
+      if (row.prev_hash && !safeEqualFn(row.prev_hash, prev)) {
+        return {
+          valid: false,
+          detail: `Previous hash link broken at database sequence #${seqNum}`,
+          length: verifiedCount,
+          total_seq: lastSeq,
+          checkpoint_seq: 0,
+          tail_hash: prev,
+          source: 'database',
+        };
+      }
+      const expected = computeChainHashFn(prev, row.payload);
+      if (!safeEqualFn(expected, row.chain_hash)) {
+        return {
+          valid: false,
+          detail: `Hash mismatch at database sequence #${seqNum}`,
+          length: verifiedCount,
+          total_seq: lastSeq,
+          checkpoint_seq: 0,
+          tail_hash: prev,
+          source: 'database',
+        };
+      }
+      prev = row.chain_hash;
+      lastSeq = seqNum;
+      verifiedCount += 1;
+    }
+
+    if (res.rows.length < size) break;
+  }
+
+  return {
+    valid: true,
+    detail: `Verified ${verifiedCount} audit entries from PostgreSQL genesis`,
+    length: verifiedCount,
+    total_seq: lastSeq,
+    checkpoint_seq: 0,
+    tail_hash: prev,
+    source: 'database',
+  };
+}
+
+

@@ -8,37 +8,24 @@ import {
   COMPLIANCE_FRAMEWORKS,
   evaluateFrameworkCoverage,
   formatBikramSambat,
-  formatNpr,
   getFrameworkById,
   verifyComplianceAccuracy,
 } from './lib/compliance.js';
 import {
-  buildOtpAuthUri,
   consumeRecoveryCode,
-  generateRecoveryCodes,
-  generateTotpSecret,
   verifyTotp,
 } from './lib/mfa.js';
-import {
-  COMMERCIAL_PLANS,
-  PAYMENT_METHODS,
-  getEntitlementsForTier,
-  getPlanById,
-  issueSignedLicense,
-  verifySignedLicense,
-} from './lib/licensing.js';
-import {
-  VENDOR_CATEGORIES,
-  ROLLCALL_STATUSES,
-  issuePassport,
-  verifyPassportToken,
-  toPublicPassportView,
-  issueTestingPermit,
-  verifyPermitToken,
-  signRollcallResponse,
-} from './lib/trust_network.js';
-import { checkScopeGate, isLoopbackHost, loadScopeFromFile } from './lib/scope_gate.js';
-import { normalizeDomainHost, runSafeHeaderProbe, validateExternalUrl, validateWebhookDestination } from './lib/ssrf_guard.js';
+import { checkScopeGate, isLoopbackHost, loadScopeFromFile, narrowScopeWithPolicy } from './lib/scope_gate.js';
+import { runSafeHeaderProbe, validateExternalUrl, validateWebhookDestination } from './lib/ssrf_guard.js';
+import { createErrorMonitor } from './lib/error_monitor.js';
+import { findMatchingApproval } from './lib/approvals.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { registerOrgRoutes } from './routes/orgs.js';
+import { registerComplianceRoutes } from './routes/compliance.js';
+import { registerTrustNetworkRoutes } from './routes/trust_network.js';
+import { registerApprovalRoutes } from './routes/approvals.js';
+import { registerImportRoutes } from './routes/imports.js';
+import { registerOpsRoutes } from './routes/ops.js';
 import { runAdapterScan } from './lib/scanner.js';
 import {
   canonicalJson,
@@ -46,6 +33,7 @@ import {
   formatAuditAsCef,
   formatAuditAsNdjson,
   safeEqual,
+  signAuditCheckpoint,
   verifyAuditChainEntries,
 } from './lib/audit_chain.js';
 import { createRateLimiter } from './lib/rate_limit.js';
@@ -60,12 +48,14 @@ import {
   synthesizeRawFindings,
 } from './lib/adapters.js';
 import {
-  ORG_ROLES,
+  PERMISSIONS,
   TIER_ORDER,
-  VALID_MEMBER_STATUSES,
-  canAssignRole,
+  getEntitlementsForTier,
+  getPermissionsForRole,
   hasMinimumRole,
+  hasPermission,
   meetsPlanTier,
+  normalizeKeyRole,
   resolveOrgRole,
 } from './lib/permissions.js';
 import { closePool, isDatabaseConfigured, pingDatabase } from './src/db/index.ts';
@@ -85,6 +75,7 @@ import {
   tryClaimQueuedJob,
   upsertRecord,
   upsertUser,
+  verifyAuditChainFromDb,
   withSchedulerLock,
 } from './src/db/store.ts';
 import { adminAuth, publicFirebaseConfig } from './src/lib/firebase-admin.ts';
@@ -165,6 +156,8 @@ const dbActive = isDatabaseConfigured();
 const dbCollections = new Map();
 let lastAuditHash = '0'.repeat(64);
 let auditSeq = 0;
+let auditCheckpoint = null;
+const AUDIT_MEMORY_LIMIT = 5000;
 
 function trackDbWrite(promise) {
   pendingDbWrites.add(promise);
@@ -290,9 +283,6 @@ const assets = new DbMap('assets');
 const findings = new DbMap('findings');
 const evidenceBundles = new DbMap('evidence_bundles');
 const ptaasReviews = new DbMap('ptaas_reviews');
-const partners = new DbMap('partners');
-const licenseKeys = new DbMap('license_keys');
-const commercialOrders = new DbMap('commercial_orders');
 const integrations = new DbMap('integrations', [
   ['jira', { id: 'jira', name: 'Jira', enabled: false, url: '', project_key: '', secret_configured: false, secret: '', last_test: null }],
   ['github', { id: 'github', name: 'GitHub Issues', enabled: false, url: '', repository: '', secret_configured: false, secret: '', last_test: null }],
@@ -303,13 +293,36 @@ const integrations = new DbMap('integrations', [
 const auditLogs = [];
 
 const passports = new DbMap('passports');
-const rollcalls = new DbMap('rollcalls');
 const permits = new DbMap('permits');
+const approvals = new DbMap('approvals');
+const domainVerifications = new DbMap('domain_verifications');
 const revokedPermits = new Set();
+
+const errorMonitor = createErrorMonitor({
+  webhookUrl: process.env.ISHASTRA_ERROR_WEBHOOK_URL || '',
+  service: 'ishastra',
+  version: '4.0.2',
+});
 
 const QUEUE_FILE_PATH = dbActive ? null : resolveQueueFilePath();
 const runningJobControllers = new Map();
 let startupRecoveryStarted = false;
+
+function evictOldestAuditEntryIfNeeded() {
+  while (auditLogs.length > AUDIT_MEMORY_LIMIT) {
+    const evicted = auditLogs.shift();
+    const nextSeq = (auditCheckpoint ? Number(auditCheckpoint.seq) : 0) + 1;
+    auditCheckpoint = signAuditCheckpoint(
+      {
+        seq: nextSeq,
+        chain_hash: evicted.chain_hash,
+        evicted_count: nextSeq,
+        updated_at: nowEpoch(),
+      },
+      AUDIT_HMAC_KEY,
+    );
+  }
+}
 
 function persistLocalQueueIfConfigured() {
   if (dbActive || !QUEUE_FILE_PATH || dbHydrating) return;
@@ -317,6 +330,12 @@ function persistLocalQueueIfConfigured() {
     jobsMap: jobs,
     tenantScopesMap: tenantScopes,
     activeScope,
+    auditSnapshot: {
+      seq: auditSeq,
+      last_hash: lastAuditHash,
+      checkpoint: auditCheckpoint,
+      entries: auditLogs,
+    },
   });
 }
 
@@ -334,6 +353,20 @@ if (!dbActive && QUEUE_FILE_PATH) {
     if (jobRec?.id) {
       jobs.setRaw(jobRec.id, jobRec);
     }
+  }
+  if (localSnap.audit && Array.isArray(localSnap.audit.entries)) {
+    auditLogs.length = 0;
+    for (const entry of localSnap.audit.entries) {
+      auditLogs.push(entry);
+    }
+    auditCheckpoint = localSnap.audit.checkpoint || null;
+    auditSeq = Number(localSnap.audit.seq || auditLogs.length);
+    lastAuditHash = String(
+      localSnap.audit.last_hash
+        || auditLogs[auditLogs.length - 1]?.chain_hash
+        || auditCheckpoint?.chain_hash
+        || '0'.repeat(64),
+    );
   }
 }
 
@@ -406,12 +439,10 @@ async function hydrateWorkspaceSnapshot() {
       }
     }
 
-    let hasPassports = false;
     for (const row of rows) {
       const targetMap = dbCollections.get(row.collection);
       if (targetMap) {
         targetMap.setRaw(row.recordId, row.data);
-        if (row.collection === 'passports') hasPassports = true;
       }
     }
 
@@ -419,9 +450,24 @@ async function hydrateWorkspaceSnapshot() {
     for (const id of revokedIds) revokedPermits.add(id);
 
     auditLogs.length = 0;
+    auditCheckpoint = null;
     if (auditRows.length > 0) {
       let maxSeq = 0;
-      for (const r of auditRows) {
+      const startIdx = Math.max(0, auditRows.length - AUDIT_MEMORY_LIMIT);
+      if (startIdx > 0) {
+        const cpRow = auditRows[startIdx - 1];
+        auditCheckpoint = signAuditCheckpoint(
+          {
+            seq: Number(cpRow.seq),
+            chain_hash: cpRow.chainHash,
+            evicted_count: startIdx,
+            updated_at: nowEpoch(),
+          },
+          AUDIT_HMAC_KEY,
+        );
+      }
+      for (let i = startIdx; i < auditRows.length; i += 1) {
+        const r = auditRows[i];
         if (Number(r.seq) > maxSeq) maxSeq = Number(r.seq);
         auditLogs.push({
           ...(r.payload && typeof r.payload === 'object' ? r.payload : {}),
@@ -468,29 +514,6 @@ async function ensureDbHydrated(opts = {}) {
   return dbHydratePromise;
 }
 
-function summarizeRollcall(rc) {
-  const now = nowEpoch();
-  const entries = Object.values(rc.responses || {});
-  const total = entries.length;
-  const responded = entries.filter((e) => e.status && e.status !== 'pending').length;
-  const pending = total - responded;
-  const exposed = entries.filter((e) => e.status === 'exposed_action_required').length;
-  const completionPct = total > 0 ? Math.round((responded / total) * 100) : 0;
-  const secondsRemaining = Math.max(0, (rc.deadline_at || now) - now);
-  const overdue = pending > 0 && now > (rc.deadline_at || now);
-  return {
-    ...rc,
-    total_vendors: total,
-    responded_count: responded,
-    pending_count: pending,
-    exposed_count: exposed,
-    completion_pct: completionPct,
-    seconds_remaining: secondsRemaining,
-    overdue,
-    responses_list: entries,
-  };
-}
-
 function appendAudit(entry, opts = {}) {
   const inferredTenant = entry.tenant_id
     || (typeof entry.actor === 'string' && tenants.has(entry.actor) ? entry.actor : DEFAULT_TENANT_ID);
@@ -516,7 +539,7 @@ function appendAudit(entry, opts = {}) {
     lastAuditHash = chainHash;
     auditSeq += 1;
     auditLogs.push({ ...record, prev_hash: prevHash, chain_hash: chainHash });
-    if (auditLogs.length > 5000) auditLogs.shift();
+    evictOldestAuditEntryIfNeeded();
     return opts.strict ? Promise.resolve(chainHash) : chainHash;
   }
 
@@ -539,7 +562,7 @@ function appendAudit(entry, opts = {}) {
     lastAuditHash = committed.chainHash;
     auditSeq = committed.seq;
     auditLogs.push({ ...record, prev_hash: committed.prevHash, chain_hash: committed.chainHash });
-    if (auditLogs.length > 5000) auditLogs.shift();
+    evictOldestAuditEntryIfNeeded();
     return committed.chainHash;
   });
 
@@ -582,7 +605,26 @@ function setTenantRetestCredits(tenantId, nextCredits) {
 }
 
 function verifyAuditChain() {
-  return verifyAuditChainEntries(auditLogs, AUDIT_HMAC_KEY);
+  const result = verifyAuditChainEntries(
+    auditLogs,
+    AUDIT_HMAC_KEY,
+    auditCheckpoint ? { checkpoint: auditCheckpoint } : {},
+  );
+  return {
+    ...result,
+    source: auditCheckpoint ? 'checkpoint+memory' : 'memory',
+  };
+}
+
+async function verifyAuditChainAsync() {
+  if (dbActive) {
+    return verifyAuditChainFromDb(
+      (prev, payload) => computeChainHash(prev, payload, AUDIT_HMAC_KEY),
+      safeEqual,
+      1000,
+    );
+  }
+  return verifyAuditChain();
 }
 
 function sha256Hex(content) {
@@ -608,7 +650,13 @@ async function resolveTenantAsync(req) {
     const token = authHeader.slice(7).trim();
     if (!token) return null;
     if (CONFIGURED_API_KEY && safeEqual(token, CONFIGURED_API_KEY)) {
-      return { tenant: tenants.get(DEFAULT_TENANT_ID), method: 'api_key', user: null };
+      return {
+        tenant: tenants.get(DEFAULT_TENANT_ID),
+        method: 'api_key',
+        role: 'admin',
+        permissions: getPermissionsForRole('admin'),
+        user: null,
+      };
     }
     const tokenHash = sha256Hex(token);
     for (const rec of apiKeys.values()) {
@@ -622,12 +670,21 @@ async function resolveTenantAsync(req) {
         rec.secret_hash = tokenHash;
         delete rec.secret;
       }
+      const keyRole = normalizeKeyRole(rec.role, 'operator');
       rec.last_used = nowEpoch();
       apiKeys.set(rec.id, rec);
-      return { tenant, method: 'api_key', user: null };
+      return {
+        tenant,
+        method: 'api_key',
+        role: keyRole,
+        permissions: getPermissionsForRole(keyRole),
+        apiKeyId: rec.id,
+        user: null,
+      };
     }
     try {
       const decoded = await adminAuth.verifyIdToken(token);
+      if (decoded?.email_verified !== true) return null;
       const email = String(decoded.email || '').trim().toLowerCase();
       if (!email) return null;
       const domain = email.split('@')[1] || '';
@@ -639,7 +696,8 @@ async function resolveTenantAsync(req) {
       }
       if (!tenant) {
         const allowlistActive = ALLOWED_FIREBASE_EMAILS.size > 0 || ALLOWED_FIREBASE_DOMAINS.size > 0;
-        if (allowlistActive && !ALLOWED_FIREBASE_EMAILS.has(email) && !ALLOWED_FIREBASE_DOMAINS.has(domain)) {
+        const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+        if ((isProd && !allowlistActive) || (allowlistActive && !ALLOWED_FIREBASE_EMAILS.has(email) && !ALLOWED_FIREBASE_DOMAINS.has(domain))) {
           return null;
         }
         const tid = `user_${sha256Hex(email).slice(0, 12)}`;
@@ -664,9 +722,12 @@ async function resolveTenantAsync(req) {
       if (dbActive) {
         await upsertUser(decoded.uid, decoded.email || '', decoded.name || '');
       }
+      const fbRole = tenant.admin ? 'admin' : 'approver';
       return {
         tenant,
         method: 'firebase',
+        role: fbRole,
+        permissions: getPermissionsForRole(fbRole),
         user: {
           uid: decoded.uid,
           email: decoded.email || '',
@@ -679,7 +740,13 @@ async function resolveTenantAsync(req) {
     }
   }
   if (CONFIGURED_API_KEY || dbActive) return null;
-  return { tenant: tenants.get(DEFAULT_TENANT_ID), method: 'local', user: null };
+  return {
+    tenant: tenants.get(DEFAULT_TENANT_ID),
+    method: 'local',
+    role: 'admin',
+    permissions: getPermissionsForRole('admin'),
+    user: null,
+  };
 }
 
 async function requireAuth(req, res, next) {
@@ -691,6 +758,8 @@ async function requireAuth(req, res, next) {
     }
     req.tenant = resolved.tenant;
     req.authMethod = resolved.method;
+    req.actorRole = resolved.role || (resolved.tenant.admin ? 'admin' : 'operator');
+    req.permissions = Array.isArray(resolved.permissions) ? resolved.permissions : getPermissionsForRole(req.actorRole);
     req.user = resolved.user;
     return next();
   } catch (err) {
@@ -700,12 +769,31 @@ async function requireAuth(req, res, next) {
 }
 
 function isAdmin(req) {
-  return Boolean(req.tenant?.admin);
+  return Boolean(req.tenant?.admin) && req.actorRole === 'admin';
 }
 
 function requireAdmin(req, res, next) {
   if (!isAdmin(req)) return res.status(403).json({ detail: 'Administrator workspace access required' });
   return next();
+}
+
+function requirePermission(permission) {
+  return (req, res, next) => {
+    if (!hasPermission(req.actorRole, permission)) {
+      appendAudit({
+        event: 'permission_denied',
+        target: req.path,
+        required_permission: permission,
+        role: req.actorRole || 'unknown',
+        tenant_id: req.tenant?.tenant_id || DEFAULT_TENANT_ID,
+        actor: req.tenant?.tenant_id || DEFAULT_TENANT_ID,
+      });
+      return res.status(403).json({
+        detail: `Permission '${permission}' required (current role: ${req.actorRole || 'none'})`,
+      });
+    }
+    return next();
+  };
 }
 
 function recordVisible(req, rec) {
@@ -845,6 +933,8 @@ function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult =
 }
 
 function resolveJobScopeDoc(tenantId, policyId, fallbackSnapshot = null) {
+  const tenantDoc = tenantId === DEFAULT_TENANT_ID ? activeScope.doc : tenantScopes.get(tenantId)?.doc;
+  const tenantSource = tenantId === DEFAULT_TENANT_ID ? activeScope.source : (tenantScopes.get(tenantId)?.source || 'workspace');
   if (policyId) {
     const pol = policies.get(String(policyId));
     if (!pol || pol.status === 'revoked') {
@@ -855,22 +945,19 @@ function resolveJobScopeDoc(tenantId, policyId, fallbackSnapshot = null) {
         scopeSource: String(policyId),
       };
     }
+    const narrowed = narrowScopeWithPolicy(tenantDoc, pol);
+    if (!narrowed.ok) {
+      return { ok: false, reason: narrowed.reason, scopeDoc: null, scopeSource: pol.policy_id };
+    }
     return {
       ok: true,
-      scopeDoc: {
-        include: pol.include || [],
-        exclude: pol.exclude || [],
-        allowed_ports: pol.allowed_ports || [80, 443],
-        expires_at: pol.expires_at,
-      },
+      scopeDoc: narrowed.scopeDoc,
       scopeSource: pol.policy_id,
     };
   }
-  const tenantDoc = tenantId === DEFAULT_TENANT_ID ? activeScope.doc : tenantScopes.get(tenantId)?.doc;
-  const tenantSource = tenantId === DEFAULT_TENANT_ID ? activeScope.source : (tenantScopes.get(tenantId)?.source || 'workspace');
   return {
     ok: true,
-    scopeDoc: fallbackSnapshot || tenantDoc,
+    scopeDoc: tenantDoc || fallbackSnapshot,
     scopeSource: tenantSource,
   };
 }
@@ -1079,12 +1166,22 @@ async function executeAssessmentCore({
       err.status = 403;
       throw err;
     }
-    scopeDoc = {
-      include: pol.include || [],
-      exclude: pol.exclude || [],
-      allowed_ports: pol.allowed_ports || [80, 443],
-      expires_at: pol.expires_at,
-    };
+    const narrowed = narrowScopeWithPolicy(scopeDoc, pol);
+    if (!narrowed.ok) {
+      await appendAudit({
+        event: 'scope_gate_denied',
+        target: targetClean,
+        policy_id: pol.policy_id,
+        reason: narrowed.reason,
+        actor: tenantId,
+        tenant_id: tenantId,
+      });
+      await commitWorkspaceChanges();
+      const err = new Error(narrowed.reason);
+      err.status = 403;
+      throw err;
+    }
+    scopeDoc = narrowed.scopeDoc;
     scopeSource = pol.policy_id;
   }
 
@@ -1124,12 +1221,35 @@ async function executeAssessmentCore({
     throw err;
   }
 
+  if (process.env.ISHASTRA_REQUIRE_APPROVAL === '1') {
+    const workspaceApprovals = Array.from(approvals.values()).filter((a) => a.tenant_id === tenantId);
+    const liveWorkspaceScope = tenantId === DEFAULT_TENANT_ID ? activeScope.doc : tenantScopes.get(tenantId)?.doc;
+    const match = findMatchingApproval(workspaceApprovals, {
+      target: targetClean,
+      scopeDoc: liveWorkspaceScope,
+      method: 'GET',
+    });
+    if (!match.approved) {
+      await appendAudit({
+        event: 'approval_required_denied',
+        target: targetClean,
+        reason: match.reason,
+        actor: tenantId,
+        tenant_id: tenantId,
+      });
+      await commitWorkspaceChanges();
+      const err = new Error(match.reason);
+      err.status = 403;
+      throw err;
+    }
+  }
+
   const allowLoopback = process.env.ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE === '1' && isLoopbackHost(gate.host);
   const id = `job_${crypto.randomBytes(6).toString('hex')}`;
   const adapterIds = PROFILES[profile];
 
   // Record start/queue fail-closed BEFORE creating outbound work
-  let startHash = null;
+  let startHash;
   try {
     startHash = await appendAuditStrict({
       event: asyncMode ? 'assessment_queued' : 'assessment_started',
@@ -1419,132 +1539,26 @@ app.use(async (req, res, next) => {
 });
 
 
-app.get('/api/auth/client-config', (_req, res) => {
-  res.json({
-    firebase: publicFirebaseConfig,
-    auth_required: Boolean(dbActive || CONFIGURED_API_KEY),
-    cloud_persistence: dbActive,
-  });
-});
-
-app.post('/auth/logout', (_req, res) => {
-  res.json({ status: 'logged_out' });
-});
-
-app.get('/api/auth/mfa/status', requireAuth, (req, res) => {
-  const state = getMfaState(req.tenant.tenant_id);
-  res.json({
-    enabled: state.enabled,
-    required: platformSettings.mfa_required,
-    enrolled_at: state.enrolled_at,
-    last_verified_at: state.last_verified_at,
-    recovery_codes_remaining: state.recovery_codes_hashed.filter((c) => !c.used).length,
-    pending_setup: Boolean(state.pending_secret),
-  });
-});
-
-app.post('/api/auth/mfa/setup', requireAuth, (req, res) => {
-  const state = getMfaState(req.tenant.tenant_id);
-  const secret = generateTotpSecret();
-  state.pending_secret = secret;
-  mfaStates.set(req.tenant.tenant_id, state);
-  const account = `${req.tenant.tenant_id}@ishastra`;
-  const otpauth_uri = buildOtpAuthUri({ secret, account, issuer: 'IshAstra' });
-  appendAudit({ event: 'mfa_setup_initiated', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
-  res.json({
-    secret,
-    otpauth_uri,
-    digits: 6,
-    period: 30,
-    algorithm: 'SHA1',
-    note: 'Add this secret to Google Authenticator, Authy, or 1Password, then confirm with a 6-digit code.',
-  });
-});
-
-app.post('/api/auth/mfa/enable', requireAuth, (req, res) => {
-  const state = getMfaState(req.tenant.tenant_id);
-  const code = String(req.body?.code || '').trim();
-  if (!state.pending_secret) {
-    return res.status(400).json({ detail: 'No pending MFA setup found. Call setup first.' });
-  }
-  if (!verifyTotp(state.pending_secret, code)) {
-    return res.status(400).json({ detail: 'Invalid 6-digit TOTP code' });
-  }
-  const recovery = generateRecoveryCodes(8);
-  state.secret = state.pending_secret;
-  state.pending_secret = null;
-  state.enabled = true;
-  state.enrolled_at = nowEpoch();
-  state.last_verified_at = nowEpoch();
-  state.recovery_codes_hashed = recovery.hashed;
-  mfaStates.set(req.tenant.tenant_id, state);
-  appendAudit({ event: 'mfa_enabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
-  res.json({
-    enabled: true,
-    recovery_codes: recovery.plain,
-    note: 'Store recovery codes securely offline. They are shown only once.',
-  });
-});
-
-app.post('/api/auth/mfa/disable', requireAuth, (req, res) => {
-  const state = getMfaState(req.tenant.tenant_id);
-  if (state.enabled && state.secret) {
-    const code = String(req.body?.code || '').trim();
-    const ok = verifyTotp(state.secret, code) || consumeRecoveryCode(code, state.recovery_codes_hashed);
-    if (!ok) return res.status(403).json({ detail: 'Valid TOTP or recovery code required to disable MFA' });
-  }
-  state.enabled = false;
-  state.secret = null;
-  state.pending_secret = null;
-  state.recovery_codes_hashed = [];
-  state.enrolled_at = null;
-  mfaStates.set(req.tenant.tenant_id, state);
-  if (req.tenant.admin) platformSettings.mfa_required = false;
-  appendAudit({ event: 'mfa_disabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
-  res.json({ enabled: false });
-});
-
-app.get('/api/auth/api-keys', requireAuth, (req, res) => {
-  const keys = visibleValues(apiKeys, req).map(({ secret: _s, secret_hash: _h, ...rest }) => rest);
-  res.json({ keys });
-});
-
-app.post('/api/auth/api-keys', requireAuth, requireMfaIfEnforced, (req, res) => {
-  const name = String(req.body?.name || '').trim();
-  if (!name) return res.status(400).json({ detail: 'API key name is required' });
-  const id = `key_${crypto.randomBytes(6).toString('hex')}`;
-  const raw = `ishastra_${crypto.randomBytes(24).toString('hex')}`;
-  const bodyTenant = req.body?.tenant_id ? String(req.body.tenant_id) : null;
-  if (bodyTenant && bodyTenant !== req.tenant.tenant_id && !isAdmin(req)) {
-    return res.status(403).json({ detail: 'Only an administrator can issue keys for another workspace' });
-  }
-  const targetTenantId = isAdmin(req) && bodyTenant && tenants.has(bodyTenant)
-    ? bodyTenant
-    : req.tenant.tenant_id;
-  const record = {
-    id,
-    name,
-    prefix: raw.slice(0, 16),
-    tenant_id: targetTenantId,
-    tier: String(req.body?.tier || tenants.get(targetTenantId)?.tier || req.tenant.tier),
-    active: true,
-    created_at: nowEpoch(),
-    last_used: null,
-    secret_hash: sha256Hex(raw),
-  };
-  apiKeys.set(id, record);
-  appendAudit({ event: 'api_key_created', target: id, name, tenant_id: targetTenantId, actor: req.tenant.tenant_id });
-  res.status(201).json({ ...record, secret_hash: undefined, key: raw });
-});
-
-app.delete('/api/auth/api-keys/:keyId', requireAuth, requireMfaIfEnforced, async (req, res) => {
-  const record = getVisibleRecord(apiKeys, req, req.params.keyId);
-  if (!record) return res.status(404).json({ detail: 'API key not found' });
-  record.active = false;
-  apiKeys.set(record.id, record);
-  await appendAudit({ event: 'api_key_revoked', target: req.params.keyId, tenant_id: record.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.json({ id: req.params.keyId, revoked: true });
+registerAuthRoutes(app, {
+  publicFirebaseConfig,
+  isDbActive: () => dbActive,
+  configuredApiKey: CONFIGURED_API_KEY,
+  requireAuth,
+  requirePermission,
+  requireMfaIfEnforced,
+  getMfaState,
+  mfaStates,
+  platformSettings,
+  appendAudit,
+  commitWorkspaceChanges,
+  nowEpoch,
+  visibleValues,
+  getVisibleRecord,
+  apiKeys,
+  tenants,
+  normalizeKeyRole,
+  isAdmin,
+  sha256Hex,
 });
 
 
@@ -1582,7 +1596,7 @@ app.get('/api/ready', async (_req, res) => {
     }
   }
 
-  const chain = verifyAuditChain();
+  const chain = await verifyAuditChainAsync();
   const isReady = Boolean(dbPing && chain.valid);
   return res.status(isReady ? 200 : 503).json({
     ready: isReady,
@@ -1593,6 +1607,8 @@ app.get('/api/ready', async (_req, res) => {
     cloud_persistence: dbActive,
     cluster_revision: dbActive ? localClusterRev : null,
     audit_chain: chain.valid,
+    audit_total_seq: chain.total_seq ?? auditSeq,
+    audit_verification_source: chain.source,
     scope_configured: Boolean(activeScope.doc) || tenantScopes.size > 0,
     mfa_enabled: getMfaState(DEFAULT_TENANT_ID).enabled,
     residency_region: platformSettings.residency_region,
@@ -1684,8 +1700,6 @@ app.get('/api/overview', requireAuth, (req, res) => {
   const nrb = evaluateFrameworkCoverage(getFrameworkById('nrb-crg-2023'), ctx);
   const avgCoverage = Math.round((nta.coverage + nrb.coverage) / 2);
 
-  const allRollcalls = visibleValues(rollcalls, req).map(summarizeRollcall);
-  const pendingRollcallVendors = allRollcalls.reduce((sum, rc) => sum + rc.pending_count, 0);
   const activePermits = tenantPermits.filter((p) => p.status === 'active' && !revokedPermits.has(p.id) && p.valid_until >= nowEpoch()).length;
   const verifiedPassports = tenantPassports.filter((p) => p.score >= 70).length;
 
@@ -1706,8 +1720,6 @@ app.get('/api/overview', requireAuth, (req, res) => {
     bs_date_ne: formatBikramSambat(new Date(), 'ne'),
     passports_total: tenantPassports.length,
     passports_verified: verifiedPassports,
-    active_rollcalls: allRollcalls.filter((r) => r.pending_count > 0).length,
-    vendors_pending_rollcall: pendingRollcallVendors,
     active_permits: activePermits,
   });
 });
@@ -1745,7 +1757,7 @@ app.get('/api/scope', requireAuth, (req, res) => {
   });
 });
 
-app.post('/api/scope', requireAuth, async (req, res) => {
+app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), async (req, res) => {
   const b = req.body || {};
   const include = Array.isArray(b.include) ? b.include.map((s) => String(s).trim()).filter(Boolean) : [];
   if (include.length === 0) {
@@ -1814,15 +1826,23 @@ app.get('/api/audit', requireAuth, (req, res) => {
   });
 });
 
-app.get('/api/audit/verify', requireAuth, (req, res) => {
-  const result = verifyAuditChain();
-  const visibleEntries = getVisibleAuditLogs(req);
-  res.json({
-    valid: result.valid,
-    detail: isAdmin(req) ? result.detail : `Verified workspace audit events (${visibleEntries.length}) on unbroken ledger`,
-    scope: isAdmin(req) ? 'platform' : 'workspace',
-    entries: visibleEntries.length,
-  });
+app.get('/api/audit/verify', requireAuth, async (req, res) => {
+  try {
+    const result = await verifyAuditChainAsync();
+    const visibleEntries = getVisibleAuditLogs(req);
+    res.json({
+      valid: result.valid,
+      detail: isAdmin(req) ? result.detail : `Verified workspace audit events (${visibleEntries.length}) on unbroken ledger`,
+      scope: isAdmin(req) ? 'platform' : 'workspace',
+      entries: visibleEntries.length,
+      total_seq: isAdmin(req) ? (result.total_seq ?? auditSeq) : visibleEntries.length,
+      checkpoint_seq: isAdmin(req) ? (result.checkpoint_seq ?? 0) : 0,
+      source: result.source || (dbActive ? 'database' : 'memory'),
+    });
+  } catch (err) {
+    console.error('[Audit] Verification error:', err?.message || err);
+    res.status(503).json({ valid: false, detail: 'Audit verification temporarily unavailable' });
+  }
 });
 
 app.get('/api/audit/export', requireAuth, (req, res) => {
@@ -1867,7 +1887,7 @@ app.get('/api/assess', requireAuth, (req, res) => {
   });
 });
 
-app.post('/api/assess', requireAuth, async (req, res) => {
+app.post('/api/assess', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), async (req, res) => {
   try {
     const asyncMode = req.body?.async === true || String(req.query.async || '') === '1';
     const result = await executeAssessmentCore({
@@ -1947,7 +1967,7 @@ app.post('/api/schedules/run', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-app.post('/api/ci/gate', requireAuth, async (req, res) => {
+app.post('/api/ci/gate', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), async (req, res) => {
   const target = String(req.body?.target || '').trim();
   const profile = String(req.body?.profile || 'quick-evidence').trim();
   const failOn = String(req.body?.fail_on || 'high').toLowerCase();
@@ -2286,10 +2306,26 @@ app.get('/api/policies', requireAuth, (req, res) => {
   res.json({ count: items.length, mode: 'global', items, policies: items });
 });
 
-app.post('/api/policies', requireAuth, (req, res) => {
+app.post('/api/policies', requireAuth, requirePermission(PERMISSIONS.POLICY_WRITE), (req, res) => {
   const body = req.body || {};
-  const id = String(body.policy_id || `pol_${crypto.randomBytes(4).toString('hex')}`).trim();
+  if (body.policy_id !== undefined && String(body.policy_id).trim() !== '') {
+    return res.status(400).json({ detail: 'policy_id is generated by the server and cannot be supplied by clients' });
+  }
+  const id = `pol_${crypto.randomBytes(8).toString('hex')}`;
+  if (policies.has(id)) {
+    return res.status(409).json({ detail: 'Policy ID collision; please retry' });
+  }
+  let expiresAt = null;
+  if (body.expires_at) {
+    const parsedExp = Date.parse(String(body.expires_at));
+    if (!Number.isFinite(parsedExp)) {
+      return res.status(400).json({ detail: 'Invalid expires_at timestamp' });
+    }
+    expiresAt = new Date(parsedExp).toISOString();
+  }
   const cfg = body.config && typeof body.config === 'object' ? body.config : {};
+  const rawPorts = Array.isArray(body.allowed_ports) ? body.allowed_ports : (Array.isArray(cfg.allowed_ports) ? cfg.allowed_ports : [80, 443]);
+  const allowedPorts = rawPorts.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 65535);
   const policy = {
     policy_id: id,
     tenant_id: isAdmin(req) && body.tenant ? String(body.tenant) : req.tenant.tenant_id,
@@ -2301,7 +2337,8 @@ app.post('/api/policies', requireAuth, (req, res) => {
     authorization_ref: String(body.authorization_ref || `POL-${id.toUpperCase()}`),
     include: Array.isArray(body.include) ? body.include : (Array.isArray(cfg.include) ? cfg.include : []),
     exclude: Array.isArray(body.exclude) ? body.exclude : (Array.isArray(cfg.exclude) ? cfg.exclude : []),
-    allowed_ports: Array.isArray(body.allowed_ports) ? body.allowed_ports : (Array.isArray(cfg.allowed_ports) ? cfg.allowed_ports : [80, 443]),
+    allowed_ports: allowedPorts,
+    ...(expiresAt ? { expires_at: expiresAt } : {}),
     config: cfg,
     status: 'active',
     version: 1,
@@ -2320,7 +2357,7 @@ app.get('/api/policies/:policyId', requireAuth, (req, res) => {
   res.json(policy);
 });
 
-app.patch('/api/policies/:policyId', requireAuth, async (req, res) => {
+app.patch('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS.POLICY_WRITE), async (req, res) => {
   const policy = getVisibleRecord(policies, req, req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   const b = req.body || {};
@@ -2330,7 +2367,20 @@ app.patch('/api/policies/:policyId', requireAuth, async (req, res) => {
   if (b.config && typeof b.config === 'object') policy.config = b.config;
   if (Array.isArray(b.include)) policy.include = b.include;
   if (Array.isArray(b.exclude)) policy.exclude = b.exclude;
-  if (Array.isArray(b.allowed_ports)) policy.allowed_ports = b.allowed_ports;
+  if (Array.isArray(b.allowed_ports)) {
+    policy.allowed_ports = b.allowed_ports.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 65535);
+  }
+  if (b.expires_at !== undefined) {
+    if (b.expires_at === null || b.expires_at === '') {
+      delete policy.expires_at;
+    } else {
+      const parsedExp = Date.parse(String(b.expires_at));
+      if (!Number.isFinite(parsedExp)) {
+        return res.status(400).json({ detail: 'Invalid expires_at timestamp' });
+      }
+      policy.expires_at = new Date(parsedExp).toISOString();
+    }
+  }
   policy.version += 1;
   policy.updated_at = nowEpoch();
   policies.set(policy.policy_id, policy);
@@ -2339,7 +2389,7 @@ app.patch('/api/policies/:policyId', requireAuth, async (req, res) => {
   res.json(policy);
 });
 
-app.post('/api/policies/:policyId/revoke', requireAuth, async (req, res) => {
+app.post('/api/policies/:policyId/revoke', requireAuth, requirePermission(PERMISSIONS.POLICY_WRITE), async (req, res) => {
   const policy = getVisibleRecord(policies, req, req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   policy.status = 'revoked';
@@ -2350,7 +2400,7 @@ app.post('/api/policies/:policyId/revoke', requireAuth, async (req, res) => {
   res.json({ policy_id: policy.policy_id, status: policy.status, version: policy.version, cancelled_jobs: 0 });
 });
 
-app.delete('/api/policies/:policyId', requireAuth, (req, res) => {
+app.delete('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS.POLICY_WRITE), (req, res) => {
   const policy = getVisibleRecord(policies, req, req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   policies.delete(policy.policy_id);
@@ -2421,409 +2471,73 @@ function requireOrgRole(req, res, orgId, minimumRole) {
   return access;
 }
 
-app.get('/api/v2/orgs', requireAuth, (req, res) => {
-  const memberOrgIds = new Set(
-    Array.from(memberships.values())
-      .filter((m) => m.user_id === req.tenant.tenant_id && m.status === 'active')
-      .map((m) => m.org_id),
-  );
-  const all = Array.from(organizations.values())
-    .filter((o) => isAdmin(req) || memberOrgIds.has(o.org_id))
-    .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
-  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
-  const offset = Math.max(0, Number(req.query.offset) || 0);
-  res.json({ items: all.slice(offset, offset + limit), total: all.length, page: Math.floor(offset / limit) + 1, page_size: limit, has_next: offset + limit < all.length });
+registerOrgRoutes(app, {
+  requireAuth,
+  isAdmin,
+  organizations,
+  teams,
+  memberships,
+  getOrgAccess,
+  requireOrgRole,
+  slugify,
+  nowEpoch,
+  appendAudit,
+  commitWorkspaceChanges,
 });
 
-app.post('/api/v2/orgs', requireAuth, (req, res) => {
-  const name = String(req.body?.name || '').trim();
-  if (!name) return res.status(400).json({ detail: 'Organization name is required' });
-  const orgId = `org_${crypto.randomBytes(6).toString('hex')}`;
-  const slug = String(req.body?.slug || slugify(name)).trim().toLowerCase();
-  const org = { org_id: orgId, tenant_id: req.tenant.tenant_id, name, slug, tier: 'free', settings: req.body?.settings && typeof req.body.settings === 'object' ? req.body.settings : {}, created_at: nowEpoch(), updated_at: nowEpoch() };
-  organizations.set(orgId, org);
-  const membershipId = `mem_${crypto.randomBytes(6).toString('hex')}`;
-  memberships.set(membershipId, { membership_id: membershipId, org_id: orgId, user_id: req.tenant.tenant_id, role: 'org_admin', team_id: null, status: 'active', created_at: nowEpoch() });
-  appendAudit({ event: 'org_created', target: orgId, org_id: orgId, name, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  res.status(201).json(org);
+registerComplianceRoutes(app, {
+  appVersion: APP_VERSION,
+  requireAuth,
+  requirePlanTier,
+  isAdmin,
+  computeComplianceContext,
+  verifyAuditChain,
+  getVisibleAuditLogs,
+  getLastAuditHash: () => lastAuditHash,
+  platformSettings,
+  signManifest,
+  appendAudit,
+  commitWorkspaceChanges,
+  visibleValues,
+  getVisibleRecord,
+  jobs,
+  findings,
+  getTenantScope,
+  evidenceBundles,
+  ptaasReviews,
+  getTenantRetestCredits,
+  setTenantRetestCredits,
+  validReviewStatuses: VALID_REVIEW_STATUSES,
+  sha256Hex,
+  nowEpoch,
 });
 
-app.get('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
-  const access = getOrgAccess(req, req.params.orgId);
-  if (!access.allowed) return res.status(access.status).json({ detail: access.detail });
-  res.json(access.org);
+registerApprovalRoutes(app, {
+  requireAuth,
+  requirePermission,
+  approvals,
+  domainVerifications,
+  visibleValues,
+  getVisibleRecord,
+  getTenantScope,
+  appendAudit,
+  commitWorkspaceChanges,
 });
 
-app.patch('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
-  const access = requireOrgRole(req, res, req.params.orgId, 'org_admin');
-  if (!access) return;
-  const org = access.org;
-  if (typeof req.body?.name === 'string' && req.body.name.trim()) org.name = req.body.name.trim();
-  if (typeof req.body?.slug === 'string' && req.body.slug.trim()) org.slug = req.body.slug.trim().toLowerCase();
-  org.updated_at = nowEpoch();
-  organizations.set(org.org_id, org);
-  appendAudit({ event: 'org_updated', target: org.org_id, org_id: org.org_id, actor_uid: req.user?.uid, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  res.json(org);
+registerImportRoutes(app, {
+  requireAuth,
+  findings,
+  getVisibleRecord,
+  appendAudit,
+  commitWorkspaceChanges,
+  sha256Hex,
+  nowEpoch,
 });
 
-app.delete('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
-  const { orgId } = req.params;
-  const access = requireOrgRole(req, res, orgId, 'org_admin');
-  if (!access) return;
-  organizations.delete(orgId);
-  for (const [tid, t] of teams.entries()) if (t.org_id === orgId) teams.delete(tid);
-  for (const [mid, m] of memberships.entries()) if (m.org_id === orgId) memberships.delete(mid);
-  appendAudit({ event: 'org_deleted', target: orgId, org_id: orgId, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  res.json({ org_id: orgId, status: 'deleted' });
-});
-
-app.get('/api/v2/orgs/:orgId/teams', requireAuth, (req, res) => {
-  const access = getOrgAccess(req, req.params.orgId);
-  if (!access.allowed) return res.status(access.status).json({ detail: access.detail });
-  const items = Array.from(teams.values()).filter((t) => t.org_id === req.params.orgId);
-  res.json({ items, total: items.length, page: 1, page_size: items.length || 50, has_next: false });
-});
-
-app.post('/api/v2/orgs/:orgId/teams', requireAuth, (req, res) => {
-  const { orgId } = req.params;
-  if (!requireOrgRole(req, res, orgId, 'team_lead')) return;
-  const name = String(req.body?.name || '').trim();
-  if (!name) return res.status(400).json({ detail: 'Team name is required' });
-  const teamId = `team_${crypto.randomBytes(6).toString('hex')}`;
-  const team = { team_id: teamId, org_id: orgId, name, slug: String(req.body?.slug || slugify(name)).trim().toLowerCase(), role_mappings: req.body?.role_mappings || {}, created_at: nowEpoch() };
-  teams.set(teamId, team);
-  appendAudit({ event: 'team_created', target: teamId, org_id: orgId, name, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  res.status(201).json(team);
-});
-
-app.delete('/api/v2/orgs/:orgId/teams/:teamId', requireAuth, async (req, res) => {
-  if (!requireOrgRole(req, res, req.params.orgId, 'team_lead')) return;
-  const team = teams.get(req.params.teamId);
-  if (!team || team.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Team not found' });
-  teams.delete(req.params.teamId);
-  for (const m of memberships.values()) {
-    if (m.team_id === req.params.teamId) {
-      m.team_id = null;
-      memberships.set(m.membership_id, m);
-    }
-  }
-  await appendAudit({ event: 'team_deleted', target: req.params.teamId, org_id: req.params.orgId, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.json({ team_id: req.params.teamId, status: 'deleted' });
-});
-
-app.get('/api/v2/orgs/:orgId/members', requireAuth, (req, res) => {
-  const access = getOrgAccess(req, req.params.orgId);
-  if (!access.allowed) return res.status(access.status).json({ detail: access.detail });
-  const teamId = req.query.team_id ? String(req.query.team_id) : null;
-  const items = Array.from(memberships.values()).filter((m) => m.org_id === req.params.orgId && (!teamId || m.team_id === teamId));
-  res.json({ items, total: items.length, page: 1, page_size: items.length || 50, has_next: false });
-});
-
-app.post('/api/v2/orgs/:orgId/members', requireAuth, async (req, res) => {
-  const { orgId } = req.params;
-  const access = requireOrgRole(req, res, orgId, 'team_lead');
-  if (!access) return;
-  const userId = String(req.body?.user_id || '').trim();
-  const role = String(req.body?.role || 'org_member').trim();
-  const status = String(req.body?.status || 'active').trim();
-  if (!userId) return res.status(400).json({ detail: 'user_id is required' });
-  if (!ORG_ROLES.has(role)) return res.status(400).json({ detail: `Invalid role: ${role}` });
-  if (!VALID_MEMBER_STATUSES.has(status)) return res.status(400).json({ detail: `Invalid status: ${status}` });
-  const assign = canAssignRole(access.role, role);
-  if (!assign.allowed) return res.status(403).json({ detail: assign.reason });
-  const membershipId = `mem_${crypto.randomBytes(6).toString('hex')}`;
-  const membership = { membership_id: membershipId, org_id: orgId, user_id: userId, role, team_id: req.body?.team_id || null, status, created_at: nowEpoch() };
-  memberships.set(membershipId, membership);
-  await appendAudit({ event: 'member_added', target: userId, org_id: orgId, role, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.status(201).json(membership);
-});
-
-app.patch('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, async (req, res) => {
-  const access = requireOrgRole(req, res, req.params.orgId, 'team_lead');
-  if (!access) return;
-  const actorRole = access.role;
-  const m = memberships.get(req.params.membershipId);
-  if (!m || m.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Membership not found' });
-  if (req.body?.role !== undefined) {
-    const check = canAssignRole(actorRole, req.body.role);
-    if (!check.allowed) {
-      const status = ORG_ROLES.has(req.body.role) ? 403 : 400;
-      return res.status(status).json({ detail: check.reason });
-    }
-    m.role = req.body.role;
-  }
-  if (req.body?.status !== undefined) {
-    if (!VALID_MEMBER_STATUSES.has(req.body.status)) return res.status(400).json({ detail: 'Invalid status' });
-    m.status = req.body.status;
-  }
-  memberships.set(m.membership_id, m);
-  await appendAudit({ event: 'member_updated', target: m.membership_id, org_id: m.org_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.json(m);
-});
-
-app.delete('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, (req, res) => {
-  if (!requireOrgRole(req, res, req.params.orgId, 'team_lead')) return;
-  const m = memberships.get(req.params.membershipId);
-  if (!m || m.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Membership not found' });
-  memberships.delete(req.params.membershipId);
-  appendAudit({ event: 'member_deleted', target: req.params.membershipId, org_id: req.params.orgId, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  res.json({ membership_id: req.params.membershipId, status: 'deleted' });
-});
-
-
-app.get('/api/compliance/overview', requireAuth, (req, res) => {
-  const region = String(req.query.region || 'all').toLowerCase();
-  const ctx = computeComplianceContext(req);
-  const list = COMPLIANCE_FRAMEWORKS
-    .filter((f) => region === 'all' || f.region === region)
-    .map((f) => evaluateFrameworkCoverage(f, ctx));
-
-  res.json({
-    frameworks_count: list.length,
-    controls_count: list.reduce((s, f) => s + f.controls, 0),
-    passing_count: list.reduce((s, f) => s + f.passing, 0),
-    failing_count: list.reduce((s, f) => s + f.failing, 0),
-    pending_count: list.reduce((s, f) => s + f.pending, 0),
-    accuracy_verified: verifyComplianceAccuracy().valid,
-    bs_date_en: formatBikramSambat(new Date(), 'en'),
-    bs_date_ne: formatBikramSambat(new Date(), 'ne'),
-    frameworks: list,
-  });
-});
-
-app.get('/api/compliance/verify', requireAuth, (_req, res) => {
-  res.json(verifyComplianceAccuracy());
-});
-
-app.get('/api/compliance/evidence-pack/:id', requireAuth, requirePlanTier('standard'), async (req, res) => {
-  const fw = getFrameworkById(req.params.id);
-  if (!fw) return res.status(404).json({ detail: 'Framework not found' });
-  const locale = req.query.locale === 'ne' ? 'ne' : 'en';
-  const evaluated = evaluateFrameworkCoverage(fw, computeComplianceContext(req));
-  const generatedIso = new Date().toISOString();
-  const chainStatus = verifyAuditChain();
-  const visibleAuditCount = getVisibleAuditLogs(req).length;
-  const pack = {
-    schema: 'ishastra-compliance-evidence-v2',
-    product: locale === 'ne' ? 'इशअस्त्र (IshAstra)' : 'IshAstra',
-    version: APP_VERSION,
-    locale,
-    generated_at: generatedIso,
-    generated_bs: formatBikramSambat(generatedIso, locale),
-    residency_region: platformSettings.residency_region,
-    disclaimer: locale === 'ne'
-      ? 'यो नियन्त्रण नक्साङ्कन सूचनाको लागि मात्र हो; औपचारिक नियामकीय प्रमाणीकरणको लागि अधिकृत लेखापरीक्षकको हस्ताक्षर आवश्यक हुन्छ।'
-      : 'Control mapping is informational evidence — formal regulatory acceptance requires an accredited/designated auditor sign-off.',
-    framework: evaluated,
-    audit_chain: {
-      valid: chainStatus.valid,
-      length: visibleAuditCount,
-      detail: isAdmin(req) ? chainStatus.detail : `Verified workspace entries (${visibleAuditCount})`,
-    },
-    latest_audit_hash: lastAuditHash,
-    partner_branding: isAdmin(req) && partners.size > 0 ? Array.from(partners.values())[0].brand_name : null,
-  };
-  const signature = signManifest(pack);
-  await appendAudit({
-    event: 'compliance_pack_exported',
-    target: fw.id,
-    locale,
-    tenant_id: req.tenant.tenant_id,
-    actor: req.tenant.tenant_id,
-  });
-  await commitWorkspaceChanges();
-  res.json({ pack, signature, algorithm: 'HMAC-SHA256' });
-});
-
-app.post('/api/evidence/generate', requireAuth, (req, res) => {
-  const target = String(req.body?.target || '').trim();
-  const jobId = String(req.body?.job_id || '').trim();
-  const frameworkId = String(req.body?.framework_id || 'nta-2077').trim();
-  const locale = req.body?.locale === 'ne' ? 'ne' : 'en';
-  const partnerId = String(req.body?.partner_id || '').trim();
-
-  const visibleJobsList = visibleValues(jobs, req);
-  const job = jobId
-    ? getVisibleRecord(jobs, req, jobId)
-    : (target ? visibleJobsList.reverse().find((j) => j.target === target) : visibleJobsList.pop());
-  if (!job) {
-    return res.status(404).json({ detail: 'No assessment job found. Run an assessment first.' });
-  }
-
-  const fw = getFrameworkById(frameworkId) || getFrameworkById('nta-2077');
-  const partner = partnerId && isAdmin(req) ? partners.get(partnerId) : null;
-  const members = {
-    'scope.json': JSON.stringify(getTenantScope(req).doc || {}, null, 2),
-    'assessment.json': JSON.stringify({ id: job.id, target: job.target, profile: job.profile, state: job.state, verdict: job.verdict, findings_count: job.findings.length }, null, 2),
-    'findings.json': JSON.stringify(job.findings || [], null, 2),
-    'compliance.json': JSON.stringify(evaluateFrameworkCoverage(fw, computeComplianceContext(req)), null, 2),
-  };
-  const memberDigests = Object.fromEntries(Object.entries(members).map(([k, v]) => [k, sha256Hex(v)]));
-  const manifest = {
-    bundle_id: `bnd_${crypto.randomBytes(6).toString('hex')}`,
-    product: locale === 'ne' ? 'इशअस्त्र (IshAstra)' : 'IshAstra',
-    brand_header: partner ? partner.brand_name : 'IshAstra',
-    version: APP_VERSION,
-    job_id: job.id,
-    target: job.target,
-    framework_id: fw.id,
-    locale,
-    residency_region: platformSettings.residency_region,
-    generated_at: new Date().toISOString(),
-    generated_bs: formatBikramSambat(new Date(), locale),
-    audit_chain_hash: lastAuditHash,
-    member_digests: memberDigests,
-  };
-  const signature = signManifest(manifest);
-  const bundle = {
-    manifest,
-    tenant_id: req.tenant.tenant_id,
-    members,
-    signature,
-    algorithm: 'HMAC-SHA256',
-    size_bytes: Buffer.byteLength(JSON.stringify({ manifest, members, signature })),
-  };
-  evidenceBundles.set(manifest.bundle_id, bundle);
-  appendAudit({ event: 'evidence_bundle_generated', target: manifest.bundle_id, job_id: job.id, framework_id: fw.id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  res.status(201).json(bundle);
-});
-
-app.get('/api/evidence', requireAuth, (req, res) => {
-  const items = visibleValues(evidenceBundles, req).reverse().map((b) => ({
-    bundle_id: b.manifest.bundle_id,
-    job_id: b.manifest.job_id,
-    target: b.manifest.target,
-    framework_id: b.manifest.framework_id,
-    brand_header: b.manifest.brand_header,
-    locale: b.manifest.locale,
-    residency_region: b.manifest.residency_region,
-    generated_at: b.manifest.generated_at,
-    generated_bs: b.manifest.generated_bs,
-    size_bytes: b.size_bytes,
-    signature_preview: b.signature.slice(0, 16),
-  }));
-  res.json({ items, total: items.length });
-});
-
-app.get('/api/evidence/:bundleId', requireAuth, (req, res) => {
-  const bundle = getVisibleRecord(evidenceBundles, req, req.params.bundleId);
-  if (!bundle) return res.status(404).json({ detail: 'Evidence bundle not found' });
-  res.json(bundle);
-});
-
-app.post('/api/evidence/verify', requireAuth, (req, res) => {
-  const bundle = req.body?.bundle || req.body;
-  if (!bundle || !bundle.manifest || !bundle.members || !bundle.signature) {
-    return res.status(400).json({ valid: false, detail: 'Bundle must contain manifest, members, and signature' });
-  }
-  const expectedSig = signManifest(bundle.manifest);
-  const sigValid = safeEqual(expectedSig, String(bundle.signature));
-  const digestErrors = [];
-  const digests = bundle.manifest.member_digests || {};
-  for (const [name, expectedHash] of Object.entries(digests)) {
-    const content = bundle.members[name];
-    if (typeof content !== 'string') {
-      digestErrors.push(`Missing member: ${name}`);
-      continue;
-    }
-    const actualHash = sha256Hex(content);
-    if (!safeEqual(actualHash, expectedHash)) {
-      digestErrors.push(`Digest mismatch for ${name}`);
-    }
-  }
-  const valid = sigValid && digestErrors.length === 0;
-  res.json({
-    valid,
-    signature_valid: sigValid,
-    member_errors: digestErrors,
-    checked_at: new Date().toISOString(),
-    detail: valid
-      ? 'Offline integrity check passed: manifest signature and all SHA-256 member digests match.'
-      : (!sigValid ? 'TAMPERED: manifest signature mismatch.' : `TAMPERED: ${digestErrors.join('; ')}`),
-  });
-});
-
-
-app.get('/api/ptaas/reviews', requireAuth, requirePlanTier('pro'), (req, res) => {
-  const items = visibleValues(ptaasReviews, req).reverse();
-  res.json({ items, total: items.length, retest_credits: getTenantRetestCredits(req.tenant.tenant_id) });
-});
-
-app.post('/api/ptaas/reviews', requireAuth, requirePlanTier('pro'), (req, res) => {
-  const b = req.body || {};
-  const findingFp = String(b.finding_fingerprint || '').trim();
-  const reviewer = String(b.reviewer || '').trim();
-  if (!reviewer) return res.status(400).json({ detail: 'Reviewer name or email is required' });
-  if (findingFp && !getVisibleRecord(findings, req, findingFp)) {
-    return res.status(404).json({ detail: 'Unknown finding' });
-  }
-  const id = `rev_${crypto.randomBytes(5).toString('hex')}`;
-  const review = {
-    id,
-    tenant_id: req.tenant.tenant_id,
-    finding_fingerprint: findingFp || null,
-    job_id: String(b.job_id || '').trim() || null,
-    target: String(b.target || getTenantScope(req).doc?.include?.[0] || 'workspace').trim(),
-    reviewer,
-    reviewer_credentials: String(b.reviewer_credentials || 'Independent Security Tester').trim(),
-    status: VALID_REVIEW_STATUSES.has(b.status) ? b.status : 'pending_review',
-    exploitability_notes: String(b.exploitability_notes || '').trim(),
-    attestation_hash: null,
-    retest_used: false,
-    created_at: nowEpoch(),
-    updated_at: nowEpoch(),
-  };
-  ptaasReviews.set(id, review);
-  appendAudit({ event: 'ptaas_review_created', target: id, reviewer, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  res.status(201).json(review);
-});
-
-app.patch('/api/ptaas/reviews/:id', requireAuth, requirePlanTier('pro'), async (req, res) => {
-  const review = getVisibleRecord(ptaasReviews, req, req.params.id);
-  if (!review) return res.status(404).json({ detail: 'Review item not found' });
-  const b = req.body || {};
-  if (typeof b.exploitability_notes === 'string') review.exploitability_notes = b.exploitability_notes.trim();
-  if (typeof b.reviewer === 'string' && b.reviewer.trim()) review.reviewer = b.reviewer.trim();
-  if (typeof b.reviewer_credentials === 'string') review.reviewer_credentials = b.reviewer_credentials.trim();
-  if (typeof b.status === 'string' && VALID_REVIEW_STATUSES.has(b.status)) {
-    if (b.status === 'retest_requested' && !review.retest_used) {
-      const creditTenant = review.tenant_id || req.tenant.tenant_id;
-      const credits = getTenantRetestCredits(creditTenant);
-      if (credits <= 0) {
-        return res.status(402).json({ detail: 'No retest credits remaining. Upgrade plan or add credits.' });
-      }
-      setTenantRetestCredits(creditTenant, credits - 1);
-      review.retest_used = true;
-    }
-    review.status = b.status;
-  }
-  review.updated_at = nowEpoch();
-  if (review.status === 'verified' || review.status === 'false_positive' || review.status === 'risk_accepted') {
-    review.attestation_hash = signManifest({
-      id: review.id,
-      reviewer: review.reviewer,
-      credentials: review.reviewer_credentials,
-      status: review.status,
-      notes: review.exploitability_notes,
-      updated_at: review.updated_at,
-    });
-    if (review.finding_fingerprint) {
-      const f = getVisibleRecord(findings, req, review.finding_fingerprint);
-      if (f) {
-        f.verification = `human_${review.status}`;
-        if (review.status === 'false_positive') f.status = 'false_positive';
-        if (review.status === 'risk_accepted') f.status = 'risk_accepted';
-        findings.set(f.fingerprint, f);
-      }
-    }
-  }
-  ptaasReviews.set(review.id, review);
-  await appendAudit({ event: 'ptaas_review_updated', target: review.id, status: review.status, attestation: Boolean(review.attestation_hash), tenant_id: review.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.json({ ...review, retest_credits: getTenantRetestCredits(review.tenant_id || req.tenant.tenant_id) });
+registerOpsRoutes(app, {
+  requireAuth,
+  requireAdmin,
+  errorMonitor,
 });
 
 
@@ -2877,471 +2591,25 @@ app.post('/api/integrations/:id/test', requireAuth, requireAdmin, requirePlanTie
 });
 
 
-app.get('/api/licensing/plans', requireAuth, (_req, res) => {
-  res.json({
-    plans: COMMERCIAL_PLANS,
-    payment_methods: PAYMENT_METHODS,
-    pricing_note: 'Pricing figures are testable hypotheses anchored to research report findings (not final contracts).',
-    sample_npr: formatNpr(900000, 'en'),
-    sample_npr_ne: formatNpr(900000, 'ne'),
-  });
-});
-
-app.get('/api/licensing/keys', requireAuth, requireAdmin, (_req, res) => {
-  res.json({ items: Array.from(licenseKeys.values()).reverse() });
-});
-
-app.post('/api/licensing/keys', requireAuth, requireAdmin, (req, res) => {
-  const planId = String(req.body?.plan_id || 'nepal-starter').trim();
-  const orgName = String(req.body?.org_name || '').trim();
-  if (!orgName) return res.status(400).json({ detail: 'Organization name is required' });
-  if (!getPlanById(planId)) return res.status(400).json({ detail: `Unknown plan: ${planId}` });
-  const issued = issueSignedLicense({
-    orgName,
-    planId,
-    validDays: Number(req.body?.valid_days) || 365,
-    region: VALID_RESIDENCY_REGIONS.has(req.body?.region) ? req.body.region : platformSettings.residency_region,
-  });
-  licenseKeys.set(issued.payload.license_id, issued);
-  appendAudit({ event: 'license_key_issued', target: issued.payload.license_id, plan: planId, org: orgName, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  res.status(201).json(issued);
-});
-
-app.post('/api/licensing/verify', requireAuth, (req, res) => {
-  const result = verifySignedLicense(req.body?.license_key);
-  res.status(result.valid ? 200 : 400).json(result);
-});
-
-app.get('/api/licensing/orders', requireAuth, (req, res) => {
-  res.json({ items: visibleValues(commercialOrders, req).reverse() });
-});
-
-app.post('/api/licensing/orders', requireAuth, (req, res) => {
-  const plan = getPlanById(String(req.body?.plan_id || ''));
-  if (!plan) return res.status(400).json({ detail: 'Valid plan_id is required' });
-  const methodId = String(req.body?.payment_method || 'bank_transfer');
-  const method = PAYMENT_METHODS.find((m) => m.id === methodId);
-  if (!method) return res.status(400).json({ detail: 'Invalid payment method' });
-  const orgName = String(req.body?.org_name || '').trim();
-  const email = String(req.body?.contact_email || '').trim();
-  if (!orgName || !email) return res.status(400).json({ detail: 'Organization name and contact email are required' });
-  const id = `ord_${crypto.randomBytes(5).toString('hex')}`;
-  const order = {
-    id,
-    tenant_id: req.tenant.tenant_id,
-    org_name: orgName,
-    contact_email: email,
-    plan_id: plan.id,
-    plan_name: plan.name,
-    payment_method: method.id,
-    payment_label: method.label,
-    currency: method.currency,
-    amount: method.currency === 'NPR' ? plan.price_npr_annual : plan.price_usd_annual,
-    amount_display: method.currency === 'NPR' ? formatNpr(plan.price_npr_annual, 'en') : `USD ${plan.price_usd_annual.toLocaleString()}`,
-    status: 'pending_invoice_verification',
-    created_at: nowEpoch(),
-    note: 'Order recorded locally. Connect live merchant credentials (eSewa/Khalti/Stripe) to process real settlement.',
-  };
-  commercialOrders.set(id, order);
-  appendAudit({ event: 'commercial_order_recorded', target: id, plan: plan.id, method: method.id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  res.status(201).json(order);
-});
-
-app.get('/api/partners', requireAuth, requireAdmin, requirePlanTier('enterprise'), (_req, res) => {
-  res.json({ items: Array.from(partners.values()).reverse() });
-});
-
-app.post('/api/partners', requireAuth, requireAdmin, requirePlanTier('enterprise'), (req, res) => {
-  const b = req.body || {};
-  const name = String(b.name || '').trim();
-  const brandName = String(b.brand_name || name).trim();
-  if (!name) return res.status(400).json({ detail: 'Partner organization name is required' });
-  const id = `prt_${crypto.randomBytes(5).toString('hex')}`;
-  const partner = {
-    id,
-    name,
-    brand_name: brandName,
-    country: String(b.country || 'Nepal').trim(),
-    license_ref: String(b.license_ref || '').trim(),
-    accent_color: /^#[0-9a-fA-F]{6}$/.test(b.accent_color || '') ? b.accent_color : '#0f766e',
-    seats: Math.max(1, Math.min(5000, Number(b.seats) || 25)),
-    customers_count: Math.max(0, Number(b.customers_count) || 0),
-    created_at: nowEpoch(),
-  };
-  partners.set(id, partner);
-  appendAudit({ event: 'partner_created', target: id, country: partner.country, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  res.status(201).json(partner);
-});
-
-app.delete('/api/partners/:id', requireAuth, requireAdmin, requirePlanTier('enterprise'), (req, res) => {
-  if (!partners.delete(req.params.id)) return res.status(404).json({ detail: 'Partner not found' });
-  appendAudit({ event: 'partner_deleted', target: req.params.id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  res.json({ id: req.params.id, deleted: true });
-});
-
-
-app.get('/api/passports', requireAuth, (req, res) => {
-  const items = visibleValues(passports, req).sort((a, b) => b.issued_at - a.issued_at);
-  const total = items.length;
-  const verified = items.filter((p) => p.score >= 70).length;
-  const actionRequired = items.filter((p) => p.score < 45).length;
-  const avgScore = total ? Math.round(items.reduce((s, p) => s + p.score, 0) / total) : 0;
-  res.json({
-    items,
-    summary: {
-      total,
-      verified,
-      action_required: actionRequired,
-      avg_score: avgScore,
-    },
-    categories: VENDOR_CATEGORIES,
-  });
-});
-
-app.post('/api/passports', requireAuth, async (req, res) => {
-  const b = req.body || {};
-  const orgName = String(b.org_name || '').trim();
-  const domain = normalizeDomainHost(b.domain);
-  if (!orgName || orgName.length < 2) {
-    return res.status(400).json({ detail: 'Organization name is required' });
-  }
-  if (!domain) {
-    return res.status(400).json({ detail: 'A valid domain name is required (e.g., portal.bank.com.np)' });
-  }
-  const incomingSignals = b.signals && typeof b.signals === 'object' ? b.signals : {};
-  const passport = issuePassport({
-    orgName: orgName.slice(0, 140),
-    domain,
-    category: String(b.category || 'Cloud / SaaS Vendor').trim(),
-    country: String(b.country || 'Nepal').trim().slice(0, 64),
-    residencyRegion: VALID_RESIDENCY_REGIONS.has(b.residency_region) ? b.residency_region : platformSettings.residency_region,
-    frameworks: Array.isArray(b.frameworks) && b.frameworks.length ? b.frameworks : ['nta-2077', 'nrb-crg-2023'],
-    signals: {
-      scope_authorized: Boolean(incomingSignals.scope_authorized),
-      recent_assessment: Boolean(incomingSignals.recent_assessment),
-      backup_dr_tested: Boolean(incomingSignals.backup_dr_tested),
-      patch_sla_ready: Boolean(incomingSignals.patch_sla_ready),
-      mfa_enabled: Boolean(incomingSignals.mfa_enabled),
-      independent_review: Boolean(incomingSignals.independent_review),
-    },
-    validDays: Number(b.valid_days) || 90,
-    ownerNote: String(b.owner_note || '').slice(0, 500),
-    isSample: false,
-  });
-  const stored = { ...passport, tenant_id: req.tenant.tenant_id };
-  passports.set(passport.id, stored);
-  await appendAudit({ event: 'passport_issued', target: passport.id, org: passport.org_name, score: passport.score, tier: passport.tier, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.status(201).json(stored);
-});
-
-app.post('/api/passports/verify', requireAuth, (req, res) => {
-  const result = verifyPassportToken(req.body?.token);
-  res.status(result.valid ? 200 : 400).json(result);
-});
-
-app.get('/api/passports/:id', requireAuth, (req, res) => {
-  const p = getVisibleRecord(passports, req, req.params.id);
-  if (!p) return res.status(404).json({ detail: 'Trust Passport not found' });
-  res.json(p);
-});
-
-app.post('/api/passports/:id/refresh', requireAuth, async (req, res) => {
-  const existing = getVisibleRecord(passports, req, req.params.id);
-  if (!existing) return res.status(404).json({ detail: 'Trust Passport not found' });
-  const incoming = req.body?.signals && typeof req.body.signals === 'object' ? req.body.signals : {};
-  const nextSignals = {
-    ...existing.signals,
-    ...Object.fromEntries(Object.entries(incoming).filter(([k]) => k in existing.signals).map(([k, v]) => [k, Boolean(v)])),
-  };
-  if (req.body?.sync_workspace_mfa) nextSignals.mfa_enabled = Boolean(getMfaState(req.tenant.tenant_id).enabled);
-  const updated = issuePassport({
-    id: existing.id,
-    orgName: existing.org_name,
-    domain: existing.domain,
-    category: existing.category,
-    country: existing.country,
-    residencyRegion: existing.residency_region,
-    frameworks: existing.frameworks,
-    signals: nextSignals,
-    lastProbe: existing.last_probe,
-    validDays: 90,
-    isSample: existing.sample_record,
-    ownerNote: existing.owner_note,
-  });
-  const stored = { ...updated, tenant_id: existing.tenant_id || req.tenant.tenant_id };
-  passports.set(updated.id, stored);
-  await appendAudit({ event: 'passport_refreshed', target: updated.id, score: updated.score, tier: updated.tier, tenant_id: stored.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.json(stored);
-});
-
-app.post('/api/passports/:id/probe', requireAuth, async (req, res) => {
-  const existing = getVisibleRecord(passports, req, req.params.id);
-  if (!existing) return res.status(404).json({ detail: 'Trust Passport not found' });
-  const rawProbeTarget = req.body?.target ? String(req.body.target).trim() : existing.domain;
-  const normalizedProbeUrl = /^https?:\/\//i.test(rawProbeTarget) ? rawProbeTarget : `https://${rawProbeTarget}/`;
-  const scope = getTenantScope(req);
-  const gate = checkScopeGate(normalizedProbeUrl, scope.doc);
-  if (!gate.allowed) {
-    await appendAudit({
-      event: 'scope_gate_denied',
-      target: normalizedProbeUrl,
-      passport_id: existing.id,
-      reason: gate.reason,
-      tenant_id: req.tenant.tenant_id,
-      actor: req.tenant.tenant_id,
-    });
-    await commitWorkspaceChanges();
-    return res.status(403).json({
-      ok: false,
-      blocked: true,
-      mode: 'scope_gate_denied',
-      reason: gate.reason,
-      detail: gate.reason,
-    });
-  }
-  const allowLoopback = process.env.ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE === '1' && isLoopbackHost(gate.host);
-  const probeResult = await runSafeHeaderProbe(normalizedProbeUrl, { allowLoopback });
-  if (probeResult.blocked) {
-    await appendAudit({ event: 'passport_probe_blocked', target: existing.id, reason: probeResult.reason, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-    await commitWorkspaceChanges();
-    return res.status(403).json(probeResult);
-  }
-  const nextSignals = { ...existing.signals };
-  if (probeResult.mode === 'live_checked') {
-    nextSignals.recent_assessment = true;
-  }
-  const updated = issuePassport({
-    id: existing.id,
-    orgName: existing.org_name,
-    domain: existing.domain,
-    category: existing.category,
-    country: existing.country,
-    residencyRegion: existing.residency_region,
-    frameworks: existing.frameworks,
-    signals: nextSignals,
-    lastProbe: probeResult,
-    validDays: 90,
-    isSample: existing.sample_record,
-    ownerNote: existing.owner_note,
-  });
-  const stored = { ...updated, tenant_id: existing.tenant_id || req.tenant.tenant_id };
-  passports.set(updated.id, stored);
-  await appendAudit({ event: 'passport_probed', target: updated.id, mode: probeResult.mode, headers_score: probeResult.headers_score, tenant_id: stored.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.json({ probe: probeResult, passport: stored });
-});
-
-app.delete('/api/passports/:id', requireAuth, async (req, res) => {
-  const existing = getVisibleRecord(passports, req, req.params.id);
-  if (!existing) return res.status(404).json({ detail: 'Trust Passport not found' });
-  passports.delete(existing.id);
-  await appendAudit({ event: 'passport_removed', target: req.params.id, tenant_id: existing.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.json({ id: req.params.id, deleted: true });
-});
-
-// Intentionally unauthenticated read-only shareable badge endpoint (strictly non-sensitive fields)
-app.get('/api/public/passport/:id', (req, res) => {
-  const p = passports.get(req.params.id);
-  if (!p) return res.status(404).json({ detail: 'Public Trust Passport not found' });
-  res.setHeader('Cache-Control', 'no-store');
-  res.json(toPublicPassportView(p));
-});
-
-app.get('/api/rollcalls', requireAuth, requirePlanTier('standard'), (req, res) => {
-  const items = visibleValues(rollcalls, req)
-    .sort((a, b) => b.created_at - a.created_at)
-    .map(summarizeRollcall);
-  res.json({ items, total: items.length, statuses: Array.from(ROLLCALL_STATUSES) });
-});
-
-app.post('/api/rollcalls', requireAuth, requirePlanTier('standard'), async (req, res) => {
-  const b = req.body || {};
-  const title = String(b.title || '').trim();
-  if (!title) return res.status(400).json({ detail: 'Roll-call title is required' });
-  const slaHours = Math.max(1, Math.min(168, Number(b.sla_hours) || 6));
-  const visiblePassports = visibleValues(passports, req);
-  const visiblePassportMap = new Map(visiblePassports.map((p) => [p.id, p]));
-  const requestedIds = Array.isArray(b.passport_ids) && b.passport_ids.length
-    ? b.passport_ids.filter((id) => visiblePassportMap.has(id))
-    : Array.from(visiblePassportMap.keys());
-  if (!requestedIds.length) {
-    return res.status(400).json({ detail: 'Issue at least one vendor Trust Passport before broadcasting a roll-call.' });
-  }
-  const id = `rc_${crypto.randomBytes(5).toString('hex')}`;
-  const createdAt = nowEpoch();
-  const responses = {};
-  for (const pid of requestedIds) {
-    const p = visiblePassportMap.get(pid);
-    responses[pid] = {
-      rollcall_id: id,
-      passport_id: pid,
-      org_name: p.org_name,
-      status: 'pending',
-      proof_ref: '',
-      note: '',
-      responded_at: null,
-      attestation_token: null,
-    };
-  }
-  const rc = {
-    id,
-    tenant_id: req.tenant.tenant_id,
-    title: title.slice(0, 160),
-    advisory_ref: String(b.advisory_ref || 'URGENT-ADVISORY').trim().slice(0, 120),
-    severity: ['critical', 'high', 'medium'].includes(b.severity) ? b.severity : 'critical',
-    sla_hours: slaHours,
-    description: String(b.description || '').trim().slice(0, 1000),
-    created_at: createdAt,
-    deadline_at: createdAt + slaHours * 3600,
-    created_bs: formatBikramSambat(new Date(createdAt * 1000), 'en'),
-    sample_record: false,
-    responses,
-  };
-  rollcalls.set(id, rc);
-  await appendAudit({ event: 'rollcall_broadcast', target: id, advisory_ref: rc.advisory_ref, sla_hours: slaHours, vendors: requestedIds.length, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.status(201).json(summarizeRollcall(rc));
-});
-
-app.get('/api/rollcalls/:id', requireAuth, requirePlanTier('standard'), (req, res) => {
-  const rc = getVisibleRecord(rollcalls, req, req.params.id);
-  if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
-  res.json(summarizeRollcall(rc));
-});
-
-app.post('/api/rollcalls/:id/respond', requireAuth, requirePlanTier('standard'), async (req, res) => {
-  const rc = getVisibleRecord(rollcalls, req, req.params.id);
-  if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
-  const passportId = String(req.body?.passport_id || '').trim();
-  const status = String(req.body?.status || '').trim();
-  if (!passportId || !rc.responses[passportId]) {
-    return res.status(404).json({ detail: 'Vendor passport is not part of this roll-call' });
-  }
-  if (!ROLLCALL_STATUSES.has(status) || status === 'pending') {
-    return res.status(400).json({ detail: 'Status must be unaffected, patched, isolated_mitigated, or exposed_action_required' });
-  }
-  const orgName = rc.responses[passportId].org_name;
-  const attestation = signRollcallResponse({
-    rollcallId: rc.id,
-    passportId,
-    orgName,
-    status,
-    proofRef: String(req.body?.proof_ref || '').slice(0, 120),
-    note: String(req.body?.note || '').slice(0, 500),
-  });
-  rc.responses[passportId] = attestation;
-  rollcalls.set(rc.id, rc);
-  await appendAudit({ event: 'rollcall_response_signed', target: rc.id, vendor: passportId, status, actor_uid: req.user?.uid, tenant_id: rc.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.json({ attestation, rollcall: summarizeRollcall(rc) });
-});
-
-app.get('/api/rollcalls/:id/dossier', requireAuth, requirePlanTier('standard'), (req, res) => {
-  const rc = getVisibleRecord(rollcalls, req, req.params.id);
-  if (!rc) return res.status(404).json({ detail: 'Roll-call not found' });
-  const summary = summarizeRollcall(rc);
-  const chain = verifyAuditChain();
-  const now = new Date();
-  const dossierBody = {
-    document_type: 'IshAstra 6-Hour Emergency Roll-Call Regulator Dossier',
-    product: 'IshAstra',
-    product_ne: 'इशअस्त्र',
-    generated_at_iso: now.toISOString(),
-    generated_at_bs_en: formatBikramSambat(now, 'en'),
-    generated_at_bs_ne: formatBikramSambat(now, 'ne'),
-    residency_region: platformSettings.residency_region,
-    applicable_slas: ['India CERT-In 6-hour severe incident reporting', 'NRB Cyber Resilience Guidelines 2023', 'NTA Cyber Security Byelaw 2077'],
-    rollcall: {
-      id: summary.id,
-      title: summary.title,
-      advisory_ref: summary.advisory_ref,
-      severity: summary.severity,
-      sla_hours: summary.sla_hours,
-      created_bs: summary.created_bs,
-      deadline_iso: new Date(summary.deadline_at * 1000).toISOString(),
-      sample_record: summary.sample_record,
-      stats: {
-        total_vendors: summary.total_vendors,
-        responded: summary.responded_count,
-        pending: summary.pending_count,
-        exposed: summary.exposed_count,
-        completion_pct: summary.completion_pct,
-      },
-      attestations: summary.responses_list,
-    },
-    audit_chain: {
-      valid: chain.valid,
-      entries: auditLogs.length,
-      head_hash: lastAuditHash,
-    },
-    disclaimer: 'Records signed vendor attestations submitted through IshAstra; does not replace independent technical verification or statutory incident notification filings.',
-  };
-  const sha256Digest = sha256Hex(JSON.stringify(dossierBody));
-  const signature = signManifest(dossierBody);
-  appendAudit({ event: 'rollcall_dossier_exported', target: rc.id, digest: sha256Digest.slice(0, 16), tenant_id: rc.tenant_id, actor: req.tenant.tenant_id });
-  res.json({ dossier: dossierBody, sha256_digest: sha256Digest, signature, algorithm: 'HMAC-SHA256' });
-});
-
-app.get('/api/permits', requireAuth, requirePlanTier('standard'), (req, res) => {
-  const items = visibleValues(permits, req)
-    .sort((a, b) => b.valid_from - a.valid_from)
-    .map((p) => ({
-      ...p,
-      status: revokedPermits.has(p.id) ? 'revoked' : (p.valid_until < nowEpoch() ? 'expired' : 'active'),
-    }));
-  res.json({ items, total: items.length });
-});
-
-app.post('/api/permits', requireAuth, requirePlanTier('standard'), async (req, res) => {
-  const b = req.body || {};
-  const testerName = String(b.tester_name || '').trim();
-  const emergencyContact = String(b.emergency_contact || '').trim();
-  const hosts = Array.isArray(b.hosts)
-    ? b.hosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean)
-    : String(b.hosts || '').split(/[\n,]+/).map((h) => h.trim().toLowerCase()).filter(Boolean);
-  if (!testerName) return res.status(400).json({ detail: 'Authorized tester name is required' });
-  if (!hosts.length) return res.status(400).json({ detail: 'At least one authorized host/domain is required' });
-  if (!emergencyContact) return res.status(400).json({ detail: 'Emergency stop contact is required' });
-  const permit = issueTestingPermit({
-    program: String(b.program || getTenantScope(req).doc?.program || 'Authorized Security Assessment').slice(0, 140),
-    issuedBy: String(b.issued_by || platformSettings.org_name || 'CISO Office').slice(0, 120),
-    testerName: testerName.slice(0, 120),
-    testerOrg: String(b.tester_org || 'Independent Researcher').slice(0, 120),
-    hosts: hosts.slice(0, 50),
-    validHours: Number(b.valid_hours) || 72,
-    rulesOfEngagement: String(b.rules_of_engagement || 'Non-destructive testing only. No DoS, no data exfiltration, stop immediately upon accessing sensitive PII.').slice(0, 600),
-    emergencyContact: emergencyContact.slice(0, 160),
-  });
-  const stored = { ...permit, tenant_id: req.tenant.tenant_id };
-  permits.set(permit.id, stored);
-  await appendAudit({ event: 'permit_issued', target: permit.id, tester: permit.tester_name, hosts: permit.hosts.join(','), tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.status(201).json(stored);
-});
-
-app.post('/api/permits/verify', requireAuth, requirePlanTier('standard'), (req, res) => {
-  const result = verifyPermitToken(req.body?.token, revokedPermits);
-  res.status(result.valid ? 200 : 400).json(result);
-});
-
-app.post('/api/permits/:id/revoke', requireAuth, requirePlanTier('standard'), async (req, res) => {
-  const p = getVisibleRecord(permits, req, req.params.id);
-  if (!p) return res.status(404).json({ detail: 'Permit not found' });
-  revokedPermits.add(p.id);
-  p.status = 'revoked';
-  p.revoked_at = nowEpoch();
-  permits.set(p.id, p);
-  if (dbActive) {
-    trackDbWrite(
-      saveRevokedPermit(p.id, req.user?.uid).catch((err) => console.error('[DB] saveRevokedPermit failed:', err.message)),
-    );
-  }
-  await appendAudit({ event: 'permit_revoked_killswitch', target: p.id, tester: p.tester_name, actor_uid: req.user?.uid, tenant_id: p.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.json({ id: p.id, status: 'revoked', revoked_at: p.revoked_at });
+registerTrustNetworkRoutes(app, {
+  requireAuth,
+  requirePlanTier,
+  requirePermission,
+  visibleValues,
+  getVisibleRecord,
+  passports,
+  permits,
+  revokedPermits,
+  getTenantScope,
+  getMfaState,
+  platformSettings,
+  validResidencyRegions: VALID_RESIDENCY_REGIONS,
+  appendAudit,
+  commitWorkspaceChanges,
+  isDbActive: () => dbActive,
+  trackDbWrite,
+  saveRevokedPermit,
+  nowEpoch,
 });
 
 app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
@@ -3355,12 +2623,10 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
     memberships,
     evidenceBundles,
     ptaasReviews,
-    partners,
-    licenseKeys,
-    commercialOrders,
     passports,
-    rollcalls,
     permits,
+    approvals,
+    domainVerifications,
   ];
   for (const col of resetCollections) {
     Map.prototype.clear.call(col);
@@ -3376,10 +2642,6 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
   await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id, actor_uid: req.user?.uid });
   await commitWorkspaceChanges();
   res.json({ reset: true, cleared: true });
-});
-
-app.use('/api/pricing', (_req, res) => {
-  res.json({ plans: COMMERCIAL_PLANS, payment_methods: PAYMENT_METHODS });
 });
 
 app.use('/api', (_req, res) => {
@@ -3438,14 +2700,21 @@ app.use((req, res) => {
   return res.status(404).json({ detail: 'Not found' });
 });
 
-app.use((err, _req, res, _next) => {
+app.use((err, req, res, _next) => {
   if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
     return res.status(400).json({ detail: 'Invalid JSON request body' });
   }
   if (err?.type === 'entity.too.large') {
     return res.status(413).json({ detail: 'Request payload exceeds 2MB limit' });
   }
-  console.error('[IshAstra] Unhandled error:', err?.message || err);
+  errorMonitor.record(err, {
+    source: 'express',
+    status: err?.status || 500,
+    route: req?.originalUrl || req?.path || null,
+    method: req?.method || null,
+    request_id: req?.requestId || null,
+    tenant_id: req?.tenant?.tenant_id || null,
+  });
   return res.status(500).json({ detail: 'Internal server error' });
 });
 
@@ -3457,7 +2726,6 @@ if (!process.env.ISHASTRA_NO_LISTEN) {
     console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${PORT}`);
     const ephemeral = [];
     if (!process.env.ISHASTRA_BUNDLE_SECRET) ephemeral.push('ISHASTRA_BUNDLE_SECRET');
-    if (!process.env.ISHASTRA_LICENSE_SECRET) ephemeral.push('ISHASTRA_LICENSE_SECRET');
     if (!process.env.ISHASTRA_PASSPORT_SECRET) ephemeral.push('ISHASTRA_PASSPORT_SECRET');
     if (ephemeral.length && process.env.NODE_ENV === 'production') {
       console.warn(`[IshAstra] Ephemeral runtime signing keys active (set ${ephemeral.join(', ')} for restart-safe verification).`);
@@ -3503,6 +2771,13 @@ async function gracefulShutdown(signal) {
 }
 
 if (!process.env.ISHASTRA_NO_LISTEN) {
+  process.on('unhandledRejection', (reason) => {
+    errorMonitor.record(reason instanceof Error ? reason : new Error(String(reason)), { source: 'unhandledRejection' });
+  });
+  process.on('uncaughtException', (err) => {
+    errorMonitor.record(err, { source: 'uncaughtException' });
+    gracefulShutdown('UNCAUGHT_EXCEPTION').catch(() => process.exit(1));
+  });
   for (const signal of ['SIGTERM', 'SIGINT']) {
     process.on(signal, () => {
       gracefulShutdown(signal).catch(() => process.exit(1));

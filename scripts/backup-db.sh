@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Custom-format PostgreSQL backup for IshAstra.
+# Custom-format PostgreSQL backup for IshAstra with SHA-256 checksum and optional retention pruning.
 # Usage: scripts/backup-db.sh [output-file]
-# Reads SQL_HOST, SQL_PORT (default 5432), SQL_DB_NAME, and SQL_ADMIN_USER/SQL_USER
-# from the environment (pass SQL_ADMIN_PASSWORD/SQL_PASSWORD via env, never CLI args).
+# Env vars: SQL_HOST, SQL_PORT (default 5432), SQL_DB_NAME, SQL_ADMIN_USER/SQL_USER,
+#           SQL_ADMIN_PASSWORD/SQL_PASSWORD, BACKUP_RETENTION_DAYS (optional integer).
 
 OUT_FILE="${1:-ishastra-backup-$(date -u +%Y%m%dT%H%M%SZ).dump}"
 
@@ -49,5 +49,18 @@ PGPASSWORD="${DB_PASSWORD}" pg_dump \
 mv "${TMP_FILE}" "${OUT_FILE}"
 trap - EXIT
 
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum "${OUT_FILE}" > "${OUT_FILE}.sha256"
+elif command -v shasum >/dev/null 2>&1; then
+  shasum -a 256 "${OUT_FILE}" > "${OUT_FILE}.sha256"
+fi
+
+if [ -n "${BACKUP_RETENTION_DAYS:-}" ] && [[ "${BACKUP_RETENTION_DAYS}" =~ ^[0-9]+$ ]]; then
+  find "${OUT_DIR}" -maxdepth 1 -type f \( -name "ishastra-backup-*.dump" -o -name "ishastra-backup-*.dump.sha256" \) -mtime +"${BACKUP_RETENTION_DAYS}" -delete
+fi
+
 echo "Backup written to ${OUT_FILE}"
-echo "Verify archive integrity with: pg_restore --list \"${OUT_FILE}\" >/dev/null"
+if [ -f "${OUT_FILE}.sha256" ]; then
+  echo "Checksum written to ${OUT_FILE}.sha256"
+fi
+echo "Verify archive integrity with: scripts/restore-db.sh --verify \"${OUT_FILE}\""

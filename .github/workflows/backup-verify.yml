@@ -1,0 +1,54 @@
+name: Backup & Restore Verification
+
+on:
+  schedule:
+    - cron: '0 4 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-backup-restore:
+    name: Verify PostgreSQL Backup & Restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ishastra_backup_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-temp-password
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Apply migrations and verify backup/restore round-trip
+        env:
+          SQL_HOST: 127.0.0.1
+          SQL_PORT: "5432"
+          SQL_DB_NAME: ishastra_backup_test
+          SQL_USER: postgres
+          SQL_PASSWORD: ci-temp-password
+          SQL_ADMIN_USER: postgres
+          SQL_ADMIN_PASSWORD: ci-temp-password
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          npm run db:migrate
+          bash scripts/test-backup-restore.sh --restore-temp

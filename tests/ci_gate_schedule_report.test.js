@@ -53,6 +53,8 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
       PORT: port,
       ISHASTRA_API_KEY: apiKey,
       ISHASTRA_RATE_LIMIT_DISABLED: '1',
+      ISHASTRA_SCOPE_FILE: '',
+      ISHASTRA_JOB_QUEUE_FILE: 'off',
       SQL_HOST: '',
       SQL_DB_NAME: '',
       SQL_USER: '',
@@ -105,12 +107,26 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.equal(updatedSched.schedule.frequency, 'hourly');
     assert.ok(updatedSched.schedule.next_run_at > 0);
 
+    // Approve explicit scope before running CI/CD gate (no default scope fallback)
+    const scopeRes = await fetch(`${baseUrl}/api/scope`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        program: 'ci-gate-test',
+        include: ['api.example.test'],
+        exclude: [],
+        allowed_ports: [80, 443],
+        expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),
+      }),
+    });
+    assert.equal(scopeRes.status, 200);
+
     // 3. Test CI/CD Gate with in-scope target
     const ciGateRes = await fetch(`${baseUrl}/api/ci/gate`, {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
-        target: 'https://api.examplebank.com/',
+        target: 'https://api.example.test/',
         profile: 'quick-evidence',
         fail_on: 'critical',
       }),
@@ -129,7 +145,7 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
-        target: 'https://unauthorized-hacker-target.com/',
+        target: 'https://unauthorized.example.test/',
         fail_on: 'high',
       }),
     });

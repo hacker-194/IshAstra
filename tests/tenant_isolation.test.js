@@ -50,11 +50,11 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
       assert.equal(res.status, 201);
     }
 
-    const issueKey = async (tenantId) => {
+    const issueKey = async (tenantId, role = 'operator') => {
       const res = await fetch(`${baseUrl}/api/auth/api-keys`, {
         method: 'POST',
         headers: adminHeaders,
-        body: JSON.stringify({ name: `${tenantId}-key`, tenant_id: tenantId }),
+        body: JSON.stringify({ name: `${tenantId}-key`, tenant_id: tenantId, role }),
       });
       assert.equal(res.status, 201);
       const data = await res.json();
@@ -63,8 +63,8 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
       assert.equal(data.secret_hash, undefined);
       return data;
     };
-    const keyA = await issueKey('tenant-a');
-    const keyB = await issueKey('tenant-b');
+    const keyA = await issueKey('tenant-a', 'approver');
+    const keyB = await issueKey('tenant-b', 'approver');
 
     // Key listing never leaks raw secrets or hashes and is tenant-scoped
     const listB = await (await fetch(`${baseUrl}/api/auth/api-keys`, { headers: jsonHeaders(keyB.key) })).json();
@@ -155,7 +155,11 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
       method: 'POST', headers: headersB, body: '{}',
     })).status, 403);
     assert.equal((await fetch(`${baseUrl}/api/integrations`, { headers: headersB })).status, 403);
-    assert.equal((await fetch(`${baseUrl}/api/partners`, { headers: headersB })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/partners`, { headers: headersB })).status, 404);
+    assert.equal((await fetch(`${baseUrl}/api/rollcalls`, { headers: headersB })).status, 404);
+    assert.equal((await fetch(`${baseUrl}/api/licensing/keys`, { headers: adminHeaders })).status, 404);
+    assert.equal((await fetch(`${baseUrl}/api/licensing/orders`, { headers: adminHeaders })).status, 404);
+    assert.equal((await fetch(`${baseUrl}/api/pricing`)).status, 404);
 
     // Tenant listing is scoped to own workspace for non-admin
     const tenantsB = await (await fetch(`${baseUrl}/api/tenants`, { headers: headersB })).json();
@@ -170,10 +174,6 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
       body: JSON.stringify({ tester_name: 'Tester A', hosts: ['app.internal.test'], emergency_contact: 'sec@a.test' }),
     });
     assert.equal(permitRes.status, 201);
-    const rollcallRes = await fetch(`${baseUrl}/api/rollcalls`, {
-      method: 'POST', headers: headersA, body: JSON.stringify({ title: 'A rollcall' }),
-    });
-    assert.equal(rollcallRes.status, 201);
 
     const freeTenant = await fetch(`${baseUrl}/api/tenants`, {
       method: 'POST', headers: adminHeaders, body: JSON.stringify({ tenant_id: 'tenant-free', display_name: 'Free', tier: 'free' }),
@@ -183,7 +183,6 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
     const headersFree = jsonHeaders(keyFree.key);
     assert.equal((await fetch(`${baseUrl}/api/compliance/evidence-pack/nta-2077`, { headers: headersFree })).status, 402);
     assert.equal((await fetch(`${baseUrl}/api/permits`, { headers: headersFree })).status, 402);
-    assert.equal((await fetch(`${baseUrl}/api/rollcalls`, { headers: headersFree })).status, 402);
     assert.equal((await fetch(`${baseUrl}/api/ptaas/reviews`, { headers: headersFree })).status, 402);
   } finally {
     child.kill('SIGTERM');

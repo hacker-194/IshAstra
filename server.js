@@ -1,4 +1,5 @@
 import './lib/env.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -73,6 +74,7 @@ import {
   loadRevokedPermits,
   saveRevokedPermit,
   saveState,
+  toStorable,
   tryClaimQueuedJob,
   upsertRecord,
   upsertRecords,
@@ -140,14 +142,27 @@ const slugify = (text) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'item';
 
-let dbHydrating = false;
-let dbHydrated = false;
+// Runs tasks one at a time, in the order they were added.
+function createTaskQueue() {
+  let last = Promise.resolve();
+  return (task) => {
+    const run = last.then(task);
+    last = run.catch(() => {});
+    return run;
+  };
+}
+
+let needsReload = true; // memory is not loaded yet, or may differ from PostgreSQL
 let dbHydratePromise = null;
+let changesDuringReload = null; // re-applied on top of the loaded rows, so a reload cannot drop them
 let localClusterRev = -1;
 let isShuttingDown = false;
 let activeRequests = 0;
 const pendingDbWrites = new Set();
-let auditWriteQueue = Promise.resolve();
+const ownDbWrites = new AsyncLocalStorage(); // each request waits for, and fails on, only its own writes
+const inRevisionQueue = createTaskQueue();
+const inAuditQueue = createTaskQueue();
+const inSingletonQueue = createTaskQueue();
 const dbActive = isDatabaseConfigured();
 const dbCollections = new Map();
 let lastAuditHash = '0'.repeat(64);
@@ -155,24 +170,27 @@ let auditSeq = 0;
 let auditCheckpoint = null;
 const AUDIT_MEMORY_LIMIT = 5000;
 
-function trackDbWrite(promise) {
-  pendingDbWrites.add(promise);
-  promise.finally(() => {
-    pendingDbWrites.delete(promise);
+// The tracked promise resolves to the error, if any, so a write nobody waits for cannot crash the process.
+function trackDbWrite(write) {
+  const tracked = write.then(() => null, (err) => {
+    needsReload = true;
+    return err;
   });
-  return promise;
+  pendingDbWrites.add(tracked);
+  tracked.then(() => pendingDbWrites.delete(tracked));
+  ownDbWrites.getStore()?.push(tracked);
 }
 
-async function flushPendingDbWrites() {
-  while (pendingDbWrites.size > 0) {
-    await Promise.allSettled(Array.from(pendingDbWrites));
-  }
+async function flushDbWrites() {
+  const failure = (await Promise.all(ownDbWrites.getStore()?.splice(0) ?? pendingDbWrites)).find(Boolean);
+  if (failure) throw failure;
 }
 
 class DbMap extends Map {
   constructor(collectionName, initialEntries) {
     super();
     this._collection = collectionName;
+    this._inOrder = createTaskQueue(); // an older value must not land on top of a newer one
     dbCollections.set(collectionName, this);
     if (initialEntries) {
       for (const [k, v] of initialEntries) super.set(k, v);
@@ -181,52 +199,37 @@ class DbMap extends Map {
   setRaw(key, value) {
     return super.set(key, value);
   }
+  _change(applyInMemory, writeToDb) {
+    changesDuringReload?.push(applyInMemory);
+    if (dbActive) trackDbWrite(this._inOrder(writeToDb));
+    applyInMemory();
+  }
   set(key, value) {
-    super.set(key, value);
-    if (dbActive && !dbHydrating) {
-      trackDbWrite(
-        upsertRecord(this._collection, String(key), value, {
-          tenantId: value?.tenant_id || DEFAULT_TENANT_ID,
-        }).catch((err) => console.error(`[DB] Persist ${this._collection}/${key} failed:`, err.message)),
-      );
-    }
+    this._change(
+      () => super.set(key, value),
+      () => upsertRecord(this._collection, String(key), value, { tenantId: value?.tenant_id || DEFAULT_TENANT_ID }),
+    );
     return this;
   }
   setMany(entries) {
-    const rows = Array.from(entries, ([key, value]) => ({ key: String(key), value }));
-    for (const row of rows) super.set(row.key, row.value);
-    if (dbActive && !dbHydrating && rows.length) {
-      trackDbWrite(
-        upsertRecords(
-          this._collection,
-          rows.map((row) => ({
-            recordId: row.key,
-            data: row.value,
-            tenantId: row.value?.tenant_id || DEFAULT_TENANT_ID,
-          })),
-        ).catch((err) => console.error(`[DB] Batch persist ${this._collection} failed:`, err.message)),
-      );
-    }
+    const rows = Array.from(entries, ([key, value]) => ({
+      recordId: String(key),
+      data: value,
+      tenantId: value?.tenant_id || DEFAULT_TENANT_ID,
+    }));
+    this._change(
+      () => { for (const row of rows) super.set(row.recordId, row.data); },
+      () => upsertRecords(this._collection, rows),
+    );
     return this;
   }
   delete(key) {
-    const existed = super.delete(key);
-    if (existed && dbActive && !dbHydrating) {
-      trackDbWrite(
-        deleteRecord(this._collection, String(key))
-          .catch((err) => console.error(`[DB] Delete ${this._collection}/${key} failed:`, err.message)),
-      );
-    }
+    const existed = this.has(key);
+    if (existed) this._change(() => super.delete(key), () => deleteRecord(this._collection, String(key)));
     return existed;
   }
   clear() {
-    super.clear();
-    if (dbActive && !dbHydrating) {
-      trackDbWrite(
-        clearCollection(this._collection)
-          .catch((err) => console.error(`[DB] Clear ${this._collection} failed:`, err.message)),
-      );
-    }
+    this._change(() => super.clear(), () => clearCollection(this._collection));
   }
 }
 
@@ -280,7 +283,7 @@ function getMfaState(tenantId = DEFAULT_TENANT_ID) {
   let state = mfaStates.get(key);
   if (!state) {
     state = emptyMfaState();
-    mfaStates.set(key, state);
+    mfaStates.setRaw(key, state);
   }
   return state;
 }
@@ -339,7 +342,7 @@ function evictOldestAuditEntryIfNeeded() {
 }
 
 function persistLocalQueueIfConfigured() {
-  if (dbActive || !QUEUE_FILE_PATH || dbHydrating) return;
+  if (dbActive || !QUEUE_FILE_PATH) return;
   saveLocalQueueSnapshot(QUEUE_FILE_PATH, {
     jobsMap: jobs,
     tenantScopesMap: tenantScopes,
@@ -384,23 +387,25 @@ if (!dbActive && QUEUE_FILE_PATH) {
   }
 }
 
-async function persistSingletonsAsync() {
-  if (!dbActive || dbHydrating) return;
-  await Promise.allSettled([
-    saveState('platform_settings', platformSettings),
-    saveState('mfa_state', mfaStates.get(DEFAULT_TENANT_ID) || emptyMfaState()),
-    saveState('active_scope', activeScope),
-    saveState('schedule_settings', scheduleSettings),
-  ]);
-}
+const singletons = {
+  platform_settings: platformSettings,
+  active_scope: activeScope,
+  schedule_settings: scheduleSettings,
+};
+const savedSingletons = new Map(); // name -> JSON last read from, or sent to, PostgreSQL
 
+// Saves only what changed: saving everything would overwrite newer values from another instance.
 function persistSingletons() {
-  if (!dbActive) {
-    persistLocalQueueIfConfigured();
-    return;
+  for (const [name, value] of Object.entries(singletons)) {
+    const json = JSON.stringify(value);
+    if (json === savedSingletons.get(name)) continue;
+    savedSingletons.set(name, json);
+    changesDuringReload?.push(() => {
+      Object.assign(value, JSON.parse(json));
+      savedSingletons.set(name, json);
+    });
+    trackDbWrite(inSingletonQueue(() => saveState(name, JSON.parse(json))));
   }
-  if (dbHydrating) return;
-  trackDbWrite(persistSingletonsAsync().catch((err) => console.error('[DB] persistSingletons failed:', err?.message || err)));
 }
 
 async function commitWorkspaceChanges() {
@@ -408,33 +413,58 @@ async function commitWorkspaceChanges() {
     persistLocalQueueIfConfigured();
     return;
   }
-  if (dbHydrating) return;
-  await flushPendingDbWrites();
-  await persistSingletonsAsync();
-  localClusterRev = await bumpClusterRevision();
+  persistSingletons();
+  await flushDbWrites();
+  await inRevisionQueue(async () => {
+    const rev = await bumpClusterRevision();
+    // A larger step means another instance committed in between, so the next request must reload.
+    if (rev === localClusterRev + 1) localClusterRev = rev;
+  });
+}
+
+// Runs in the audit queue, so no entry is added between reading the rows and using them.
+async function reloadAuditLog() {
+  const rows = await loadAuditChain(AUDIT_MEMORY_LIMIT + 1);
+  const evicted = rows.length > AUDIT_MEMORY_LIMIT ? rows.shift() : null;
+  auditCheckpoint = evicted && signAuditCheckpoint(
+    {
+      seq: Number(evicted.seq),
+      chain_hash: evicted.chainHash,
+      evicted_count: Number(evicted.seq),
+      updated_at: nowEpoch(),
+    },
+    AUDIT_HMAC_KEY,
+  );
+  auditLogs.length = 0;
+  for (const row of rows) auditLogs.push({ ...row.payload, prev_hash: row.prevHash, chain_hash: row.chainHash });
+  const newest = rows.at(-1);
+  auditSeq = Number(newest?.seq || 0);
+  lastAuditHash = newest?.chainHash || '0'.repeat(64);
 }
 
 async function hydrateWorkspaceSnapshot() {
-  dbHydrating = true;
+  needsReload = false; // a write that fails from here on asks for another reload
+  changesDuringReload = [];
   try {
-    const [stateObj, rows, auditRows, revokedIds] = await Promise.all([
+    // Writes already sent will be in the snapshot; later ones are collected in changesDuringReload.
+    await Promise.all(pendingDbWrites);
+    // The revision is read before the rows: a commit landing in between then only costs one more reload.
+    await inRevisionQueue(async () => { localClusterRev = await getClusterRevision(); });
+    const [stateObj, rows, revokedIds] = await Promise.all([
       getAllState(),
       loadAllRecords(),
-      loadAuditChain(),
       loadRevokedPermits(),
+      inAuditQueue(reloadAuditLog),
     ]);
 
-    if (stateObj.platform_settings && typeof stateObj.platform_settings === 'object') {
-      Object.assign(platformSettings, stateObj.platform_settings);
-    }
-    if (stateObj.mfa_state && typeof stateObj.mfa_state === 'object') {
-      mfaStates.setRaw(DEFAULT_TENANT_ID, { ...emptyMfaState(), ...stateObj.mfa_state });
-    }
-    if (stateObj.active_scope && typeof stateObj.active_scope === 'object') {
-      Object.assign(activeScope, stateObj.active_scope);
-    }
-    if (stateObj.schedule_settings && typeof stateObj.schedule_settings === 'object') {
-      Object.assign(scheduleSettings, stateObj.schedule_settings);
+    for (const [name, value] of Object.entries(singletons)) {
+      const changedHere = savedSingletons.has(name) && savedSingletons.get(name) !== JSON.stringify(value);
+      if (changedHere) continue; // a request in progress is about to save it
+      savedSingletons.delete(name);
+      if (stateObj[name] && typeof stateObj[name] === 'object') {
+        Object.assign(value, stateObj[name]);
+        savedSingletons.set(name, JSON.stringify(value));
+      }
     }
 
     for (const [name, col] of dbCollections.entries()) {
@@ -453,76 +483,38 @@ async function hydrateWorkspaceSnapshot() {
       }
     }
 
-    for (const row of rows) {
-      const targetMap = dbCollections.get(row.collection);
-      if (targetMap) {
-        targetMap.setRaw(row.recordId, row.data);
-      }
+    // Older releases also kept the admin MFA state here; its workspace_records row wins when both exist.
+    if (stateObj.mfa_state && typeof stateObj.mfa_state === 'object') {
+      mfaStates.setRaw(DEFAULT_TENANT_ID, { ...emptyMfaState(), ...stateObj.mfa_state });
     }
-
-    revokedPermits.clear();
+    for (const row of rows) dbCollections.get(row.collection)?.setRaw(row.recordId, row.data);
     for (const id of revokedIds) revokedPermits.add(id);
+    for (const reapply of changesDuringReload) reapply();
 
-    auditLogs.length = 0;
-    auditCheckpoint = null;
-    if (auditRows.length > 0) {
-      let maxSeq = 0;
-      const startIdx = Math.max(0, auditRows.length - AUDIT_MEMORY_LIMIT);
-      if (startIdx > 0) {
-        const cpRow = auditRows[startIdx - 1];
-        auditCheckpoint = signAuditCheckpoint(
-          {
-            seq: Number(cpRow.seq),
-            chain_hash: cpRow.chainHash,
-            evicted_count: startIdx,
-            updated_at: nowEpoch(),
-          },
-          AUDIT_HMAC_KEY,
-        );
-      }
-      for (let i = startIdx; i < auditRows.length; i += 1) {
-        const r = auditRows[i];
-        if (Number(r.seq) > maxSeq) maxSeq = Number(r.seq);
-        auditLogs.push({
-          ...(r.payload && typeof r.payload === 'object' ? r.payload : {}),
-          prev_hash: r.prevHash,
-          chain_hash: r.chainHash,
-        });
-      }
-      auditSeq = Math.max(maxSeq, auditRows.length);
-      lastAuditHash = auditRows[auditRows.length - 1].chainHash;
-    } else {
-      auditSeq = 0;
-      lastAuditHash = '0'.repeat(64);
-    }
-
-    localClusterRev = Number(stateObj.cluster_rev || 0);
-    dbHydrating = false;
-
-    if (rows.length === 0) {
-      await flushPendingDbWrites();
-      await persistSingletonsAsync();
+    if (rows.length === 0 && !stateObj.cluster_rev) {
       await appendAudit({ event: 'workspace_initialized', target: 'ishastra', version: APP_VERSION });
-      localClusterRev = await bumpClusterRevision();
+      await commitWorkspaceChanges();
     }
-    dbHydrated = true;
   } catch (err) {
-    dbHydrating = false;
+    needsReload = true;
     throw err;
+  } finally {
+    changesDuringReload = null;
   }
 }
 
-async function ensureDbHydrated(opts = {}) {
+async function ensureDbHydrated({ checkRevision = false } = {}) {
   if (!dbActive) return;
-  if (dbHydratePromise) return dbHydratePromise;
-
-  if (dbHydrated) {
-    if (!opts.checkRevision) return;
+  if (dbHydratePromise) await dbHydratePromise;
+  if (!needsReload) {
+    if (!checkRevision) return;
+    const knownRev = localClusterRev;
     const remoteRev = await getClusterRevision();
-    if (remoteRev === localClusterRev) return;
+    await inRevisionQueue(() => {}); // lets this instance's own commits finish counting
+    const inSync = remoteRev >= knownRev && remoteRev <= localClusterRev;
+    if (inSync && !needsReload && !dbHydratePromise) return;
   }
-
-  dbHydratePromise = hydrateWorkspaceSnapshot().finally(() => {
+  dbHydratePromise ??= hydrateWorkspaceSnapshot().finally(() => {
     dbHydratePromise = null;
   });
   return dbHydratePromise;
@@ -531,11 +523,11 @@ async function ensureDbHydrated(opts = {}) {
 function appendAudit(entry, opts = {}) {
   const inferredTenant = entry.tenant_id
     || (typeof entry.actor === 'string' && tenants.has(entry.actor) ? entry.actor : DEFAULT_TENANT_ID);
-  const record = {
+  const record = toStorable({
     timestamp: nowEpoch(),
     ...entry,
     tenant_id: inferredTenant,
-  };
+  });
 
   const failMode = String(process.env.ISHASTRA_AUDIT_FAILURE_MODE || '').trim().toLowerCase();
   const shouldFailSim = failMode === 'all'
@@ -547,7 +539,7 @@ function appendAudit(entry, opts = {}) {
     return Promise.resolve(lastAuditHash);
   }
 
-  if (!dbActive || dbHydrating) {
+  if (!dbActive) {
     const prevHash = lastAuditHash;
     const chainHash = computeChainHash(prevHash, record, AUDIT_HMAC_KEY);
     lastAuditHash = chainHash;
@@ -558,7 +550,7 @@ function appendAudit(entry, opts = {}) {
   }
 
   const entryId = `aud_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
-  const runWrite = auditWriteQueue.then(async () => {
+  const runWrite = inAuditQueue(async () => {
     const committed = await appendAuditTransactional(
       {
         entryId,
@@ -573,6 +565,7 @@ function appendAudit(entry, opts = {}) {
     if (!committed) {
       throw new Error(`Audit transaction did not commit for ${entryId}`);
     }
+    if (committed.prevHash !== lastAuditHash) needsReload = true; // another instance added entries first
     lastAuditHash = committed.chainHash;
     auditSeq = committed.seq;
     auditLogs.push({ ...record, prev_hash: committed.prevHash, chain_hash: committed.chainHash });
@@ -580,12 +573,8 @@ function appendAudit(entry, opts = {}) {
     return committed.chainHash;
   });
 
-  auditWriteQueue = runWrite.catch((err) => {
-    console.error('[DB] appendAuditTransactional failed:', err.message);
-    return lastAuditHash;
-  });
-  trackDbWrite(auditWriteQueue);
-  return opts.strict ? runWrite : auditWriteQueue;
+  trackDbWrite(runWrite); // so commitWorkspaceChanges() refuses to confirm a change that was not audited
+  return opts.strict ? runWrite : runWrite.catch(() => lastAuditHash);
 }
 
 function appendAuditStrict(entry) {
@@ -685,8 +674,10 @@ async function resolveTenantAsync(req) {
         delete rec.secret;
       }
       const keyRole = normalizeKeyRole(rec.role, 'operator');
-      rec.last_used = nowEpoch();
-      apiKeys.set(rec.id, rec);
+      if (legacyMatch || nowEpoch() - (rec.last_used || 0) >= 60) { // not a database write per request
+        rec.last_used = nowEpoch();
+        apiKeys.set(rec.id, rec);
+      }
       return {
         tenant,
         method: 'api_key',
@@ -760,7 +751,6 @@ async function resolveTenantAsync(req) {
 
 async function requireAuth(req, res, next) {
   try {
-    await ensureDbHydrated({ checkRevision: true });
     const resolved = await resolveTenantAsync(req);
     if (!resolved || !resolved.tenant) {
       return res.status(401).json({ detail: 'Sign in with Google or provide a valid API key.' });
@@ -770,7 +760,7 @@ async function requireAuth(req, res, next) {
     req.actorRole = resolved.role || (resolved.tenant.admin ? 'admin' : 'operator');
     req.permissions = Array.isArray(resolved.permissions) ? resolved.permissions : getPermissionsForRole(req.actorRole);
     req.user = resolved.user;
-    return next();
+    return ownDbWrites.run([], next);
   } catch (err) {
     console.error('[Auth] Error:', err?.message || err);
     return res.status(503).json({ detail: 'Authentication or database service temporarily unavailable.' });
@@ -864,13 +854,11 @@ function requireMfaIfEnforced(req, res, next) {
   if (code && verifyTotp(state.secret, code)) {
     state.last_verified_at = nowEpoch();
     mfaStates.set(req.tenant.tenant_id, state);
-    persistSingletons();
     return next();
   }
   if (code && consumeRecoveryCode(code, state.recovery_codes_hashed)) {
     state.last_verified_at = nowEpoch();
     mfaStates.set(req.tenant.tenant_id, state);
-    persistSingletons();
     appendAudit({ event: 'mfa_recovery_code_used', target: req.tenant?.tenant_id || 'admin', tenant_id: req.tenant?.tenant_id || DEFAULT_TENANT_ID, actor_uid: req.user?.uid });
     return next();
   }
@@ -1007,7 +995,7 @@ async function runPreparedAssessment({ jobId, scopeDoc, allowLoopback, trigger =
     verdict: 'Assessment scan running under enforced Scope Gate...',
   };
   jobs.set(jobId, runningJob);
-  if (dbActive) await flushPendingDbWrites();
+  if (dbActive) await flushDbWrites();
   else persistLocalQueueIfConfigured();
 
   const controller = new AbortController();
@@ -1155,6 +1143,24 @@ async function runPreparedAssessment({ jobId, scopeDoc, allowLoopback, trigger =
   await commitWorkspaceChanges();
 
   return { job, chainHash };
+}
+
+function runAssessmentInBackground(options) {
+  setImmediate(() => ownDbWrites.run([], async () => {
+    try {
+      await runPreparedAssessment(options);
+    } catch (err) {
+      console.error(`[JobQueue] Background job ${options.jobId} failed:`, err?.message || err);
+      const job = jobs.get(options.jobId);
+      if (!job || job.state === 'cancelled') return;
+      job.state = 'failed';
+      job.verdict = err?.message || 'Assessment failed';
+      job.updated_at = nowEpoch();
+      job.finished_at = nowEpoch();
+      jobs.set(job.id, job);
+      await commitWorkspaceChanges().catch((e) => console.error(`[JobQueue] Could not save failed job ${job.id}:`, e.message));
+    }
+  }));
 }
 
 async function executeAssessmentCore({
@@ -1332,23 +1338,11 @@ async function executeAssessmentCore({
     ci_check_url: `/api/assess/${id}/ci-summary`,
   };
   jobs.set(id, initialJob);
-  if (dbActive) await flushPendingDbWrites();
+  if (dbActive) await flushDbWrites();
   else persistLocalQueueIfConfigured();
 
   if (asyncMode) {
-    setImmediate(() => {
-      runPreparedAssessment({ jobId: id, scopeDoc, allowLoopback, trigger }).catch((err) => {
-        console.error(`[JobQueue] Background job ${id} failed:`, err?.message || err);
-        const cur = jobs.get(id);
-        if (cur && cur.state !== 'cancelled') {
-          cur.state = 'failed';
-          cur.verdict = err?.message || 'Assessment failed';
-          cur.finished_at = nowEpoch();
-          jobs.set(id, cur);
-          persistLocalQueueIfConfigured();
-        }
-      });
-    });
+    runAssessmentInBackground({ jobId: id, scopeDoc, allowLoopback, trigger });
     return { job: initialJob, chainHash: startHash, async: true };
   }
 
@@ -1404,15 +1398,11 @@ async function resumeDurableJobsOnStartup() {
     }
 
     const allowLoopback = process.env.ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE === '1' && isLoopbackHost(gate.host);
-    setImmediate(() => {
-      runPreparedAssessment({
-        jobId: job.id,
-        scopeDoc: resolvedScope.scopeDoc,
-        allowLoopback,
-        trigger: job.trigger || 'manual',
-      }).catch((err) => {
-        console.error(`[JobQueue] Recovery execution failed for ${job.id}:`, err?.message || err);
-      });
+    runAssessmentInBackground({
+      jobId: job.id,
+      scopeDoc: resolvedScope.scopeDoc,
+      allowLoopback,
+      trigger: job.trigger || 'manual',
     });
   }
 }
@@ -1487,7 +1477,7 @@ async function runScheduledScanJob() {
 if (!process.env.ISHASTRA_NO_LISTEN) {
   setInterval(() => {
     if (scheduleSettings.enabled && scheduleSettings.next_run_at && nowEpoch() >= scheduleSettings.next_run_at) {
-      runScheduledScanJob().catch((err) => console.error('[Schedule] Auto-run error:', err.message));
+      ownDbWrites.run([], runScheduledScanJob).catch((err) => console.error('[Schedule] Auto-run error:', err.message));
     }
   }, 60000);
 }
@@ -1547,7 +1537,7 @@ app.use('/api/assess', burstRateLimiter);
 app.use('/api/auth', burstRateLimiter);
 app.use('/api/workspace/reset', burstRateLimiter);
 
-// Lazy hydration + HA revision check + singleton persistence on successful writes
+// Loads the workspace on first use and reloads it when another instance has changed it
 app.use(async (req, res, next) => {
   if (req.path.startsWith('/api') || req.path.startsWith('/auth')) {
     if (req.path !== '/api/health' && req.path !== '/api/ready' && req.path !== '/api/auth/client-config') {
@@ -1557,13 +1547,6 @@ app.use(async (req, res, next) => {
         console.error('[DB] Hydration failed:', err?.message || err);
         return res.status(503).json({ detail: 'Database temporarily unavailable. Please try again shortly.' });
       }
-    }
-    if (dbActive && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-      res.on('finish', () => {
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          persistSingletons();
-        }
-      });
     }
   }
   return next();
@@ -2203,7 +2186,7 @@ app.get('/api/assets', requireAuth, (req, res) => {
   res.json(paginate(list, req.query.page, req.query.page_size || 100));
 });
 
-app.post('/api/assets', requireAuth, (req, res) => {
+app.post('/api/assets', requireAuth, async (req, res) => {
   const target = String(req.body?.asset || req.body?.url || '').trim();
   if (!target) return res.status(400).json({ detail: 'Target URL is required' });
   const assetKey = sha256Hex(`${req.tenant.tenant_id}:${target.toLowerCase()}`).slice(0, 16);
@@ -2222,7 +2205,8 @@ app.post('/api/assets', requireAuth, (req, res) => {
     findings: [],
   };
   assets.set(assetKey, rec);
-  appendAudit({ event: 'asset_registered', target, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  await appendAudit({ event: 'asset_registered', target, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  await commitWorkspaceChanges();
   res.status(201).json(rec);
 });
 
@@ -2344,7 +2328,7 @@ app.get('/api/policies', requireAuth, (req, res) => {
   res.json({ count: items.length, mode: 'global', items, policies: items });
 });
 
-app.post('/api/policies', requireAuth, requirePermission(PERMISSIONS.POLICY_WRITE), (req, res) => {
+app.post('/api/policies', requireAuth, requirePermission(PERMISSIONS.POLICY_WRITE), async (req, res) => {
   const body = req.body || {};
   if (body.policy_id !== undefined && String(body.policy_id).trim() !== '') {
     return res.status(400).json({ detail: 'policy_id is generated by the server and cannot be supplied by clients' });
@@ -2385,7 +2369,8 @@ app.post('/api/policies', requireAuth, requirePermission(PERMISSIONS.POLICY_WRIT
     created_by: req.tenant.tenant_id,
   };
   policies.set(id, policy);
-  appendAudit({ event: 'policy_created', target: id, policy_id: id, name: policy.name, tenant_id: policy.tenant_id, actor: req.tenant.tenant_id });
+  await appendAudit({ event: 'policy_created', target: id, policy_id: id, name: policy.name, tenant_id: policy.tenant_id, actor: req.tenant.tenant_id });
+  await commitWorkspaceChanges();
   res.status(201).json(policy);
 });
 
@@ -2438,11 +2423,12 @@ app.post('/api/policies/:policyId/revoke', requireAuth, requirePermission(PERMIS
   res.json({ policy_id: policy.policy_id, status: policy.status, version: policy.version, cancelled_jobs: 0 });
 });
 
-app.delete('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS.POLICY_WRITE), (req, res) => {
+app.delete('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS.POLICY_WRITE), async (req, res) => {
   const policy = getVisibleRecord(policies, req, req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   policies.delete(policy.policy_id);
-  appendAudit({ event: 'policy_deleted', target: req.params.policyId, tenant_id: policy.tenant_id, actor: req.tenant.tenant_id });
+  await appendAudit({ event: 'policy_deleted', target: req.params.policyId, tenant_id: policy.tenant_id, actor: req.tenant.tenant_id });
+  await commitWorkspaceChanges();
   res.json({ policy_id: req.params.policyId, deleted: true });
 });
 
@@ -2462,7 +2448,7 @@ app.get('/api/tenants', requireAuth, (req, res) => {
   res.json({ requesting_tenant: req.tenant.tenant_id, tiers: TIER_ORDER, tenants: map, items });
 });
 
-app.post('/api/tenants', requireAuth, requireAdmin, (req, res) => {
+app.post('/api/tenants', requireAuth, requireAdmin, async (req, res) => {
   const tenantId = slugify(req.body?.tenant_id || req.body?.name);
   if (tenants.has(tenantId)) return res.status(409).json({ detail: `Tenant '${tenantId}' already exists` });
   const rec = {
@@ -2478,7 +2464,8 @@ app.post('/api/tenants', requireAuth, requireAdmin, (req, res) => {
     created_at: nowEpoch(),
   };
   tenants.set(tenantId, rec);
-  appendAudit({ event: 'tenant_created', target: tenantId, tier: rec.tier, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  await appendAudit({ event: 'tenant_created', target: tenantId, tier: rec.tier, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  await commitWorkspaceChanges();
   res.status(201).json(rec);
 });
 
@@ -2684,15 +2671,11 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
     approvals,
     domainVerifications,
   ];
-  for (const col of resetCollections) {
-    Map.prototype.clear.call(col);
-  }
+  for (const col of resetCollections) col.clear();
   revokedPermits.clear();
   if (dbActive) {
-    await Promise.all([
-      ...resetCollections.map((col) => clearCollection(col._collection)),
-      clearRevokedPermits(),
-    ]);
+    trackDbWrite(clearRevokedPermits());
+    await flushDbWrites();
   }
   platformSettings.retest_credits = 5;
   await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id, actor_uid: req.user?.uid });
@@ -2771,6 +2754,7 @@ app.use((err, req, res, _next) => {
     request_id: req?.requestId || null,
     tenant_id: req?.tenant?.tenant_id || null,
   });
+  if (err?.status === 503 && err.expose) return res.status(503).json({ detail: err.message });
   return res.status(500).json({ detail: 'Internal server error' });
 });
 
@@ -2820,7 +2804,7 @@ async function gracefulShutdown(signal) {
   }
 
   persistLocalQueueIfConfigured();
-  await flushPendingDbWrites();
+  while (pendingDbWrites.size > 0) await Promise.all(pendingDbWrites);
   await closePool();
   clearTimeout(forceExitTimer);
   process.exit(0);

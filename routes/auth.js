@@ -61,14 +61,15 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/auth/mfa/setup', requireAuth, (req, res) => {
+  app.post('/api/auth/mfa/setup', requireAuth, async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
     const secret = generateTotpSecret();
     state.pending_secret = secret;
     mfaStates.set(req.tenant.tenant_id, state);
     const account = `${req.tenant.tenant_id}@ishastra`;
     const otpauth_uri = buildOtpAuthUri({ secret, account, issuer: 'IshAstra' });
-    appendAudit({ event: 'mfa_setup_initiated', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    await appendAudit({ event: 'mfa_setup_initiated', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.json({
       secret,
       otpauth_uri,
@@ -79,7 +80,7 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/auth/mfa/enable', requireAuth, (req, res) => {
+  app.post('/api/auth/mfa/enable', requireAuth, async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
     const code = String(req.body?.code || '').trim();
     if (!state.pending_secret) {
@@ -96,7 +97,8 @@ export function registerAuthRoutes(app, ctx) {
     state.last_verified_at = nowEpoch();
     state.recovery_codes_hashed = recovery.hashed;
     mfaStates.set(req.tenant.tenant_id, state);
-    appendAudit({ event: 'mfa_enabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    await appendAudit({ event: 'mfa_enabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.json({
       enabled: true,
       recovery_codes: recovery.plain,
@@ -104,7 +106,7 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/auth/mfa/disable', requireAuth, (req, res) => {
+  app.post('/api/auth/mfa/disable', requireAuth, async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
     if (state.enabled && state.secret) {
       const code = String(req.body?.code || '').trim();
@@ -118,7 +120,8 @@ export function registerAuthRoutes(app, ctx) {
     state.enrolled_at = null;
     mfaStates.set(req.tenant.tenant_id, state);
     if (req.tenant.admin) platformSettings.mfa_required = false;
-    appendAudit({ event: 'mfa_disabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    await appendAudit({ event: 'mfa_disabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.json({ enabled: false });
   });
 
@@ -130,7 +133,7 @@ export function registerAuthRoutes(app, ctx) {
     res.json({ keys, available_roles: Array.from(API_KEY_ROLES) });
   });
 
-  app.post('/api/auth/api-keys', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, (req, res) => {
+  app.post('/api/auth/api-keys', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, async (req, res) => {
     const name = String(req.body?.name || '').trim();
     if (!name) return res.status(400).json({ detail: 'API key name is required' });
     const requestedRole = req.body?.role ? String(req.body.role).trim().toLowerCase() : 'operator';
@@ -162,7 +165,7 @@ export function registerAuthRoutes(app, ctx) {
       secret_hash: sha256Hex(raw),
     };
     apiKeys.set(id, record);
-    appendAudit({
+    await appendAudit({
       event: 'api_key_created',
       target: id,
       name,
@@ -170,6 +173,7 @@ export function registerAuthRoutes(app, ctx) {
       tenant_id: targetTenantId,
       actor: req.tenant.tenant_id,
     });
+    await commitWorkspaceChanges();
     res.status(201).json({ ...record, secret_hash: undefined, key: raw, api_key: raw });
   });
 

@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db, pool } from './index.ts';
 import {
   auditEntries,
@@ -9,10 +9,21 @@ import {
 } from './schema.ts';
 
 function sanitizeDbError(context: string, error: unknown): Error {
-  console.error(`[DB] ${context}:`, error);
-  return new Error('Database operation failed. Please try again later.', {
-    cause: error,
-  });
+  // Drizzle repeats every query parameter in its own message, which would log MFA and integration secrets.
+  const driverError = ((error as Error)?.cause ?? error) as { code?: string; message?: string };
+  console.error(`[DB] ${context} failed: ${driverError?.code || ''} ${driverError?.message || ''}`);
+  const safe = new Error('Database operation failed. Please try again later.', { cause: error });
+  return Object.assign(safe, { status: 503, expose: true });
+}
+
+// jsonb rejects NUL and half of a surrogate pair (an emoji cut by slice()). Scanned targets and imported
+// reports can contain both. JSON.stringify writes them as escapes; a doubled backslash is ordinary text.
+const UNSTORABLE_ESCAPES = /(?<!\\)((?:\\\\)*)\\u(?:0000|d[89a-f][0-9a-f]{2})/g;
+
+export function toStorable<T>(value: T): T {
+  const json = JSON.stringify(value);
+  const clean = json?.replace(UNSTORABLE_ESCAPES, '$1\ufffd');
+  return clean === json ? value : JSON.parse(clean);
 }
 
 export async function upsertUser(uid: string, email: string, displayName = '') {
@@ -55,9 +66,10 @@ export async function getAllState(): Promise<Record<string, unknown>> {
   }
 }
 
-export async function saveState(key: string, value: unknown): Promise<void> {
+export async function saveState(key: string, state: unknown): Promise<void> {
   if (!db) return;
   try {
+    const value = toStorable(state);
     await db
       .insert(workspaceState)
       .values({ key, value, updatedAt: new Date() })
@@ -92,11 +104,12 @@ export async function loadAllRecords(): Promise<
 export async function upsertRecord(
   collection: string,
   recordId: string,
-  data: unknown,
+  record: unknown,
   opts: { ownerUid?: string | null; tenantId?: string } = {},
 ): Promise<void> {
   if (!db) return;
   try {
+    const data = toStorable(record);
     await db
       .insert(workspaceRecords)
       .values({
@@ -135,7 +148,7 @@ export async function upsertRecords(
         .values(chunk.map((record) => ({
           collection,
           recordId: record.recordId,
-          data: record.data,
+          data: toStorable(record.data),
           ownerUid: record.ownerUid ?? null,
           tenantId: record.tenantId || 'default',
           updatedAt: new Date(),
@@ -185,35 +198,23 @@ export async function clearCollection(collection: string): Promise<void> {
   }
 }
 
-export async function loadAuditChain(): Promise<
-  Array<{
-    seq: number;
-    entryId: string;
-    event: string;
-    target: string;
-    tenantId: string;
-    actorUid: string | null;
-    prevHash: string;
-    chainHash: string;
-    payload: unknown;
-  }>
+/** Returns the newest `limit` entries, oldest first. */
+export async function loadAuditChain(limit: number): Promise<
+  Array<{ seq: number; prevHash: string; chainHash: string; payload: unknown }>
 > {
   if (!db) return [];
   try {
-    return await db
+    const newestFirst = await db
       .select({
         seq: auditEntries.seq,
-        entryId: auditEntries.entryId,
-        event: auditEntries.event,
-        target: auditEntries.target,
-        tenantId: auditEntries.tenantId,
-        actorUid: auditEntries.actorUid,
         prevHash: auditEntries.prevHash,
         chainHash: auditEntries.chainHash,
         payload: auditEntries.payload,
       })
       .from(auditEntries)
-      .orderBy(asc(auditEntries.seq));
+      .orderBy(desc(auditEntries.seq))
+      .limit(limit);
+    return newestFirst.reverse();
   } catch (error) {
     throw sanitizeDbError('loadAuditChain', error);
   }

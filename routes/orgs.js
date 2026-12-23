@@ -40,7 +40,7 @@ export function registerOrgRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/v2/orgs', requireAuth, (req, res) => {
+  app.post('/api/v2/orgs', requireAuth, async (req, res) => {
     const name = String(req.body?.name || '').trim();
     if (!name) return res.status(400).json({ detail: 'Organization name is required' });
     const orgId = `org_${crypto.randomBytes(6).toString('hex')}`;
@@ -66,7 +66,8 @@ export function registerOrgRoutes(app, ctx) {
       status: 'active',
       created_at: nowEpoch(),
     });
-    appendAudit({ event: 'org_created', target: orgId, org_id: orgId, name, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'org_created', target: orgId, org_id: orgId, name, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.status(201).json(org);
   });
 
@@ -76,7 +77,7 @@ export function registerOrgRoutes(app, ctx) {
     res.json(access.org);
   });
 
-  app.patch('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
+  app.patch('/api/v2/orgs/:orgId', requireAuth, async (req, res) => {
     const access = requireOrgRole(req, res, req.params.orgId, 'org_admin');
     if (!access) return;
     const org = access.org;
@@ -84,18 +85,20 @@ export function registerOrgRoutes(app, ctx) {
     if (typeof req.body?.slug === 'string' && req.body.slug.trim()) org.slug = req.body.slug.trim().toLowerCase();
     org.updated_at = nowEpoch();
     organizations.set(org.org_id, org);
-    appendAudit({ event: 'org_updated', target: org.org_id, org_id: org.org_id, actor_uid: req.user?.uid, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'org_updated', target: org.org_id, org_id: org.org_id, actor_uid: req.user?.uid, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.json(org);
   });
 
-  app.delete('/api/v2/orgs/:orgId', requireAuth, (req, res) => {
+  app.delete('/api/v2/orgs/:orgId', requireAuth, async (req, res) => {
     const { orgId } = req.params;
     const access = requireOrgRole(req, res, orgId, 'org_admin');
     if (!access) return;
     organizations.delete(orgId);
     for (const [tid, t] of teams.entries()) if (t.org_id === orgId) teams.delete(tid);
     for (const [mid, m] of memberships.entries()) if (m.org_id === orgId) memberships.delete(mid);
-    appendAudit({ event: 'org_deleted', target: orgId, org_id: orgId, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'org_deleted', target: orgId, org_id: orgId, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.json({ org_id: orgId, status: 'deleted' });
   });
 
@@ -106,7 +109,7 @@ export function registerOrgRoutes(app, ctx) {
     res.json({ items, total: items.length, page: 1, page_size: items.length || 50, has_next: false });
   });
 
-  app.post('/api/v2/orgs/:orgId/teams', requireAuth, (req, res) => {
+  app.post('/api/v2/orgs/:orgId/teams', requireAuth, async (req, res) => {
     const { orgId } = req.params;
     if (!requireOrgRole(req, res, orgId, 'team_lead')) return;
     const name = String(req.body?.name || '').trim();
@@ -121,7 +124,8 @@ export function registerOrgRoutes(app, ctx) {
       created_at: nowEpoch(),
     };
     teams.set(teamId, team);
-    appendAudit({ event: 'team_created', target: teamId, org_id: orgId, name, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'team_created', target: teamId, org_id: orgId, name, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.status(201).json(team);
   });
 
@@ -201,12 +205,13 @@ export function registerOrgRoutes(app, ctx) {
     res.json(m);
   });
 
-  app.delete('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, (req, res) => {
+  app.delete('/api/v2/orgs/:orgId/members/:membershipId', requireAuth, async (req, res) => {
     if (!requireOrgRole(req, res, req.params.orgId, 'team_lead')) return;
     const m = memberships.get(req.params.membershipId);
     if (!m || m.org_id !== req.params.orgId) return res.status(404).json({ detail: 'Membership not found' });
     memberships.delete(req.params.membershipId);
-    appendAudit({ event: 'member_deleted', target: req.params.membershipId, org_id: req.params.orgId, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'member_deleted', target: req.params.membershipId, org_id: req.params.orgId, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.json({ membership_id: req.params.membershipId, status: 'deleted' });
   });
 }

@@ -1,6 +1,6 @@
 // Needs a real PostgreSQL whose user may create databases:
 //   ISHASTRA_TEST_DATABASE_URL=postgres://user:password@127.0.0.1:5432/postgres npm test
-import test from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -39,8 +39,8 @@ async function createScratchDatabase(t) {
   return { env, db };
 }
 
-test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATABASE_URL is not set' }, async (t) => {
-  await t.test('two instances under load keep every write they acknowledged', async (t) => {
+describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false : 'ISHASTRA_TEST_DATABASE_URL is not set' }, () => {
+  it('two instances under load keep every write they acknowledged', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const instances = [await boot(t, env), await boot(t, env)];
     const kinds = [
@@ -78,7 +78,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     }
   });
 
-  await t.test('an unrelated commit does not undo settings changed on another instance', async (t) => {
+  it('an unrelated commit does not undo settings changed on another instance', async (t) => {
     const { env } = await createScratchDatabase(t);
     const [a, b] = [await boot(t, env), await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' })];
     let targetHit;
@@ -106,7 +106,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     assert.equal((await b.api('GET', '/api/settings')).json.org_name, 'Renamed on A');
   });
 
-  await t.test('a write PostgreSQL refuses is reported and rolled back', async (t) => {
+  it('a write PostgreSQL refuses is reported and rolled back', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const { api, getOutput } = await boot(t, env);
     await db.query("ALTER TABLE workspace_records ADD CONSTRAINT refuse_marker CHECK (data::text NOT LIKE '%REFUSE%')");
@@ -121,7 +121,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     assert.equal((await api('POST', '/api/passports', { org_name: 'Accepted', domain: 'ok.example.test' })).status, 201);
   });
 
-  await t.test('no route confirms a change PostgreSQL did not store', async (t) => {
+  it('no route confirms a change PostgreSQL did not store', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const job = { id: 'job_seed', tenant_id: 'admin', target: 'https://seed.example.test/', profile: 'quick-evidence', state: 'completed', findings: [] };
     await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('jobs', 'job_seed', 'admin', $1)", [job]);
@@ -160,7 +160,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     assert.deepEqual(confirmed, []);
   });
 
-  await t.test('characters jsonb cannot hold are replaced, not lost', async (t) => {
+  it('characters jsonb cannot hold are replaced, not lost', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const { api } = await boot(t, env);
     const res = await api('POST', '/api/incidents', { title: 'NUL \u0000 and half an emoji \ud83d kept with \\u0000 text' });
@@ -170,7 +170,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     assert.equal((await api('GET', '/api/audit/verify')).json.valid, true);
   });
 
-  await t.test('MFA lockouts and used recovery codes hold on every instance', async (t) => {
+  it('MFA lockouts and used recovery codes hold on every instance', async (t) => {
     const { env } = await createScratchDatabase(t);
     const a = await boot(t, { ...env, ISHASTRA_REQUIRE_MFA: '1' });
     const b = await boot(t, { ...env, ISHASTRA_REQUIRE_MFA: '1' });
@@ -185,7 +185,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     assert.equal(await createKey(a, second), 429);
   });
 
-  await t.test('two instances run a due schedule once', async (t) => {
+  it('two instances run a due schedule once', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     let hits = 0;
     const target = await startTarget(t, (_req, res) => { hits += 1; setTimeout(() => res.end('ok'), 200); });
@@ -204,7 +204,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     assert.equal(rows[0].jobs, 1);
   });
 
-  await t.test('jobs left over from a crash resume once the database is back, but not forever', async (t) => {
+  it('jobs left over from a crash resume once the database is back, but not forever', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const target = await startTarget(t);
     const scope = { include: ['127.0.0.1'], allowed_ports: [target.port] };
@@ -237,7 +237,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     assert.deepEqual(states, { job_once: 'completed', job_crasher: 'failed' });
   });
 
-  await t.test('withdrawing the scope on one instance stops the scan another instance runs', async (t) => {
+  it('withdrawing the scope on one instance stops the scan another instance runs', async (t) => {
     const { env } = await createScratchDatabase(t);
     const [scanning, other] = [await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' }), await boot(t, env)];
     let onDisconnect;
@@ -260,7 +260,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     assert.match(stopped.verdict, /outside authorized scope/);
   });
 
-  await t.test('an edited scope file replaces the stored scope, an unchanged one does not', async (t) => {
+  it('an edited scope file replaces the stored scope, an unchanged one does not', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-scope-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -290,7 +290,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     assert.equal(await third.scope(), 'later.example.test', 'the file counts only when a server starts');
   });
 
-  await t.test('an assessment that breaks is marked failed, not left running', async (t) => {
+  it('an assessment that breaks is marked failed, not left running', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const target = await startTarget(t);
     const { api } = await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
@@ -302,7 +302,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     assert.deepEqual((await api('GET', '/api/assess')).json.jobs.map((job) => job.state), ['failed']);
   });
 
-  await t.test('readiness does not read the whole audit log on every poll', async (t) => {
+  it('readiness does not read the whole audit log on every poll', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const { api } = await boot(t, env);
     assert.equal((await api('GET', '/api/ready')).status, 200);
@@ -315,7 +315,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     assert.equal(answer, 200);
   });
 
-  await t.test('a restart restores records, settings, MFA enrollment and the audit log', async (t) => {
+  it('a restart restores records, settings, MFA enrollment and the audit log', async (t) => {
     const { env } = await createScratchDatabase(t);
     const first = await bootServer(env);
     await first.api('PATCH', '/api/settings', { org_name: 'Kept' });

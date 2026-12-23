@@ -88,7 +88,6 @@ code {
 .section-gap-sm { margin-top: var(--space-3); }
 .section-gap-md { margin-top: var(--space-4); }
 .section-gap-lg { margin-top: var(--space-6); }
-.sample-tag { margin-left: 0.4rem; }
 
 .btn {
   display: inline-flex;

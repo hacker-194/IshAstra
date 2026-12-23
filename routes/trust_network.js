@@ -73,7 +73,6 @@ export function registerTrustNetworkRoutes(app, ctx) {
       },
       validDays: Number(b.valid_days) || 90,
       ownerNote: String(b.owner_note || '').slice(0, 500),
-      isSample: false,
     });
     const stored = { ...passport, tenant_id: req.tenant.tenant_id };
     passports.set(passport.id, stored);
@@ -113,7 +112,6 @@ export function registerTrustNetworkRoutes(app, ctx) {
       signals: nextSignals,
       lastProbe: existing.last_probe,
       validDays: 90,
-      isSample: existing.sample_record,
       ownerNote: existing.owner_note,
     });
     const stored = { ...updated, tenant_id: existing.tenant_id || req.tenant.tenant_id };
@@ -170,7 +168,6 @@ export function registerTrustNetworkRoutes(app, ctx) {
       signals: nextSignals,
       lastProbe: probeResult,
       validDays: 90,
-      isSample: existing.sample_record,
       ownerNote: existing.owner_note,
     });
     const stored = { ...updated, tenant_id: existing.tenant_id || req.tenant.tenant_id };

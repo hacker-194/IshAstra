@@ -1,0 +1,30 @@
+# Public production overlay.
+# Usage:
+#   ISHASTRA_DOMAIN=security.example.com \
+#     docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
+#
+# The app stays on 127.0.0.1:3000. Only Caddy is exposed on ports 80 and 443.
+services:
+  ishastra:
+    environment:
+      # Fixed secure defaults for public production. Edit only with a documented risk decision.
+      ISHASTRA_REQUIRE_MFA: "1"
+      ISHASTRA_REQUIRE_APPROVAL: "1"
+      ISHASTRA_REQUIRE_INDEPENDENT_APPROVER: "1"
+      ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: "0"
+      ISHASTRA_RATE_LIMIT_DISABLED: "0"
+
+  caddy:
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ISHASTRA_DOMAIN: ${ISHASTRA_DOMAIN:?ISHASTRA_DOMAIN must be set for production}
+    volumes:
+      - ./examples/Caddyfile.production:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

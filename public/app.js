@@ -486,7 +486,7 @@ async function loadFindings() {
       <td><input type="checkbox" class="finding-cb" value="${escapeHtml(f.fingerprint)}"></td>
       <td><strong>${escapeHtml(f.title)}</strong><div class="card-subtitle">${escapeHtml(f.cwe || f.category)}</div></td>
       <td><span class="badge severity-${escapeHtml(f.severity)}">${escapeHtml(f.severity.toUpperCase())}</span></td>
-      <td><span class="badge tag-neutral">${escapeHtml(f.status)}</span></td>
+      <td><span class="badge tag-neutral" data-status-badge>${escapeHtml(f.status)}</span></td>
       <td><code>${escapeHtml(f.asset)}</code></td>
       <td><code>${escapeHtml(f.job_id || '--')}</code></td>
       <td>${formatRelativeTime(f.first_seen)}</td>
@@ -518,11 +518,38 @@ function updateBulkFindingsBar() {
 
 async function bulkUpdateFindings(status) {
   if (!state.bulkFindings.size) return;
-  await apiFetch('/api/findings/bulk', {
-    method: 'POST',
-    body: JSON.stringify({ fingerprints: Array.from(state.bulkFindings), status }),
+  const selected = new Set(state.bulkFindings);
+  const count = selected.size;
+  const previous = new Map();
+  document.querySelectorAll('#findings-tbody tr').forEach((row) => {
+    const cb = row.querySelector('.finding-cb');
+    const badge = row.querySelector('[data-status-badge]');
+    if (!cb || !badge || !selected.has(cb.value)) return;
+    previous.set(badge, { text: badge.textContent, className: badge.className });
+    badge.textContent = status.toUpperCase();
+    badge.className = 'badge tag-neutral';
   });
-  showToast(`Updated ${state.bulkFindings.size} finding(s) to ${status}`, 'success');
+  state.bulkFindings.clear();
+  updateBulkFindingsBar();
+  try {
+    await apiFetch('/api/findings/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ fingerprints: Array.from(selected), status }),
+    });
+  } catch (err) {
+    previous.forEach((old, badge) => {
+      badge.textContent = old.text;
+      badge.className = old.className;
+    });
+    state.bulkFindings = selected;
+    document.querySelectorAll('.finding-cb').forEach((cb) => {
+      cb.checked = selected.has(cb.value);
+    });
+    updateBulkFindingsBar();
+    showToast(err.message, 'error');
+    return;
+  }
+  showToast(`Updated ${count} finding(s) to ${status}`, 'success');
   await loadFindings();
 }
 

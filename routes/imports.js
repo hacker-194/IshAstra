@@ -26,6 +26,7 @@ export function registerImportRoutes(app, ctx) {
 
     let created = 0;
     let updated = 0;
+    const changed = [];
     for (const item of parsed.items) {
       const existing = findings.get(item.fingerprint);
       if (existing && existing.tenant_id !== req.tenant.tenant_id) {
@@ -36,13 +37,14 @@ export function registerImportRoutes(app, ctx) {
         existing.evidence_hash = item.evidence_hash;
         existing.source_file_sha256 = item.source_file_sha256;
         existing.updated_at = nowEpoch();
-        findings.set(existing.fingerprint, existing);
+        changed.push([existing.fingerprint, existing]);
         updated += 1;
       } else {
-        findings.set(item.fingerprint, item);
+        changed.push([item.fingerprint, item]);
         created += 1;
       }
     }
+    findings.setMany(changed);
 
     await appendAudit({
       event: 'scanner_results_imported',

@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { db, pool } from './index.ts';
 import {
   auditEntries,
@@ -118,6 +118,40 @@ export async function upsertRecord(
       });
   } catch (error) {
     throw sanitizeDbError(`upsertRecord(${collection}/${recordId})`, error);
+  }
+}
+
+export async function upsertRecords(
+  collection: string,
+  records: Array<{ recordId: string; data: unknown; ownerUid?: string | null; tenantId?: string }>,
+): Promise<void> {
+  if (!db || records.length === 0) return;
+  try {
+    // One multi-row upsert per chunk avoids one query per finding.
+    for (let i = 0; i < records.length; i += 250) {
+      const chunk = records.slice(i, i + 250);
+      await db
+        .insert(workspaceRecords)
+        .values(chunk.map((record) => ({
+          collection,
+          recordId: record.recordId,
+          data: record.data,
+          ownerUid: record.ownerUid ?? null,
+          tenantId: record.tenantId || 'default',
+          updatedAt: new Date(),
+        })))
+        .onConflictDoUpdate({
+          target: [workspaceRecords.collection, workspaceRecords.recordId],
+          set: {
+            data: sql`excluded.data`,
+            ownerUid: sql`excluded.owner_uid`,
+            tenantId: sql`excluded.tenant_id`,
+            updatedAt: new Date(),
+          },
+        });
+    }
+  } catch (error) {
+    throw sanitizeDbError(`upsertRecords(${collection})`, error);
   }
 }
 

@@ -7,7 +7,12 @@ import {
   verifyComplianceAccuracy,
 } from '../lib/compliance.js';
 import { safeEqual } from '../lib/audit_chain.js';
-
+import { verifyBundle, bundleDigest } from '../lib/control_bundle.js';
+import {
+  compliancePackCatalogue,
+  evidenceMetadataForPack,
+  loadCompliancePack,
+} from '../lib/compliance_packs.js';
 export function registerComplianceRoutes(app, ctx) {
   const {
     appVersion,
@@ -53,6 +58,45 @@ export function registerComplianceRoutes(app, ctx) {
       bs_date_en: formatBikramSambat(new Date(), 'en'),
       bs_date_ne: formatBikramSambat(new Date(), 'ne'),
       frameworks: list,
+    });
+  });
+
+  app.get('/api/compliance/packs', requireAuth, (_req, res) => {
+    res.json(compliancePackCatalogue());
+  });
+
+  app.post('/api/compliance/packs/load', requireAuth, (req, res) => {
+    const packId = String(req.body?.pack_id || '').trim();
+    if (!packId) return res.status(400).json({ detail: 'pack_id is required' });
+    const loaded = loadCompliancePack(packId);
+    if (!loaded.ok) return res.status(404).json({ valid: false, detail: loaded.error });
+    res.json({
+      valid: true,
+      pack: loaded.pack,
+      legal_review_required: loaded.pack.legal_review?.required === true,
+      legally_reviewed: Boolean(loaded.pack.legal_review?.reviewer),
+    });
+  });
+
+  app.get('/api/evidence/verify/offline', requireAuth, (req, res) => {
+    const token = String(req.query.bundle || '').trim();
+    if (!token) return res.status(400).json({ valid: false, detail: 'bundle query parameter is required' });
+    const checked = verifyBundle(token);
+    if (!checked.valid) return res.status(400).json(checked);
+    const metadata = checked.payload.compliance_pack_id
+      ? evidenceMetadataForPack(loadCompliancePack(checked.payload.compliance_pack_id).pack)
+      : null;
+    res.json({
+      valid: true,
+      bundle_format: checked.bundle_format,
+      tenant_id: checked.payload.tenant_id,
+      compliance_pack_id: checked.payload.compliance_pack_id || null,
+      jurisdiction: checked.payload.jurisdiction || metadata?.jurisdiction || 'Nepal',
+      regulator: checked.payload.regulator || metadata?.regulator || 'Nepal Rastra Bank / NTA (as applicable)',
+      control_count: checked.payload.control_count,
+      attested_count: checked.payload.attested_count,
+      recomputable_digest: bundleDigest(checked.payload),
+      detail: 'Offline signature and payload digest verified with the bundle key.',
     });
   });
 
@@ -114,6 +158,11 @@ export function registerComplianceRoutes(app, ctx) {
     }
 
     const fw = getFrameworkById(frameworkId) || getFrameworkById('nta-2077');
+    const packId = String(req.body?.compliance_pack_id || '').trim() || null;
+    const metadata = packId ? evidenceMetadataForPack(loadCompliancePack(packId).pack) : null;
+    if (packId && !metadata) {
+      return res.status(404).json({ detail: `Unknown compliance_pack_id '${packId}'` });
+    }
     const members = {
       'scope.json': JSON.stringify(getTenantScope(req).doc || {}, null, 2),
       'assessment.json': JSON.stringify({ id: job.id, target: job.target, profile: job.profile, state: job.state, verdict: job.verdict, findings_count: job.findings.length }, null, 2),
@@ -132,6 +181,13 @@ export function registerComplianceRoutes(app, ctx) {
       locale,
       residency_region: platformSettings.residency_region,
       generated_at: new Date().toISOString(),
+      compliance_pack_id: metadata?.compliance_pack_id || null,
+      jurisdiction: metadata?.jurisdiction || 'Nepal',
+      regulator: metadata?.regulator || 'Nepal Rastra Bank / NTA (as applicable)',
+      framework: metadata?.framework || null,
+      framework_version: metadata?.framework_version || null,
+      pack_status: metadata?.pack_status || null,
+      legally_reviewed: metadata?.legally_reviewed || false,
       generated_bs: formatBikramSambat(new Date(), locale),
       audit_chain_hash: getLastAuditHash(),
       member_digests: memberDigests,

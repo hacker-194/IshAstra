@@ -105,6 +105,34 @@ docker compose exec ishastra npm run db:migrate
 
 ---
 
+## Public Production TLS Deployment
+
+Use the production overlay when the service must be reachable on the internet. Caddy obtains and renews a real certificate for `ISHASTRA_DOMAIN`. The application stays bound to loopback.
+
+Prerequisites:
+- A DNS `A`/`AAAA` record for `ISHASTRA_DOMAIN` points to this host.
+- Inbound TCP ports `80` and `443` are reachable; Caddy needs port `80` for the ACME challenge and redirect.
+- Set `ISHASTRA_BASE_URL=https://<ISHASTRA_DOMAIN>` and add the same host to the Firebase authorized domains.
+- Set `ISHASTRA_ALLOWED_DOMAINS` (or `ISHASTRA_ALLOWED_EMAILS`) to your real organization domain.
+- The production overlay enables `ISHASTRA_REQUIRE_MFA=1`, `ISHASTRA_REQUIRE_APPROVAL=1`, and `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1` by default. Enroll TOTP MFA before privileged actions; override only with a documented risk decision.
+- Keep `ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE=0`.
+
+Start the public stack:
+
+```bash
+ISHASTRA_DOMAIN=security.example.com \
+  docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
+```
+
+Check the certificate and headers:
+
+```bash
+curl -fsS https://security.example.com/api/health
+curl -sI https://security.example.com/ | grep -iE 'strict-transport-security|content-security-policy|x-frame-options'
+```
+
+Caddy stores certificates and account data in the `caddy_data` and `caddy_config` volumes. Back them up with the database backup. Do not use `tls internal` for a public service.
+
 ## Verification Checks After Startup
 
 1. **Liveness**: `GET /api/health` → HTTP `200`, `status: "healthy"`.
@@ -169,8 +197,11 @@ curl -fsS http://127.0.0.1:3000/api/health
 - [ ] PostgreSQL connected via `SQL_*` vars and Drizzle schema pushed (`5` core tables)
 - [ ] `firebase-config.json` verified and OAuth authorized domains updated for your production domain
 - [ ] Explicit reviewed authorization scope set via `ISHASTRA_SCOPE_FILE` or approved via `POST /api/scope` (no default fallback)
-- [ ] TLS termination active in front of port `3000`; HSTS and CSP headers verified
-- [ ] Database backup taken and restore verified
-- [ ] Monitoring and alerting configured for `/api/health`, `/api/ready`, disk use, and backup failures
+- [ ] Public production overlay started with a real `ISHASTRA_DOMAIN`; certificate and HTTPS redirect verified
+- [ ] HSTS and CSP headers verified from the public hostname
+- [ ] `ISHASTRA_REQUIRE_APPROVAL=1` and, if required, `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1`
+- [ ] TOTP MFA enrolled for every privileged user
+- [ ] Database and Caddy certificate volumes backed up; restore tested off-host
+- [ ] Monitoring and alerting configured for `/api/health`, `/api/ready`, disk use, certificate expiry, and backup failures
 - [ ] Real Google sign-in, assessment, evidence export, Trust Passport, and permit flows tested on the pilot host
 - [ ] External third-party audit/pentest scheduled if handling regulated BFSI / telecom production workloads

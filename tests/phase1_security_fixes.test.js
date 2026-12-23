@@ -358,18 +358,18 @@ test('Phase 1.5: Audit chain stays valid past 5,000 events both before and after
   const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 
   try {
-    // Emit 5,050 audited policy_created events (in-memory eviction threshold is 5,000)
+    // Emit 5,050 audited scope_gate_denied events (in-memory eviction threshold is 5,000)
     const totalEvents = 5050;
     const batchSize = 50;
     for (let i = 0; i < totalEvents; i += batchSize) {
       const calls = [];
       for (let j = i; j < Math.min(i + batchSize, totalEvents); j++) {
         calls.push(
-          fetch(`${srv.baseUrl}/api/policies`, {
+          fetch(`${srv.baseUrl}/api/assess`, {
             method: 'POST',
             headers,
-            body: JSON.stringify({ name: `audit-load-${j}`, include: ['a.internal.test'] }),
-          }).then((r) => assert.equal(r.status, 201)),
+            body: JSON.stringify({ target: `https://outside-${j}.example.test/` }),
+          }).then((r) => assert.equal(r.status, 403)),
         );
       }
       await Promise.all(calls);

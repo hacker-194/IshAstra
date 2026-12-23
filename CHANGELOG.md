@@ -10,6 +10,7 @@
 - Restart-surviving durable job queue (`lib/job_queue.js`) with live cancellation (`AbortController`), scope/revocation revalidation on restart, and fail-closed assessment audit gating (`503`).
 - PostgreSQL multi-replica safety helpers: transactional audit chaining (`pg_advisory_xact_lock`), atomic queued-job claiming (`tryClaimQueuedJob`), and scheduler advisory locking (`withSchedulerLock`).
 - CLI entrypoint (`bin/ishastra.mjs`), zero-setup localhost pilot flow demo (`npm run demo:pilot`), and canonical-JSON HMAC-signed executive audit reports (`lib/executive_report.js`, `POST /api/reports/executive/verify`).
+- Release packaging: GitHub Release attaches the npm tarball (`ishastra-4.0.2.tgz`), source archive, and `SHA256SUMS`.
 - Operations templates: `scripts/backup-db.sh`, `scripts/restore-db.sh`, `scripts/egress-firewall.sh`, and `examples/Caddyfile`.
 - Per-workspace scopes, hashed API keys, plan-tier limits, tenant isolation, and per-workspace RFC 6238 TOTP MFA state.
 - Clause-level NRB CRG 2023 and NTA Byelaw 2077 control attestation with signed control bundles, read-only time-limited Auditor Portal (``/api/controls/auditor/*``), regulatory posture score and drift alerts (``/api/posture``, ``/api/drift``), NRB incident report drafts (``/api/incidents``), and evidence reuse crosswalk, plus a **Regulatory Controls** dashboard view.

@@ -155,6 +155,33 @@ npm start
 
 Open `http://localhost:3000` in a browser. If PostgreSQL environment variables are omitted, IshAstra stores runtime jobs in `.ishastra-jobs.json` (`ISHASTRA_JOB_QUEUE_FILE`) and keeps workspace collections in memory.
 
+### Install From a Release
+
+Each GitHub release provides three files:
+
+- `ishastra-4.0.2.tgz` — npm package for global install (replace the version number for newer releases).
+- `ishastra-v4.0.2.tar.gz` — source archive.
+- `SHA256SUMS` — SHA-256 checksums for both archives.
+
+Install the npm package and start the server:
+
+```bash
+npm install -g ./ishastra-4.0.2.tgz
+ishastra start
+```
+
+Or extract the source archive and run it directly:
+
+```bash
+tar -xzf ishastra-v4.0.2.tar.gz
+cd ishastra-4.0.2
+cp .env.example .env
+npm ci
+npm start
+```
+
+Check the checksum first with `sha256sum -c SHA256SUMS` in the download folder. Docker users can build the included `Dockerfile`: `docker build -t ishastra:4.0.2 . && docker run -p 127.0.0.1:3000:3000 --env-file .env ishastra:4.0.2`.
+
 ### Regulatory Controls API
 
 Clause-level mapping for NRB CRG 2023 and NTA Byelaw 2077, posture score, drift alerts, incident report drafts, and a read-only Auditor Portal:

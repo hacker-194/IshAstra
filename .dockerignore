@@ -1,0 +1,41 @@
+# Dependencies and runtime
+node_modules/
+npm-debug.log*
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+scope.json
+
+# Local workspace artifacts
+.git/
+.github/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Docker files
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# Docs and non-runtime directories (keep CLAIMS.md for Dockerfile COPY)
+docs/
+*.md
+!CLAIMS.md
+!README.md
+
+# Databases, logs, and temp files
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.log
+*.tmp
+tmp/

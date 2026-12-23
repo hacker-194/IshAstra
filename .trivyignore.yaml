@@ -1,0 +1,2 @@
+# Trivy ignore list. Add reviewed, time-boxed entries only.
+vulnerabilities: []

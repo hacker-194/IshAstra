@@ -1,0 +1,16 @@
+{
+  "program": "Staging Web Application Authorization",
+  "authorized_by": "Engineering & Security Lead",
+  "authorization_ref": "SEC-AUTH-2026-STAGING",
+  "residency_region": "nepal-onprem",
+  "include": [
+    "staging.example.com",
+    "*.staging.example.com",
+    "example.com"
+  ],
+  "exclude": [
+    "prod.example.com",
+    "admin.staging.example.com"
+  ],
+  "allowed_ports": [80, 443, 8443]
+}

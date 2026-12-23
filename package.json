@@ -1,0 +1,63 @@
+{
+  "name": "ishastra",
+  "version": "4.0.2",
+  "private": true,
+  "type": "module",
+  "description": "Authorized security assessment platform: scope gate, adapters, findings and evidence",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hacker-194/IshAstra.git"
+  },
+  "bin": {
+    "ishastra": "./bin/ishastra.mjs"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "routes/",
+    "src/",
+    "drizzle/",
+    "public/",
+    "scripts/",
+    "examples/",
+    "docs/",
+    "server.js",
+    "scope.example.json",
+    "firebase-config.json",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "ARCHITECTURE.md",
+    "SECURITY.md",
+    "CLAIMS.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "PORT=3000 node --import tsx/esm server.js",
+    "build": "npm run lint",
+    "start": "node --import tsx/esm server.js",
+    "demo": "node examples/scripts/quickstart-demo.mjs",
+    "demo:pilot": "node examples/scripts/pilot-flow-demo.mjs",
+    "db:migrate": "node scripts/migrate.mjs",
+    "preflight": "node scripts/preflight.mjs",
+    "test": "node --test tests/*.test.js",
+    "lint": "eslint . && tsc --noEmit"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "express": "^5.3.0",
+    "firebase-admin": "^14.7.0",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/pg": "^8.23.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "typescript": "^7.1.2"
+  }
+}

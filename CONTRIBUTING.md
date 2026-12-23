@@ -32,9 +32,9 @@ npm ci
    Opens on `http://127.0.0.1:3000`.
 
 2. **PostgreSQL + Auth Mode**:
-   Set `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`, and `SQL_ADMIN_PASSWORD` in `.env`, then push the Drizzle schema:
+   Set `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`, and `SQL_ADMIN_PASSWORD` in `.env`, then run migrations:
    ```bash
-   npx drizzle-kit push --config=src/db/drizzle.config.ts --force
+   npm run db:migrate
    npm start
    ```
 
@@ -82,7 +82,7 @@ CI (`.github/workflows/ci.yml`) also verifies:
 | Compliance & Signed Reports | `lib/compliance.js`, `lib/executive_report.js` |
 | TOTP MFA, Rate Limits & SIEM Audit | `lib/mfa.js`, `lib/rate_limit.js`, `lib/audit_chain.js` |
 | Trust Network & Permits | `lib/trust_network.js` |
-| PostgreSQL Schema & Store | `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `src/db/drizzle.config.ts` |
+| PostgreSQL Schema & Store | `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `scripts/migrate.mjs` |
 | Firebase Auth Integration | `src/lib/firebase-admin.ts`, `public/auth.js`, `firebase-applet-config.json` |
 | Bilingual SPA Frontend | `public/index.html`, `public/app.js`, `public/executive-report.js`, `public/styles.css`, `public/design-tokens.css` |
 | Ops Scripts, Examples & Tests | `scripts/`, `examples/`, `tests/` |

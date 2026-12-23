@@ -201,14 +201,14 @@ Clause-level mapping for NRB CRG 2023 and NTA Byelaw 2077, posture score, drift 
 ## Production Deployment (PostgreSQL and Docker)
 
 1. Configure production secrets (`ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_PASSPORT_SECRET`), a sign-in allowlist (`ISHASTRA_ALLOWED_EMAILS` or `ISHASTRA_ALLOWED_DOMAINS`), and PostgreSQL connection variables in `.env`.
-2. Push the Drizzle ORM schema:
+2. Run database migrations and preflight checks:
    ```bash
-   npx drizzle-kit push --config=src/db/drizzle.config.ts --force
+   npm run db:migrate
    npm run preflight
    ```
 3. Start the application with Docker Compose:
    ```bash
-   docker compose -f examples/docker-compose.postgres.yml up -d --build
+   docker compose up -d --build
    curl -fsS http://localhost:3000/api/ready
    ```
 

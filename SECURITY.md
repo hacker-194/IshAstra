@@ -40,7 +40,7 @@ There is currently **no paid cash bug bounty program** or commercial SLA; resear
 - `routes/` (`auth.js`, `regulatory_controls.js`, `approvals.js`)
 - `src/` (`db/index.ts`, `db/schema.ts`, `db/store.ts`, `lib/firebase-admin.ts`)
 - `public/` (`index.html`, `app.js`, `auth.js`, `executive-report.js`, `XSS` escaping, CSP/header expectations)
-- `Dockerfile`, `docker-compose.yml`, `scripts/egress-firewall.sh`, and `examples/docker-compose.postgres.yml` handling
+- `Dockerfile`, `docker-compose.yml`, and `scripts/egress-firewall.sh` handling
 
 **Out of scope:**
 - Operator infrastructure (Cloud SQL IAM, reverse proxy TLS configuration, DNS)
@@ -75,7 +75,7 @@ See [CLAIMS.md](CLAIMS.md) for the complete matrix:
 ## Operator Hardening Checklist
 
 - [ ] Set `NODE_ENV=production` and populate unique 32-byte secrets for `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, and `ISHASTRA_PASSPORT_SECRET`
-- [ ] Configure PostgreSQL (`SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`) and push schema with `drizzle-kit`
+- [ ] Configure PostgreSQL (`SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`) and apply migrations with `npm run db:migrate`
 - [ ] Configure an explicit signed/reviewed scope file via `ISHASTRA_SCOPE_FILE` (or approve scope via `POST /api/scope`) — there is no default fallback
 - [ ] Set `ISHASTRA_ADMIN_EMAILS` and at least one of `ISHASTRA_ALLOWED_EMAILS` / `ISHASTRA_ALLOWED_DOMAINS` (required in production) before enabling Google Sign-In
 - [ ] Terminate HTTPS TLS at your reverse proxy or ingress in front of port `3000`

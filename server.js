@@ -81,6 +81,7 @@ import {
 } from './src/db/store.ts';
 import { adminAuth, publicFirebaseConfig } from './src/lib/firebase-admin.ts';
 import { validateProductionConfig } from './lib/config.js';
+import { isEmailAllowedByPolicy, parseCsvList } from './lib/auth_guard.js';
 import { buildExecutiveReportData, renderExecutiveReportHtml } from './lib/executive_report.js';
 import { findRecoverableJobs, loadLocalQueueSnapshot, resolveQueueFilePath, saveLocalQueueSnapshot } from './lib/job_queue.js';
 
@@ -124,9 +125,6 @@ const DEFAULT_TENANT_ID = 'admin';
     console.warn(`[Config] ${warning}`);
   }
 }
-const parseCsvList = (raw) => String(raw || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-const ALLOWED_FIREBASE_EMAILS = new Set(parseCsvList(process.env.ISHASTRA_ALLOWED_EMAILS));
-const ALLOWED_FIREBASE_DOMAINS = new Set(parseCsvList(process.env.ISHASTRA_ALLOWED_DOMAINS));
 const ADMIN_FIREBASE_EMAILS = new Set(parseCsvList(process.env.ISHASTRA_ADMIN_EMAILS));
 
 const VALID_FINDING_STATUSES = new Set(['open', 'in_progress', 'resolved', 'false_positive', 'risk_accepted']);
@@ -689,7 +687,6 @@ async function resolveTenantAsync(req) {
       if (decoded?.email_verified !== true) return null;
       const email = String(decoded.email || '').trim().toLowerCase();
       if (!email) return null;
-      const domain = email.split('@')[1] || '';
       let tenant = Array.from(tenants.values()).find(
         (t) => t.active && t.status === 'active' && String(t.owner_email || '').toLowerCase() === email,
       );
@@ -697,11 +694,7 @@ async function resolveTenantAsync(req) {
         tenant = tenants.get(DEFAULT_TENANT_ID);
       }
       if (!tenant) {
-        const allowlistActive = ALLOWED_FIREBASE_EMAILS.size > 0 || ALLOWED_FIREBASE_DOMAINS.size > 0;
-        const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
-        if ((isProd && !allowlistActive) || (allowlistActive && !ALLOWED_FIREBASE_EMAILS.has(email) && !ALLOWED_FIREBASE_DOMAINS.has(domain))) {
-          return null;
-        }
+        if (!isEmailAllowedByPolicy(email, process.env).allowed) return null;
         const tid = `user_${sha256Hex(email).slice(0, 12)}`;
         tenant = tenants.get(tid);
         if (!tenant) {

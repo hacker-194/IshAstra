@@ -24,7 +24,7 @@
 
 - Hardened `.github/workflows/security-gate.yml` (removed hardcoded third-party URL, enforced required CI secrets, switched payload construction to `jq -n`, and validated SARIF output before upload).
 - Rebuilt the UI styles, mobile metric cards, empty states, mobile menus, and modals.
-- Removed unused/duplicate files (`dist/`, root `favicon.ico`, `bun.lock`, `.markdownlint.json`, unreferenced brochure assets) and moved `drizzle-kit` to dev dependencies.
+- Removed unused/duplicate files (`dist/`, root `favicon.ico`, `bun.lock`, `.markdownlint.json`, unreferenced brochure assets, duplicate `examples/docker-compose.postgres.yml`, dead `scripts/browser-smoke.mjs`, and unused `src/db/drizzle.config.ts`), dropped the unused `drizzle-kit` dev dependency, and consolidated migrations on `npm run db:migrate`.
 - Aligned root, legal, contributor, and operational docs with current runtime behavior and known limits.
 
 ### Fixed

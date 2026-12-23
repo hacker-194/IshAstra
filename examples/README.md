@@ -1,6 +1,6 @@
 # IshAstra Runnable Examples
 
-This directory contains copy-ready authorization scope definitions, assessment profile payloads, a self-contained PostgreSQL + IshAstra Docker Compose setup, and end-to-end API walkthrough scripts.
+This directory contains copy-ready authorization scope definitions, assessment profile payloads, and end-to-end API walkthrough scripts.
 
 ## 0. One-Command Pilot Flow Demo (Zero Setup, Localhost Only)
 
@@ -44,12 +44,11 @@ The demo script walks through:
 
 ## 2. Run with Local PostgreSQL via Docker Compose
 
-To run IshAstra backed by a local PostgreSQL 16 database container:
+From the repository root, run IshAstra backed by a local PostgreSQL 16 database container:
 
 ```bash
-docker compose -f examples/docker-compose.postgres.yml up -d --build
-docker compose -f examples/docker-compose.postgres.yml exec ishastra \
-  npx drizzle-kit push --config=src/db/drizzle.config.ts --force
+docker compose up -d --build
+docker compose exec ishastra npm run db:migrate
 curl -fsS http://127.0.0.1:3000/api/ready
 ```
 
@@ -62,6 +61,5 @@ curl -fsS http://127.0.0.1:3000/api/ready
 | `examples/profiles/quick-evidence.json` | Fast CI baseline evidence request payload (`15s` budget) |
 | `examples/profiles/bfsi-api.json` | API & OpenAPI compliance assessment payload (`25s` budget) |
 | `examples/Caddyfile` | Production HTTPS TLS reverse-proxy template forwarding to `127.0.0.1:3000` |
-| `examples/docker-compose.postgres.yml` | Self-contained IshAstra + PostgreSQL 16 local stack |
 | `examples/scripts/pilot-flow-demo.mjs` | Zero-setup localhost end-to-end pilot flow demo (`npm run demo:pilot`) |
 | `examples/scripts/quickstart-demo.mjs` | Zero-dependency Node.js 22 walkthrough script (`npm run demo`) |

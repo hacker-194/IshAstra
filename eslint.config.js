@@ -8,7 +8,6 @@ export default [
       'dist/**',
       'drizzle/**',
       'src/**/*.ts',
-      '.playwright-cli/**',
       'coverage/**',
     ],
   },

@@ -93,9 +93,7 @@ docker run -d --name ishastra -p 127.0.0.1:3000:3000 --env-file .env ishastra:4.
 curl -fsS http://127.0.0.1:3000/api/health
 ```
 
-For `examples/docker-compose.postgres.yml`, set all four `ISHASTRA_*` secrets and `SQL_PASSWORD` in `.env` first; the example file provides no demo defaults.
-
-The root `docker-compose.yml` includes PostgreSQL 16 (`postgres` service with healthcheck and persistent volume), an optional `backup` profile, and a hardened non-root app container (read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, `tmpfs /tmp`). Set strong secrets and `SQL_PASSWORD` in `.env` before starting because `NODE_ENV=production`:
+The root `docker-compose.yml` includes PostgreSQL 16 (`postgres` service with healthcheck and persistent volume), an optional `backup` profile, and a hardened non-root app container (read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, `tmpfs /tmp`). Set all four `ISHASTRA_*` secrets and `SQL_PASSWORD` in `.env` before starting because `NODE_ENV=production`:
 
 ```bash
 docker compose config --quiet

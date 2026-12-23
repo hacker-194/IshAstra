@@ -140,6 +140,29 @@ test('All five newly implemented built-in adapters detect real issues on authori
   }
 });
 
+test('Authz adapter ignores HTML SPA fallback responses for privileged paths', async () => {
+  const fixture = await startFixtureServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!DOCTYPE html><html><body>app shell</body></html>');
+  });
+  try {
+    const res = await runAdapterScan(
+      'api-full',
+      `${fixture.origin}/`,
+      ['ishastra-authz'],
+      ADAPTER_LIST,
+      { scopeDoc: { include: ['127.0.0.1'], exclude: [], allowed_ports: [fixture.port] }, allowLoopback: true },
+    );
+    assert.equal(res.runs['ishastra-authz'].state, 'ok');
+    assert.ok(
+      !res.findings.some((f) => f.category === 'authz' && f.cwe === 'CWE-306'),
+      'HTML fallback must not be reported as an exposed JSON endpoint',
+    );
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('CI security gate workflow removes third-party URLs and uses safe jq payload construction', () => {
   const workflow = fs.readFileSync('.github/workflows/security-gate.yml', 'utf8');
   assert.ok(!workflow.includes('prashannaghimire'), 'Must not hardcode third-party URL');

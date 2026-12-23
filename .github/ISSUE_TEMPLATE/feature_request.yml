@@ -33,13 +33,11 @@ body:
         - Scope Gate
         - API
         - Adapters
-        - Workers
-        - Scheduler
+        - Regulatory Controls
         - CLI
-        - Helm Chart
         - Documentation
-        - Landing/Frontend
-        - Kubernetes/Deployment
+        - Web Frontend
+        - Deployment
     validations:
       required: true
   - type: checkboxes
@@ -49,5 +47,5 @@ body:
       options:
         - label: I've searched existing issues
           required: true
-        - label: This aligns with Ishastra's authorization-first philosophy
+        - label: This aligns with the repository security model (Scope Gate and default-deny)
           required: true

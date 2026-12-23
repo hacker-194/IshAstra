@@ -13,7 +13,7 @@ IshAstra is governed transparently so contributors, auditors, and pilot organiza
 ## Decision Principles
 
 - **Default-Deny Authorization First**: Changes touching `checkScopeGate()`, `validateExternalUrl()`, `runSafeHeaderProbe()`, `runSafeHttpGet()`, `lib/egress_proxy.js`, `lib/network_guard.js`, `lib/scanner.js`, auth middleware (`server.js`), or persistence boundaries (`src/db/store.ts`) require explicit maintainer review and verification tests.
-- **Honest Claims**: No capability is marked `IMPLEMENTED` in [CLAIMS.md](CLAIMS.md) or [README.md](README.md) unless working code and verification checks exist in the repository.
+- **Verified Claims**: No capability is marked `IMPLEMENTED` in [CLAIMS.md](CLAIMS.md) or [README.md](README.md) unless working code and verification checks exist in the repository.
 - **Scope Discipline**: IshAstra focuses on authorized assessment orchestration, compliance evidence, vendor Trust Passports, and Safe-Harbor testing permits.
 
 ## Pull Request & Release Gates
@@ -37,4 +37,4 @@ The core codebase in this repository is licensed under **Apache-2.0** ([LICENSE]
 
 ---
 
-*Last updated: 2026-12-22*
+*Last updated: 2026-12-23*

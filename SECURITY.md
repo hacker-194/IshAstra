@@ -1,6 +1,6 @@
 # Security Policy
 
-**Version:** 4.0.2 · **Last updated:** 2026-12-22
+**Version:** 4.0.2 · **Last updated:** 2026-12-23
 
 IshAstra handles security assessment scopes, vendor readiness dossiers, and audit logs, so the platform itself enforces default-deny authorization, SSRF validation, tamper-evident audit chains, and non-leaky error handling. This policy defines supported versions, vulnerability reporting, security controls, and operational limits.
 
@@ -8,7 +8,7 @@ IshAstra handles security assessment scopes, vendor readiness dossiers, and audi
 
 | Version | Supported | Notes |
 |---|---|---|
-| `4.0.2` (Node.js 22 runtime) | Yes | Active maintenance and security fixes on `main` |
+| `4.0.2` (Node.js 20+, tested on Node.js 22) | Yes | Active maintenance and security fixes on `main` |
 | `< 4.0.2` | No | Upgrade to `4.0.2` |
 
 Only the latest release line on `main` receives security updates.
@@ -36,7 +36,8 @@ There is currently **no paid cash bug bounty program** or commercial SLA; resear
 
 **In scope:**
 - `server.js`, `bin/ishastra.mjs` (Express 5 API, auth/MFA middleware, fail-closed audit gate, durable job queue, CLI)
-- `lib/` (`scope_gate.js`, `ssrf_guard.js`, `egress_proxy.js`, `network_guard.js`, `network_guard_preload.mjs`, `scanner.js`, `job_queue.js`, `executive_report.js`, `adapters.js`, `permissions.js`, `audit_chain.js`, `rate_limit.js`, `compliance.js`, `mfa.js`, `trust_network.js`)
+- `lib/` (`scope_gate.js`, `ssrf_guard.js`, `egress_proxy.js`, `network_guard.js`, `network_guard_preload.mjs`, `scanner.js`, `job_queue.js`, `executive_report.js`, `adapters.js`, `permissions.js`, `audit_chain.js`, `rate_limit.js`, `compliance.js`, `mfa.js`, `trust_network.js`, `regulatory_controls.js`, `control_bundle.js`)
+- `routes/` (`auth.js`, `regulatory_controls.js`, `approvals.js`)
 - `src/` (`db/index.ts`, `db/schema.ts`, `db/store.ts`, `lib/firebase-admin.ts`)
 - `public/` (`index.html`, `app.js`, `auth.js`, `executive-report.js`, `XSS` escaping, CSP/header expectations)
 - `Dockerfile`, `docker-compose.yml`, `scripts/egress-firewall.sh`, and `examples/docker-compose.postgres.yml` handling
@@ -68,7 +69,7 @@ See [CLAIMS.md](CLAIMS.md) for the complete matrix:
 - **No third-party security audit or compliance certificate** (no SOC 2, ISO 27001, or PCI DSS attestation yet; external pentest targeted Q2 2027).
 - **Compliance outputs are control mappings**, not regulatory sign-off.
 - **Single-writer PostgreSQL baseline**: Designed for single-host Cloud SQL / PostgreSQL rather than multi-writer distributed active/active clustering.
-- **External Scanner & OS-Level Egress Limits**: Proxy routing, redirect blocking, and `nmap -n` IP pinning are verified in automated tests with our real local egress proxy, child-process preload guard, and `runBinary` test harnesses, because `nmap`, `nuclei`, `nikto`, `sqlmap`, and `docker` are not installed in this build sandbox. On real pilot hosts, arbitrary native binaries that open raw non-proxy sockets require Linux network namespaces or `scripts/egress-firewall.sh` (`CAP_NET_ADMIN`) for kernel-level default-deny enforcement. All 10 built-in adapters now execute safe, non-destructive, scope-gated checks; however, OOB SSRF callbacks, APK/IPA binary manifest parsing, and AWS/Azure/GCP IAM API auditing still require external tooling or cloud credentials.
+- **External Scanner & OS-Level Egress Limits**: Proxy routing, redirect blocking, and `nmap -n` IP pinning are verified in automated tests with our real local egress proxy, child-process preload guard, and `runBinary` test harnesses, where `nmap`, `nuclei`, `nikto`, and `sqlmap` are optional external binaries and are not bundled. On pilot hosts, arbitrary native binaries that open raw non-proxy sockets require Linux network namespaces or `scripts/egress-firewall.sh` (`CAP_NET_ADMIN`) for kernel-level default-deny enforcement. All 10 built-in adapters execute safe, non-destructive, scope-gated checks; however, OOB SSRF callbacks, APK/IPA binary manifest parsing, and AWS/Azure/GCP IAM API auditing still require external tooling or cloud credentials.
 - **Residency setting is platform-wide**: `residency_region` and default free credit seed live in `platformSettings`; per-workspace MFA enrollment and consumed PTaaS retest credits are isolated per tenant.
 
 ## Operator Hardening Checklist

@@ -14,7 +14,7 @@ IshAstra itself is licensed under the **Apache License 2.0** (see [LICENSE](LICE
 | `drizzle-kit` | Database schema push & migration tooling | MIT |
 | `@types/pg` | TypeScript definitions for `pg` | MIT |
 
-CI checks production dependencies in `.github/workflows/security-scan.yml` to verify permissive license compatibility.
+CI checks production dependencies in `.github/workflows/security.yml` to verify permissive license compatibility.
 
 ## Container Image
 

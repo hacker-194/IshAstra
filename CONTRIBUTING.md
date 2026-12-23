@@ -14,7 +14,7 @@ Pull requests without DCO sign-off are rejected by CI.
 
 ## Development Setup
 
-Requirements: **Node.js 22** (or 20+), `npm`, and optionally PostgreSQL 15+ (or Cloud SQL Proxy).
+Requirements: **Node.js 20 or newer** (Node.js 22 LTS recommended), `npm`, and optionally PostgreSQL 15+ (or Cloud SQL Proxy).
 
 ```bash
 git clone https://github.com/hacker-194/IshAstra.git

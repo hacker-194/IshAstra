@@ -1,6 +1,6 @@
 # Claims and Verification Status
 
-**Version:** 4.0.2 · **Last updated:** 2026-12-22
+**Version:** 4.0.2 · **Last updated:** 2026-12-23
 
 This document explicitly states **what IshAstra proves** and **what it does not prove**. It is written for bank CISOs, auditors, regulators, and partners evaluating IshAstra for Nepal and Asian markets.
 
@@ -60,8 +60,8 @@ This document explicitly states **what IshAstra proves** and **what it does not 
 | Per-workspace RFC 6238 TOTP MFA & `scrypt`-hashed recovery codes | IMPLEMENTED (Runtime) | Pure Node.js `crypto`, ±1 time-step drift window, timing-safe verification; MFA state is stored per workspace (`mfa_states`), with the legacy single `mfa_state` hydrated only for the admin workspace. |
 | Tamper-evident hash-chained audit trail & fail-closed gate | IMPLEMENTED (Runtime) | Canonical-JSON SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), persisted in `audit_entries`; PostgreSQL verifies the full chain from genesis via keyset pagination, while in-memory mode uses signed checkpoints past 5,000 events. Assessments abort HTTP `503` before outbound traffic if strict audit persistence fails. |
 | Signed evidence bundles & signed executive reports (`POST /api/reports/executive/verify`) | IMPLEMENTED (Runtime) | Both `POST /api/evidence/verify` and `POST /api/reports/executive/verify` compute canonical-JSON HMAC-SHA256 signatures and detect any field modification. |
-| Clause-level NRB CRG 2023 / NTA Byelaw 2077 control attestation, signed control bundles, and read-only Auditor Portal | IMPLEMENTED (Runtime) | `GET /api/controls*` endpoints. Bundle signing uses `ISHASTRA_BUNDLE_SECRET`; auditor links use `ISHASTRA_AUDIT_HMAC_KEY` and expire. Mapping is informational and needs compliance-officer review. |
-| Regulatory posture score, drift alerts, and NRB incident report drafts | IMPLEMENTED (Runtime) | Scores and HTML/JSON report drafts are informational. Filing with the regulator stays manual. |
+| Clause-level NRB CRG 2023 / NTA Byelaw 2077 control attestation, signed control bundles, and read-only Auditor Portal | IMPLEMENTED (Runtime) | Endpoints: `GET /api/controls`, `GET /api/controls/status`, `GET /api/controls/:controlId`, `POST /api/controls/attest`, `POST /api/controls/crosswalk`, and `POST /api/controls/auditor/link` / `POST /api/controls/auditor/verify`. Bundle signing uses `ISHASTRA_BUNDLE_SECRET`; auditor links use `ISHASTRA_AUDIT_HMAC_KEY` and expire. Mapping is informational and needs compliance-officer review. |
+| Regulatory posture score, drift alerts, and NRB incident report drafts | IMPLEMENTED (Runtime) | Endpoints: `GET /api/posture`, `GET /api/drift`, `POST /api/incidents`, `GET /api/incidents`, `GET /api/incidents/:id`, `GET /api/incidents/:id/report`. Scores and HTML/JSON report drafts are informational. Filing with the regulator stays manual. |
 | Restart-surviving job queue & live cancellation | IMPLEMENTED (Runtime) | `async: true` (`HTTP 202`) and in-flight jobs persist via PostgreSQL or `ISHASTRA_JOB_QUEUE_FILE` (`lib/job_queue.js`), re-validate policy revocation and `expires_at` on startup, and abort live probes on `POST /api/assess/:jobId/cancel`. |
 | SSRF guard on webhooks & header probes | IMPLEMENTED (Runtime) | Allows only `http:`/`https:`, resolves DNS to reject private/loopback/metadata IPs (`169.254.169.254`), enforces `ISHASTRA_WEBHOOK_ALLOWLIST`, pins socket IP lookup, and blocks redirects. Integration secrets are masked on read. |
 | Security headers, sanitized `X-Request-ID`, `Cache-Control: no-store` on APIs, and stack-free JSON errors | IMPLEMENTED (Runtime) | Includes `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Referrer-Policy`, `X-Content-Type-Options: nosniff`, and graceful `SIGTERM`/`SIGINT` shutdown. |

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — 2026-12-22
+## Unreleased — 2026-12-23
 
 ### Added
 
@@ -12,8 +12,10 @@
 - CLI entrypoint (`bin/ishastra.mjs`), zero-setup localhost pilot flow demo (`npm run demo:pilot`), and canonical-JSON HMAC-signed executive audit reports (`lib/executive_report.js`, `POST /api/reports/executive/verify`).
 - Operations templates: `scripts/backup-db.sh`, `scripts/restore-db.sh`, `scripts/egress-firewall.sh`, and `examples/Caddyfile`.
 - Per-workspace scopes, hashed API keys, plan-tier limits, tenant isolation, and per-workspace RFC 6238 TOTP MFA state.
+- Clause-level NRB CRG 2023 and NTA Byelaw 2077 control attestation with signed control bundles, read-only time-limited Auditor Portal (``/api/controls/auditor/*``), regulatory posture score and drift alerts (``/api/posture``, ``/api/drift``), NRB incident report drafts (``/api/incidents``), and evidence reuse crosswalk, plus a **Regulatory Controls** dashboard view.
+- Restored the full ``public/styles.css`` styling (previously truncated to 17 lines) and fixed mobile toolbar overflow.
 - Security headers (Content-Security-Policy, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP, nosniff, and HSTS on HTTPS/production responses) and SEO routes/metadata.
-- Expanded `node:test` unit, security, network-containment, restart-recovery, and HTTP integration test suite (47 tests).
+- Expanded `node:test` unit, security, network-containment, restart-recovery, and HTTP integration test suite (65 tests, including end-to-end regulatory controls coverage).
 
 ### Changed
 

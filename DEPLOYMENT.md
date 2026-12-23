@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Node.js 22** (or Node.js 20+) and `npm`
+- **Node.js 20 or newer** (Node.js 22 LTS recommended) and `npm`
 - **PostgreSQL 15+** (or Google Cloud SQL via Auth Proxy Unix socket or TCP host)
 - **TLS Reverse Proxy** (Cloud Run ingress, Caddy, Nginx, or load balancer) in front of port `3000`
 - Optional: Docker Engine + Docker Compose v2
@@ -95,7 +95,7 @@ curl -fsS http://127.0.0.1:3000/api/health
 
 For `examples/docker-compose.postgres.yml`, set all four `ISHASTRA_*` secrets and `SQL_PASSWORD` in `.env` first; the example file provides no demo defaults.
 
-The root `docker-compose.yml` now includes PostgreSQL 16 (`postgres` service with healthcheck and persistent volume), an optional `backup` profile, and a hardened non-root app container (read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, `tmpfs /tmp`). Set strong secrets and `SQL_PASSWORD` in `.env` before starting because `NODE_ENV=production`:
+The root `docker-compose.yml` includes PostgreSQL 16 (`postgres` service with healthcheck and persistent volume), an optional `backup` profile, and a hardened non-root app container (read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, `tmpfs /tmp`). Set strong secrets and `SQL_PASSWORD` in `.env` before starting because `NODE_ENV=production`:
 
 ```bash
 docker compose config --quiet
@@ -149,13 +149,14 @@ curl -sI https://your-domain.example/ | grep -iE 'content-security-policy|x-fram
 7. For upgrades, run `npm run db:migrate` (safe idempotent SQL migrations tracked in `schema_migrations`), deploy the reviewed container digest or commit SHA, and verify `/api/ready` and `/api/audit/verify`.
 8. When `NODE_ENV=production`, `server.js` refuses to start if any required secret, placeholder value, or SQL variable is missing. Run `npm run preflight` after configuring `.env`.
 
-## Verified Pilot Test (PostgreSQL)
+## Pilot Smoke Check (PostgreSQL)
 
-A local Docker test was run with PostgreSQL 16: schema push created 5 tables, production startup succeeded with strong secrets, scope/assessment/asset/audit data persisted, and after a server restart the scope, jobs, assets, and valid audit chain were present. Repeat this on your pilot host:
+After deploying against PostgreSQL, run this check on the pilot host: confirm the schema has 5 tables, confirm production startup succeeds with strong secrets, create a scope, run an assessment, restart the server, and verify the scope, jobs, assets, and audit chain are still present.
 
 ```bash
 npm run preflight
 curl -fsS http://127.0.0.1:3000/api/ready
+curl -fsS http://127.0.0.1:3000/api/health
 # Create a scope, run an assessment, then restart the server and confirm records still exist
 ```
 

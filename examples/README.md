@@ -18,11 +18,11 @@ Start IshAstra locally:
 
 ```bash
 cp .env.example .env
-npm install
+npm ci
 npm start
 ```
 
-In a second terminal, run the interactive quickstart demo script against `http://127.0.0.1:3000`:
+In a second terminal, run the quickstart demo script against `http://127.0.0.1:3000`:
 
 ```bash
 npm run demo
@@ -38,8 +38,8 @@ The demo script walks through:
 1. Checking `/api/health` and `/api/compliance/verify` (`20/20` checks)
 2. Loading `examples/scopes/staging-web.scope.json` into the active Scope Gate (`POST /api/scope`)
 3. Verifying that allowed hosts pass and out-of-scope hosts are denied (`403`)
-4. Launching an assessment (`POST /api/assess`), exporting SARIF 2.1.0, and reading CI gate status
-5. Issuing and verifying a vendor Trust Passport (`PASSPORT.*`)
+4. Launching an assessment (`POST /api/assess`) and exporting SARIF 2.1.0
+5. Issuing a vendor Trust Passport (`PASSPORT.*`)
 6. Exporting SIEM audit logs (`NDJSON`) and verifying the hash-chained audit trail (`/api/audit/verify`)
 
 ## 2. Run with Local PostgreSQL via Docker Compose

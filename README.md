@@ -129,7 +129,7 @@ sequenceDiagram
 
 ## Quick Start
 
-Requires **Node.js 22+** (or Node.js 20+).
+Requires **Node.js 20 or newer** (Node.js 22 LTS recommended).
 
 ```bash
 # 1. Clone the repository
@@ -164,8 +164,8 @@ Clause-level mapping for NRB CRG 2023 and NTA Byelaw 2077, posture score, drift 
 - `POST /api/controls/crosswalk` — map evidence to controls across frameworks.
 - `POST /api/controls/auditor/link`, `GET /api/controls/auditor/:token` — time-limited read-only auditor link (signed with `ISHASTRA_AUDIT_HMAC_KEY`).
 - `POST /api/controls/auditor/verify` — verify a signed bundle without workspace access.
-- `GET /api/controls/posture`, `GET /api/controls/drift` — posture score and change alerts.
-- `POST /api/controls/incidents`, `GET /api/controls/incidents`, `GET /api/controls/incidents/:id/report` — incident records and NRB report drafts (HTML or JSON).
+- `GET /api/posture`, `GET /api/drift` — posture score and drift alerts.
+- `POST /api/incidents`, `GET /api/incidents`, `GET /api/incidents/:id`, `GET /api/incidents/:id/report` — incident records and NRB report drafts (HTML or JSON).
 
 > **Compliance note:** Control texts and clause mappings are informational. A qualified compliance officer must confirm the clause wording and evidence rules. The system does not file reports to a regulator automatically.
 

@@ -23,8 +23,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Ishastra Version
-      description: Output of `ishastra --version`
+      label: IshAstra Version
+      description: Output of `./bin/ishastra.mjs --version` or package.json version
   - type: dropdown
     id: component
     attributes:
@@ -33,11 +33,11 @@ body:
         - Scope Gate
         - API
         - Adapters
-        - Workers
-        - Scheduler
+        - Regulatory Controls
         - CLI
-        - Helm Chart
         - Documentation
+        - Web Frontend
+        - Deployment
     validations:
       required: true
   - type: dropdown

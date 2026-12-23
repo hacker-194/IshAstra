@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** 2026-12-22
+**Last updated:** 2026-12-23
 
 This notice covers the open-source IshAstra platform codebase.
 
@@ -10,6 +10,7 @@ IshAstra contains no hidden telemetry and does not phone home to maintainers. Ou
 - **PostgreSQL / Cloud SQL** persistence when `SQL_*` environment variables are configured
 - **Firebase Google Sign-In** ID-token verification when enabled via `firebase-applet-config.json`
 - **Explicit operator actions** such as Safe Header Probes (`/api/passports/:id/probe`), authorized assessment targets, or optional external scanner binaries, protected by the Scope Gate, SSRF destination guard, scoped egress proxy, and runtime network policy hooks
+- **Operator-configured error alerts** sent to the HTTPS endpoint in `ISHASTRA_ERROR_WEBHOOK_URL` when set (redacted error records only)
 
 ## Data You Process
 

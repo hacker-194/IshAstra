@@ -51,7 +51,7 @@ In `NODE_ENV=production`, the server refuses to start if required secrets are mi
 
 For host/container network containment when running optional native external scanners (`nmap`, `nuclei`, `nikto`, `sqlmap`), review and adapt `scripts/egress-firewall.sh` inside a dedicated network namespace or `CAP_NET_ADMIN` firewall setup.
 
-Ensure `firebase-applet-config.json` contains your Firebase project config when Google Sign-In is enabled. Firebase Admin uses Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS` or Google Cloud metadata).
+Ensure `firebase-config.json` contains your Firebase project config when Google Sign-In is enabled. Firebase Admin uses Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS` or Google Cloud metadata).
 
 ---
 
@@ -79,7 +79,7 @@ Run the preflight check before a pilot or deployment (set `ISHASTRA_BASE_URL` to
 npm run preflight
 ```
 
-Preflight checks Node.js version, production secrets (plus warnings for unsafe test overrides and empty webhook allowlists), SQL variables, `firebase-applet-config.json` required fields, the optional scope file, PostgreSQL connectivity, and the 5 tables. If you intentionally use local preview mode, add `-- --allow-insecure` to downgrade secret/database failures to warnings.
+Preflight checks Node.js version, production secrets (plus warnings for unsafe test overrides and empty webhook allowlists), SQL variables, `firebase-config.json` required fields, the optional scope file, PostgreSQL connectivity, and the 5 tables. If you intentionally use local preview mode, add `-- --allow-insecure` to downgrade secret/database failures to warnings.
 
 ---
 
@@ -135,7 +135,7 @@ curl -sI https://your-domain.example/ | grep -iE 'content-security-policy|x-fram
    scripts/backup-db.sh ishastra-backup.dump
    ```
    For scheduled backups, adapt `examples/cron-backup.sh` or run `docker compose --profile backup run --rm backup`.
-2. Back up all signing keys (`ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_PASSPORT_SECRET`) and `firebase-applet-config.json` in your secret manager. Rotating signing keys invalidates previously signed offline tokens unless rotated intentionally.
+2. Back up all signing keys (`ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_PASSPORT_SECRET`) and `firebase-config.json` in your secret manager. Rotating signing keys invalidates previously signed offline tokens unless rotated intentionally.
 3. Verify the checksum, archive, and rehearse a restore into a temporary database before trusting backups:
    ```bash
    scripts/restore-db.sh --verify ishastra-backup.dump
@@ -166,7 +166,7 @@ curl -fsS http://127.0.0.1:3000/api/health
 - [ ] `ISHASTRA_ALLOWED_EMAILS` or `ISHASTRA_ALLOWED_DOMAINS` configured (required in production)
 - [ ] `npm run preflight` passes for the deployment environment
 - [ ] PostgreSQL connected via `SQL_*` vars and Drizzle schema pushed (`5` core tables)
-- [ ] `firebase-applet-config.json` verified and OAuth authorized domains updated for your production domain
+- [ ] `firebase-config.json` verified and OAuth authorized domains updated for your production domain
 - [ ] Explicit reviewed authorization scope set via `ISHASTRA_SCOPE_FILE` or approved via `POST /api/scope` (no default fallback)
 - [ ] TLS termination active in front of port `3000`; HSTS and CSP headers verified
 - [ ] Database backup taken and restore verified

@@ -61,7 +61,7 @@ There is currently **no paid cash bug bounty program** or commercial SLA; resear
 | **Audit Integrity & SIEM Export** | Hash-chained `audit_entries` (`prev_hash` → `chain_hash`) sealed with SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verified from genesis in PostgreSQL (keyset-paginated) or via signed checkpoints past 5,000 in-memory entries (`/api/audit/verify`), and streamable as NDJSON/CEF via `/api/audit/export`. |
 | **Signed Artifacts & Reports** | Purpose-separated canonical-JSON HMAC signatures for evidence bundles (`POST /api/evidence/verify`), executive reports (`POST /api/reports/executive/verify`), Trust Passports (`ISHASTRA_PASSPORT_SECRET`), and Safe-Harbor permits (`PERMIT.*` with DB revocation list). |
 | **HTTP Headers** | Content-Security-Policy, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP, nosniff, and HSTS on HTTPS/production responses. |
-| **Container Hardening** | Non-root `node` user in `node:22-alpine` (`Dockerfile`, including `firebase-applet-config.json`), read-only filesystem with dropped capabilities in `docker-compose.yml`, plus operator UID firewall template (`scripts/egress-firewall.sh`). |
+| **Container Hardening** | Non-root `node` user in `node:22-alpine` (`Dockerfile`, including `firebase-config.json`), read-only filesystem with dropped capabilities in `docker-compose.yml`, plus operator UID firewall template (`scripts/egress-firewall.sh`). |
 
 ## Documented Limitations
 

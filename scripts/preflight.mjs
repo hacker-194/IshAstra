@@ -34,11 +34,11 @@ async function main() {
   }
 
   try {
-    const fbApplet = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase-applet-config.json'), 'utf-8'));
-    const missing = ['projectId', 'apiKey', 'authDomain', 'oAuthClientId'].filter((k) => !String(fbApplet[k] || '').trim());
-    if (missing.length) fail(`firebase-applet-config.json is missing: ${missing.join(', ')}`);
-    else ok(`firebase-applet-config.json present (project ${String(fbApplet.projectId).trim()})`);
-    const domainCheck = checkFirebaseDomainConfig(fbApplet, { ...process.env, NODE_ENV: process.env.NODE_ENV || 'production' });
+    const fbConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase-config.json'), 'utf-8'));
+    const missing = ['projectId', 'apiKey', 'authDomain', 'oAuthClientId'].filter((k) => !String(fbConfig[k] || '').trim());
+    if (missing.length) fail(`firebase-config.json is missing: ${missing.join(', ')}`);
+    else ok(`firebase-config.json present (project ${String(fbConfig.projectId).trim()})`);
+    const domainCheck = checkFirebaseDomainConfig(fbConfig, { ...process.env, NODE_ENV: process.env.NODE_ENV || 'production' });
     for (const w of domainCheck.warnings) warn(w);
     if (!domainCheck.ok) {
       for (const e of domainCheck.errors) {
@@ -47,7 +47,7 @@ async function main() {
       }
     }
   } catch (err) {
-    fail(`firebase-applet-config.json cannot be read: ${err.message}`);
+    fail(`firebase-config.json cannot be read: ${err.message}`);
   }
 
   const scopeFile = String(process.env.ISHASTRA_SCOPE_FILE || '').trim();

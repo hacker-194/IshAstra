@@ -32,7 +32,6 @@ artifacts/
 build/
 dist/
 dist-release/
-.aistudio/
 coverage/
 licenses.json
 .idea/

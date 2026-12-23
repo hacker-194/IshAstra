@@ -4,7 +4,7 @@
 
 ### Added
 
-- Production config guard (`lib/config.js`), `npm run preflight` (with `firebase-applet-config.json` match check and live PostgreSQL table verification), native env loading, and `SQL_PORT` / `SQL_SSL` support.
+- Production config guard (`lib/config.js`), `npm run preflight` (with `firebase-config.json` match check and live PostgreSQL table verification), native env loading, and `SQL_PORT` / `SQL_SSL` support.
 - Ten live, non-destructive, scope-gated built-in checks (`ishastra-http`, `ishastra-crawl`, `ishastra-git-exposure`, `ishastra-openapi`, `ishastra-authz`, `ishastra-ssrf-oob`, `ishastra-dynamic-validation`, `ishastra-mobile`, `ishastra-cloud-config`, `ishastra-tcp`) plus optional proxy-routed `nmap`, `nuclei`, `nikto`, and `sqlmap` runners.
 - Runtime network policy guard (`lib/network_guard.js`, `lib/network_guard_preload.mjs`) and scoped HTTP/CONNECT egress proxy (`lib/egress_proxy.js`) blocking out-of-scope destinations and redirects with `403`.
 - Restart-surviving durable job queue (`lib/job_queue.js`) with live cancellation (`AbortController`), scope/revocation revalidation on restart, and fail-closed assessment audit gating (`503`).
@@ -22,6 +22,7 @@
 
 ### Changed
 
+- Removed leftover non-production preview CSP frame exceptions and the unused Firestore config field. Renamed the Firebase web config to `firebase-config.json`.
 - Hardened `.github/workflows/security-gate.yml` (removed hardcoded third-party URL, enforced required CI secrets, switched payload construction to `jq -n`, and validated SARIF output before upload).
 - Rebuilt the UI styles, mobile metric cards, empty states, mobile menus, and modals.
 - Removed unused/duplicate files (`dist/`, root `favicon.ico`, `bun.lock`, `.markdownlint.json`, unreferenced brochure assets, duplicate `examples/docker-compose.postgres.yml`, dead `scripts/browser-smoke.mjs`, and unused `src/db/drizzle.config.ts`), dropped the unused `drizzle-kit` dev dependency, and consolidated migrations on `npm run db:migrate`.
@@ -32,7 +33,7 @@
 - Authz endpoint check now requires a JSON response, so SPA HTML fallback pages are no longer reported as exposed admin endpoints.
 - Probe loops in `lib/scanner.js` now report `unreachable` instead of falsely reporting `ok` / `completed` when zero HTTP probes reach the target.
 - `runSafeHttpGet` extra header handling strips forbidden overrides (`Host`, `Connection`, `Content-Length`, CRLF) to prevent smuggling.
-- `POST /api/scope` expiry persistence, `Dockerfile` inclusion of `firebase-applet-config.json`, schedule execution crash, and tenant overview/credit isolation.
+- `POST /api/scope` expiry persistence, `Dockerfile` inclusion of `firebase-config.json`, schedule execution crash, and tenant overview/credit isolation.
 - Database hydration, monotonic audit sequence startup, modal close/cancel validation, mobile menu `aria-expanded` state, and DNS pinning for outbound probes.
 
 ## 4.0.2 — 2026-12-18

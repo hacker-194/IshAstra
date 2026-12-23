@@ -56,13 +56,13 @@ async function bootServer(extraEnv = {}) {
   return { child, baseUrl, apiKey };
 }
 
-test('Pilot #1: Dockerfile copies firebase-applet-config.json required by src/lib/firebase-admin.ts', () => {
+test('Pilot #1: Dockerfile copies firebase-config.json required by src/lib/firebase-admin.ts', () => {
   const dockerfile = fs.readFileSync(path.join(ROOT_DIR, 'Dockerfile'), 'utf8');
   const dockerignore = fs.readFileSync(path.join(ROOT_DIR, '.dockerignore'), 'utf8');
   const firebaseAdmin = fs.readFileSync(path.join(ROOT_DIR, 'src/lib/firebase-admin.ts'), 'utf8');
-  assert.match(firebaseAdmin, /firebase-applet-config\.json/);
-  assert.match(dockerfile, /firebase-applet-config\.json/, 'Dockerfile must COPY firebase-applet-config.json so container boots');
-  assert.doesNotMatch(dockerignore, /^firebase-applet-config\.json$/m, '.dockerignore must not ignore firebase-applet-config.json');
+  assert.match(firebaseAdmin, /firebase-config\.json/);
+  assert.match(dockerfile, /firebase-config\.json/, 'Dockerfile must COPY firebase-config.json so container boots');
+  assert.doesNotMatch(dockerignore, /^firebase-config\.json$/m, '.dockerignore must not ignore firebase-config.json');
 });
 
 test('Pilot #2/#5/#8: Admin schedule run succeeds, /api/scope honors expires_at, and signed executive reports verify canonical JSON', async () => {

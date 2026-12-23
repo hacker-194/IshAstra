@@ -106,10 +106,6 @@ const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join('; ');
-const PREVIEW_CSP = CONTENT_SECURITY_POLICY.replace(
-  "frame-ancestors 'none'",
-  "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.run.app",
-);
 const CONFIGURED_API_KEY = (process.env.ISHASTRA_API_KEY || '').trim();
 const AUDIT_HMAC_KEY = (process.env.ISHASTRA_AUDIT_HMAC_KEY || '').trim();
 const BUNDLE_SIGNING_KEY = (process.env.ISHASTRA_BUNDLE_SECRET || '').trim()
@@ -1475,15 +1471,9 @@ app.use((_req, res, next) => {
 });
 
 app.use((req, res, next) => {
-  const isApiOrAuth = req.path.startsWith('/api') || req.path.startsWith('/auth');
-  const isProd = process.env.NODE_ENV === 'production';
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  if (isApiOrAuth || isProd) {
-    res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
-  } else {
-    res.setHeader('Content-Security-Policy', PREVIEW_CSP);
-  }
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');

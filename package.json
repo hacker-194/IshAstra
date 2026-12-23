@@ -24,7 +24,7 @@
     "docs/",
     "server.js",
     "scope.example.json",
-    "firebase-applet-config.json",
+    "firebase-config.json",
     "LICENSE",
     "NOTICE",
     "README.md",

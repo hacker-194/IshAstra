@@ -1037,6 +1037,8 @@ async function loadPassports() {
     if (probe) {
       if (probe.mode === 'live_checked') {
         probeHtml = `<span class="badge severity-low">LIVE ${safeNum(probe.headers_score)}%</span>`;
+      } else if (probe.mode === 'challenge_blocked') {
+        probeHtml = '<span class="badge severity-medium" title="Target returned an anti-bot challenge; headers were not scored">Anti-bot Challenge</span>';
       } else {
         probeHtml = '<span class="badge tag-neutral" title="Outbound egress unreachable in sandbox">Sandbox Unreachable</span>';
       }
@@ -1076,6 +1078,8 @@ async function loadPassports() {
         const res = await apiFetch(`/api/passports/${encodeURIComponent(btn.dataset.probePassport)}/probe`, { method: 'POST', body: JSON.stringify({}) });
         if (res.probe.mode === 'live_checked') {
           showToast(`Live check complete: HTTP ${res.probe.status_code}, header score ${res.probe.headers_score}%`, 'success', 'Safe Header Probe');
+        } else if (res.probe.mode === 'challenge_blocked') {
+          showToast(res.probe.reason || 'Target returned an anti-bot challenge.', 'warning', 'Anti-bot Challenge');
         } else {
           showToast(res.probe.reason || 'Outbound probe unreachable in this sandbox.', 'warning', 'Sandbox Network Notice');
         }

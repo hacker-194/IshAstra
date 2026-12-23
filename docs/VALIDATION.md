@@ -58,7 +58,18 @@ Use `profile: "quick-evidence"` for a fast header and exposure check. Use `api-d
 - Reflected canary values in HTML and risky URL parameters.
 - Directory listing and server banner disclosure.
 
-Built-in checks do not exploit SQL injection, XSS, or business logic. Use external binaries or manual review for those cases. External binaries are disabled unless installed and enabled with `ISHASTRA_EXTERNAL_SCANNERS=1`.
+Built-in checks do not exploit SQL injection, XSS, or business logic. Use external binaries or manual review for those cases. External binaries are disabled unless installed and enabled with `ISHASTRA_EXTERNAL_SCANNERS=1` (`true`, `on`, or `yes` also enable them). `api-deep` uses built-in checks only. External profiles are `web-deep`, `web-full`, `api-full`, `network`, and `ports`.
+
+## Real-world live check
+
+A live test with owner permission on a Vercel-hosted site showed two results:
+
+1. `quick-evidence` received HTTP 200, scored headers (83/100), and found one real issue: missing `Content-Security-Policy`.
+2. A later `api-deep` request received HTTP 403 from Vercel Security Checkpoint (`x-vercel-mitigated: challenge`, `Retry-After: 30`).
+
+IshAstra detects Vercel, Cloudflare, and AWS WAF challenge responses. The job returns `http_probe.mode: "challenge_blocked"`, does not score challenge-page headers, skips remaining checks for that job, and marks the result `partial`. Treat this as "target blocked automated checks", not "zero findings". Retry later or run from an approved network.
+
+Use `quick-evidence` first on a new target. Use `api-deep` when you need the built-in crawl, OpenAPI, authz, SSRF-surface, dynamic, and exposure checks.
 
 ## HackerOne and real programs
 

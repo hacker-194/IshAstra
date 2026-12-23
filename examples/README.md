@@ -58,8 +58,11 @@ curl -fsS http://127.0.0.1:3000/api/ready
 |---|---|
 | `examples/scopes/staging-web.scope.json` | Annotated staging scope with wildcard includes, exclusions, and allowed ports |
 | `examples/scopes/nepal-bfsi.scope.json` | Regulated Nepal BFSI maintenance-window scope template |
+| `examples/scopes/local-owasp-labs.scope.json` | Local OWASP lab scope for Juice Shop, DVWA, WebGoat, and crAPI |
 | `examples/profiles/quick-evidence.json` | Fast CI baseline evidence request payload (`15s` budget) |
 | `examples/profiles/bfsi-api.json` | API & OpenAPI compliance assessment payload (`25s` budget) |
 | `examples/Caddyfile` | Production HTTPS TLS reverse-proxy template forwarding to `127.0.0.1:3000` |
 | `examples/scripts/pilot-flow-demo.mjs` | Zero-setup localhost end-to-end pilot flow demo (`npm run demo:pilot`) |
 | `examples/scripts/quickstart-demo.mjs` | Zero-dependency Node.js 22 walkthrough script (`npm run demo`) |
+
+For a live authorized target, follow [../docs/VALIDATION.md](../docs/VALIDATION.md). When a site returns an anti-bot challenge, IshAstra reports `challenge_blocked` and does not score challenge-page headers.

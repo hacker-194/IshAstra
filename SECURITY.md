@@ -8,7 +8,7 @@ IshAstra handles security assessment scopes, vendor readiness dossiers, and audi
 
 | Version | Supported | Notes |
 |---|---|---|
-| `4.0.2` (Node.js 20+, tested on Node.js 22) | Yes | Active maintenance and security fixes on `main` |
+| `4.0.2` (Node.js 22+, tested on Node.js 22 and 24) | Yes | Active maintenance and security fixes on `main` |
 | `< 4.0.2` | No | Upgrade to `4.0.2` |
 
 Only the latest release line on `main` receives security updates.
@@ -61,6 +61,7 @@ There is currently **no paid cash bug bounty program** or commercial SLA; resear
 | **Audit Integrity & SIEM Export** | Hash-chained `audit_entries` (`prev_hash` → `chain_hash`) sealed with SHA-256 or HMAC-SHA256 (`ISHASTRA_AUDIT_HMAC_KEY`), verified from genesis in PostgreSQL (keyset-paginated) or via signed checkpoints past 5,000 in-memory entries (`/api/audit/verify`), and streamable as NDJSON/CEF via `/api/audit/export`. |
 | **Signed Artifacts & Reports** | Purpose-separated canonical-JSON HMAC signatures for evidence bundles (`POST /api/evidence/verify`), executive reports (`POST /api/reports/executive/verify`), Trust Passports (`ISHASTRA_PASSPORT_SECRET`), and Safe-Harbor permits (`PERMIT.*` with DB revocation list). |
 | **HTTP Headers** | Content-Security-Policy, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP, nosniff, and HSTS on HTTPS/production responses. |
+| **Live Header Probe & Anti-Bot Handling** | `runSafeHeaderProbe()` detects Vercel, Cloudflare, and AWS WAF challenge responses, never scores challenge-page headers, and marks affected assessments `partial` with a `challenge_blocked` reason instead of reporting false findings. |
 | **Container Hardening** | Non-root `node` user in `node:22-alpine` (`Dockerfile`, including `firebase-config.json`), read-only filesystem with dropped capabilities in `docker-compose.yml`, plus operator UID firewall template (`scripts/egress-firewall.sh`). |
 
 ## Documented Limitations
@@ -69,7 +70,7 @@ See [CLAIMS.md](CLAIMS.md) for the complete matrix:
 - **No third-party security audit or compliance certificate** (no SOC 2, ISO 27001, or PCI DSS attestation yet; external pentest targeted Q2 2027).
 - **Compliance outputs are control mappings**, not regulatory sign-off.
 - **Single-writer PostgreSQL baseline**: Designed for single-host Cloud SQL / PostgreSQL rather than multi-writer distributed active/active clustering.
-- **External Scanner & OS-Level Egress Limits**: Proxy routing, redirect blocking, and `nmap -n` IP pinning are verified in automated tests with our real local egress proxy, child-process preload guard, and `runBinary` test harnesses, where `nmap`, `nuclei`, `nikto`, and `sqlmap` are optional external binaries and are not bundled. On pilot hosts, arbitrary native binaries that open raw non-proxy sockets require Linux network namespaces or `scripts/egress-firewall.sh` (`CAP_NET_ADMIN`) for kernel-level default-deny enforcement. All 10 built-in adapters execute safe, non-destructive, scope-gated checks; however, OOB SSRF callbacks, APK/IPA binary manifest parsing, and AWS/Azure/GCP IAM API auditing still require external tooling or cloud credentials.
+- **External Scanner & OS-Level Egress Limits**: Proxy routing, redirect blocking, and `nmap -n` IP pinning are verified in automated tests with our real local egress proxy, child-process preload guard, and `runBinary` test harnesses, where `nmap`, `nuclei`, `nikto`, and `sqlmap` are optional external binaries and are not bundled. On pilot hosts, arbitrary native binaries that open raw non-proxy sockets require Linux network namespaces or `scripts/egress-firewall.sh` (`CAP_NET_ADMIN`) for kernel-level default-deny enforcement. All 10 built-in adapters execute safe, non-destructive, scope-gated checks; external binaries stay disabled by default unless `ISHASTRA_EXTERNAL_SCANNERS=1` (`true`/`on`/`yes`). OOB SSRF callbacks, APK/IPA binary manifest parsing, and AWS/Azure/GCP IAM API auditing still require external tooling or cloud credentials.
 - **Residency setting is platform-wide**: `residency_region` and default free credit seed live in `platformSettings`; per-workspace MFA enrollment and consumed PTaaS retest credits are isolated per tenant.
 
 ## Operator Hardening Checklist

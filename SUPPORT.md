@@ -20,7 +20,7 @@ IshAstra is an open-source Apache-2.0 project maintained on a best-effort commun
 ## Supported Environment
 
 - **IshAstra:** `4.0.2`
-- **Runtime:** Node.js `20+` / `22` (Linux and Alpine container tested; macOS/Windows best-effort)
+- **Runtime:** Node.js `22+` (22 LTS and 24 tested; Linux and Alpine container tested; macOS/Windows best-effort)
 - **Database:** PostgreSQL `15+` / Cloud SQL (or built-in in-memory preview mode)
 
 ## Out of Scope / Not Supported

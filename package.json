@@ -33,7 +33,7 @@
     "CLAIMS.md"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "PORT=3000 node --import tsx/esm server.js",

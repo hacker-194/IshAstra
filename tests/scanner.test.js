@@ -105,6 +105,28 @@ test('Safe HTTP GET follows a safe redirect and re-checks every hop against scop
   assert.deepEqual(outOfScopeCalls, ['https://example.com/old']);
 });
 
+test('HTTP header probe detects anti-bot challenge and does not score challenge headers', async () => {
+  const probe = await runSafeHeaderProbe('https://www.example.com/', {
+    dnsLookup: PUBLIC_DNS,
+    fetch: async () => new Response('<!DOCTYPE html><title>Vercel Security Checkpoint</title>', {
+      status: 403,
+      headers: {
+        'x-vercel-mitigated': 'challenge',
+        'x-vercel-challenge-token': 'test-token',
+        'retry-after': '30',
+      },
+    }),
+  });
+  assert.equal(probe.ok, false);
+  assert.equal(probe.mode, 'challenge_blocked');
+  assert.equal(probe.blocked, false);
+  assert.equal(probe.headers_score, null);
+  assert.deepEqual(probe.headers, {});
+  assert.equal(probe.challenge.provider, 'Vercel');
+  assert.equal(probe.challenge.retry_after, 30);
+  assert.match(probe.reason, /No site headers were scored/);
+});
+
 test('HTTP header probe follows HTTP to HTTPS redirect before scoring headers', async () => {
   const probe = await runSafeHeaderProbe('http://example.com/', {
     dnsLookup: PUBLIC_DNS,

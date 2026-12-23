@@ -18,10 +18,12 @@
 - Security headers (Content-Security-Policy, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP, nosniff, and HSTS on HTTPS/production responses) and SEO routes/metadata.
 - Redirect-safe live checks: HTTP probes and built-in adapters now follow redirects (for example HTTP to HTTPS) and re-check every hop against the Scope Gate and SSRF guard. Added exposure probes for Dockerfile, docker-compose.yml, package.json, and phpinfo.php, plus null-origin CORS detection.
 - Validation guide (`docs/VALIDATION.md`) and local OWASP lab scope (`examples/scopes/local-owasp-labs.scope.json`).
-- Expanded `node:test` unit, security, network-containment, restart-recovery, and HTTP integration test suite (69 tests, including end-to-end regulatory controls coverage).
+- Anti-bot challenge detection in `runSafeHeaderProbe` for Vercel, Cloudflare, and AWS WAF. Challenge responses return `challenge_blocked`, skip remaining adapters without scoring challenge headers or creating false header findings, and show a clear verdict and UI badge.
+- Expanded `node:test` unit, security, network-containment, restart-recovery, and HTTP integration test suite (70 tests, including end-to-end regulatory controls coverage).
 
 ### Changed
 
+- External scanner binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) stay disabled unless `ISHASTRA_EXTERNAL_SCANNERS=1` (or `true`/`on`/`yes`), matching the documentation. `api-deep` now uses built-in checks only so it completes without optional binaries.
 - Removed leftover non-production preview CSP frame exceptions and the unused Firestore config field. Renamed the Firebase web config to `firebase-config.json`.
 - Hardened `.github/workflows/security-gate.yml` (removed hardcoded third-party URL, enforced required CI secrets, switched payload construction to `jq -n`, and validated SARIF output before upload).
 - Rebuilt the UI styles, mobile metric cards, empty states, mobile menus, and modals.

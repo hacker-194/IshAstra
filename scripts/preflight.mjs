@@ -21,8 +21,8 @@ const fail = (msg) => {
 
 async function main() {
   const major = Number(process.versions.node.split('.')[0]);
-  if (major >= 20) ok(`Node.js ${process.versions.node}`);
-  else fail(`Node.js 20+ required (found ${process.versions.node})`);
+  if (major >= 22) ok(`Node.js ${process.versions.node}`);
+  else fail(`Node.js 22+ required (found ${process.versions.node})`);
 
   const config = validateProductionConfig({ ...process.env, NODE_ENV: process.env.NODE_ENV || 'production' });
   for (const w of config.warnings) warn(w);

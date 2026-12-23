@@ -1005,7 +1005,18 @@ async function runPreparedAssessment({ jobId, scopeDoc, allowLoopback, trigger =
         signal: controller.signal,
       });
     }
-    if (!controller.signal.aborted) {
+    if (httpProbe?.mode === 'challenge_blocked') {
+      const skipped = {};
+      for (const adapterId of adapterIds) {
+        if (adapterId === 'ishastra-http') continue;
+        skipped[adapterId] = {
+          state: 'blocked',
+          elapsed_ms: 0,
+          detail: `Skipped: target returned ${httpProbe.challenge?.provider || 'an anti-bot'} challenge (HTTP ${httpProbe.status_code}); results not scored.`,
+        };
+      }
+      scan = { runs: skipped, findings: [] };
+    } else if (!controller.signal.aborted) {
       scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, {
         scopeDoc,
         allowLoopback,
@@ -1026,12 +1037,15 @@ async function runPreparedAssessment({ jobId, scopeDoc, allowLoopback, trigger =
     : buildAssessmentFindings(jobId, tenantId, targetClean, profile, httpProbe, scan.findings);
 
   const finalState = wasCancelled ? 'cancelled' : (hasUnavailable ? 'partial' : 'completed');
+  const challengeBlocked = httpProbe?.mode === 'challenge_blocked';
   const job = {
     ...runningJob,
     state: finalState,
     clean: false,
     verdict: wasCancelled
       ? 'Assessment cancelled by operator request.'
+      : challengeBlocked
+      ? `Scope gate passed. Target returned a ${httpProbe.challenge?.provider || 'anti-bot'} challenge (HTTP ${httpProbe.status_code}); no headers or findings were scored. Retry later within scope.`
       : hasUnavailable
       ? `Scope gate passed. ${okCount}/${runs.length} checks ran; other checks are unavailable or not implemented (never reported as clean).`
       : `Scope gate passed. ${okCount}/${runs.length} checks finished within ${PROFILE_TIME_BUDGETS[profile] || 30}s budget with ${jobFindings.length} item(s) for review.`,

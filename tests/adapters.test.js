@@ -29,6 +29,15 @@ test('evaluateAdapterRuns reports unavailable adapters honestly and never fakes 
   const http = quick.runs.find((r) => r.adapter === 'ishastra-http');
   assert.equal(http?.state, 'not_run');
   assert.equal(http?.elapsed_ms, 0);
+  const challenge = evaluateAdapterRuns('quick-evidence', {
+    mode: 'challenge_blocked',
+    status_code: 403,
+    elapsed_ms: 42,
+    challenge: { provider: 'Vercel' },
+  });
+  const challengeHttp = challenge.runs.find((r) => r.adapter === 'ishastra-http');
+  assert.equal(challengeHttp?.state, 'blocked');
+  assert.match(challengeHttp?.detail || '', /Anti-bot challenge/);
   const gitExposure = quick.runs.find((r) => r.adapter === 'ishastra-git-exposure');
   assert.equal(gitExposure?.state, 'not_run');
   assert.equal(gitExposure?.elapsed_ms, 0);

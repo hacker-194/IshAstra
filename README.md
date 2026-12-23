@@ -129,7 +129,7 @@ sequenceDiagram
 
 ## Quick Start
 
-Requires **Node.js 20 or newer** (Node.js 22 LTS recommended).
+Requires **Node.js 22 or newer** (Node.js 22 LTS or 24 tested).
 
 ```bash
 # 1. Clone the repository
@@ -154,6 +154,16 @@ npm start
 ```
 
 Open `http://localhost:3000` in a browser. If PostgreSQL environment variables are omitted, IshAstra stores runtime jobs in `.ishastra-jobs.json` (`ISHASTRA_JOB_QUEUE_FILE`) and keeps workspace collections in memory.
+
+### Live Authorized Check
+
+Use the built-in profiles for a fast, safe check of an owned or permitted target:
+
+1. Create a scope JSON file with only the allowed host and port. Set `ISHASTRA_SCOPE_FILE=/path/to/scope.json` and restart the server.
+2. Call `POST /api/assess` with `{"target":"https://your-site.example/","profile":"quick-evidence"}`.
+3. Run `{"profile":"api-deep"}` for built-in crawl, OpenAPI, authz, SSRF-surface, dynamic, and exposure checks. It needs no external scanner binaries.
+
+If the site returns a Cloudflare, Vercel, or AWS WAF challenge, IshAstra returns `mode: "challenge_blocked"` and does not score challenge-page headers. Remaining checks are skipped for that job. Retry later from an allowed network.
 
 ### Install From a Release
 

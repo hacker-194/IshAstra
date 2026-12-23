@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Node.js 20 or newer** (Node.js 22 LTS recommended) and `npm`
+- **Node.js 22 or newer** (Node.js 22 LTS recommended) and `npm`
 - **PostgreSQL 15+** (or Google Cloud SQL via Auth Proxy Unix socket or TCP host)
 - **TLS Reverse Proxy** (Cloud Run ingress, Caddy, Nginx, or load balancer) in front of port `3000`
 - Optional: Docker Engine + Docker Compose v2
@@ -33,6 +33,7 @@ ISHASTRA_ALLOWED_DOMAINS=your-org.example
 
 # Scope document & egress controls (no default fallback; leave empty to configure via /api/scope)
 ISHASTRA_SCOPE_FILE=
+ISHASTRA_EXTERNAL_SCANNERS=   # set to 1 (or true/on/yes) to enable optional nmap/nuclei/nikto/sqlmap binaries
 ISHASTRA_WEBHOOK_ALLOWLIST=hooks.slack.com,api.github.com   # optional comma-separated webhook allowlist
 ISHASTRA_JOB_QUEUE_FILE=/tmp/ishastra-jobs.json           # local queue fallback when SQL_* is omitted
 
@@ -49,7 +50,7 @@ SQL_SSL=false   # set true for TLS-only managed databases
 
 In `NODE_ENV=production`, the server refuses to start if required secrets are missing, shorter than 16 characters, still use demo/placeholder values, or if `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, or `SQL_PASSWORD` are empty. This prevents accidental in-memory or weak-key production deployments.
 
-For host/container network containment when running optional native external scanners (`nmap`, `nuclei`, `nikto`, `sqlmap`), review and adapt `scripts/egress-firewall.sh` inside a dedicated network namespace or `CAP_NET_ADMIN` firewall setup.
+External scanner binaries (`nmap`, `nuclei`, `nikto`, `sqlmap`) are disabled by default. Set `ISHASTRA_EXTERNAL_SCANNERS=1` (`true`/`on`/`yes`) only where they are installed and needed. For host/container network containment when running optional native external scanners, review and adapt `scripts/egress-firewall.sh` inside a dedicated network namespace or `CAP_NET_ADMIN` firewall setup.
 
 Ensure `firebase-config.json` contains your Firebase project config when Google Sign-In is enabled. Firebase Admin uses Application Default Credentials (`GOOGLE_APPLICATION_CREDENTIALS` or Google Cloud metadata).
 

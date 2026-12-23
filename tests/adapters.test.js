@@ -108,6 +108,13 @@ test('synthesizeRawFindings generates accurate findings for insecure HTTP, missi
   assert.equal(cleanBaseline.length, 1);
   assert.equal(cleanBaseline[0].severity, 'info');
 
+  const blockedFindings = synthesizeRawFindings({
+    target: 'https://portal.example.com',
+    profile: 'quick-evidence',
+    probeResult: { mode: 'challenge_blocked', reason: 'Vercel anti-bot challenge detected (HTTP 403).' },
+  });
+  assert.equal(blockedFindings.length, 0);
+
   const mobileFindings = synthesizeRawFindings({ target: 'https://app.example.com', profile: 'mobile' });
   assert.ok(mobileFindings.some((f) => f.category === 'mobile' && f.cwe === 'CWE-295'));
 

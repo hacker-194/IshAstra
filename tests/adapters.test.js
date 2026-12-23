@@ -126,6 +126,44 @@ test('synthesizeRawFindings generates accurate findings for insecure HTTP, missi
   assert.ok(cloudFindings.some((f) => f.category === 'residency' && f.evidence.includes('nepal-onprem')));
 });
 
+test('synthesizeRawFindings reports weak CSP and HSTS policies, not only missing headers', () => {
+  const weakProbe = {
+    mode: 'live_checked',
+    target: 'https://portal.example.com',
+    https_ok: true,
+    status_code: 200,
+    headers_score: 100,
+    headers: {
+      strict_transport_security: 'max-age=300',
+      content_security_policy: "default-src 'self'; script-src 'unsafe-inline'",
+      x_frame_options: 'SAMEORIGIN',
+      x_content_type_options: 'nosniff',
+      referrer_policy: 'unsafe-url',
+      hsts_max_age: 300,
+      hsts_include_subdomains: false,
+      content_security_policy_report_only_value: '',
+      csp_has_script_src: true,
+      csp_has_default_src: true,
+      csp_has_frame_ancestors: false,
+      csp_allows_unsafe_inline: true,
+      csp_allows_unsafe_eval: false,
+      csp_allows_wildcard: false,
+      referrer_policy_value: 'unsafe-url',
+      x_frame_options_value: 'SAMEORIGIN',
+    },
+  };
+  const findings = synthesizeRawFindings({
+    target: 'https://portal.example.com',
+    profile: 'quick-evidence',
+    probeResult: weakProbe,
+  });
+  assert.ok(findings.some((f) => f.title.includes('HSTS max-age Is Too Short')));
+  assert.ok(findings.some((f) => f.title.includes('CSP Allows Unsafe Inline Scripts')));
+  assert.ok(findings.some((f) => f.title.includes('Weak Referrer-Policy')));
+  assert.ok(findings.some((f) => f.title.includes('CSP Allows Unsafe Inline Scripts')));
+  assert.ok(findings.every((f) => f.verification === 'live_http_probe'));
+});
+
 test('SARIF 2.1.0 builder and CI gate summary align with finding severity levels', () => {
   const job = {
     id: 'job_test123',

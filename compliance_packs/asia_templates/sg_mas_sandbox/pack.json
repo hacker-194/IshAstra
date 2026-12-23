@@ -1,0 +1,50 @@
+{
+  "pack_id": "sg_mas_sandbox",
+  "name": "MAS Regulatory Sandbox Evidence Obligations (TEMPLATE)",
+  "name_ne": "मास प्राधिकरण सैंडबॉक्स प्रमाण दायित्वहरू (टेम्पलेट)",
+  "jurisdiction": "Singapore",
+  "region": "asia",
+  "regulator": "Monetary Authority of Singapore (MAS)",
+  "framework": "MAS regulatory sandbox guidelines (evidence obligations)",
+  "framework_version": "not confirmed",
+  "status": "draft",
+  "status_reason": "This is a placeholder template. No MAS clause, notice, or guideline text has been verified.",
+  "is_template": true,
+  "implement_state": "placeholder",
+  "not_implemented_in_this_release": [
+    "No clause-to-control mapping",
+    "No MAS-specific evidence format",
+    "No legal review"
+  ],
+  "evidence_format": "Planned: signed evidence bundle manifest v2 extended with a Singapore compliance pack id.",
+  "verification": "Planned: same offline verifier as the Nepal packs, once a mapping exists.",
+  "source_references": [
+    {
+      "name": "Monetary Authority of Singapore regulatory sandbox pages",
+      "url": "https://www.mas.gov.sg",
+      "accessed": "2026-12-23",
+      "note": "Public regulator website. No document was read for this template."
+    }
+  ],
+  "placeholder_obligation_fields": [
+    {
+      "id": "SGSB-1",
+      "obligation_summary": "Placeholder: confirm the sandbox application's required evidence set.",
+      "required_artifacts": ["signed_scope", "assessment_job"],
+      "review_status": "needs legal review"
+    },
+    {
+      "id": "SGSB-2",
+      "obligation_summary": "Placeholder: confirm the ongoing monitoring evidence expected during sandbox participation.",
+      "required_artifacts": ["assessment_job", "remediation_log"],
+      "review_status": "needs legal review"
+    }
+  ],
+  "legal_review": {
+    "required": true,
+    "status": "not reviewed",
+    "reviewer": null,
+    "reviewed_at": null,
+    "notes": "Do not use this template in a filing until a mapping exists and a qualified reviewer has checked it."
+  }
+}

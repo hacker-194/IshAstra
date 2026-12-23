@@ -21,6 +21,7 @@ export function registerAuthRoutes(app, ctx) {
     requireAuth,
     requirePermission,
     requireMfaIfEnforced,
+    isMfaRequired,
     getMfaState,
     mfaStates,
     platformSettings,
@@ -52,7 +53,7 @@ export function registerAuthRoutes(app, ctx) {
     const state = getMfaState(req.tenant.tenant_id);
     res.json({
       enabled: state.enabled,
-      required: platformSettings.mfa_required,
+      required: isMfaRequired(),
       enrolled_at: state.enrolled_at,
       last_verified_at: state.last_verified_at,
       recovery_codes_remaining: state.recovery_codes_hashed.filter((c) => !c.used).length,

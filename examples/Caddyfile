@@ -1,28 +1,26 @@
-# Example Caddy TLS reverse-proxy configuration for IshAstra
-# Replace ishastra.example.com with your authorized production domain.
-# Caddy automatically provisions and renews Let's Encrypt TLS certificates.
+{
+	admin off
+	auto_https disable_redirects
+}
 
-ishastra.example.com {
-    encode gzip zstd
+localhost:443 {
+	tls internal
 
-    header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        Referrer-Policy "strict-origin-when-cross-origin"
-        -Server
-    }
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy "default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://www.gstatic.com https://*.googleusercontent.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://firebaseinstallations.googleapis.com; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		X-Content-Type-Options "nosniff"
+		Cache-Control "no-store"
+	}
 
-    request_body {
-        max_size 4MB
-    }
+	reverse_proxy ishastra-app:3000 {
+		health_uri /api/health
+		health_interval 15s
+		health_timeout 5s
+	}
 
-    reverse_proxy 127.0.0.1:3000 {
-        health_uri /api/health
-        health_interval 15s
-        health_timeout 5s
-        header_up X-Forwarded-Proto {scheme}
-        header_up X-Forwarded-Host {host}
-        header_up X-Real-IP {remote_host}
-    }
+	encode gzip zstd
 }

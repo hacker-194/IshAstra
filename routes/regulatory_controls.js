@@ -31,6 +31,7 @@ import {
 } from '../lib/regulatory_controls.js';
 import { buildControlBundle, verifyBundle, bundleDigest } from '../lib/control_bundle.js';
 import { canonicalJson, safeEqual } from '../lib/audit_chain.js';
+import { loadCompliancePack } from '../lib/compliance_packs.js';
 
 
 function signAuditorToken(payload, secret) {
@@ -186,10 +187,16 @@ export function registerRegulatoryRoutes(app, ctx) {
       };
     });
 
+    const packId = String(req.body?.compliance_pack_id || '').trim() || null;
+    const pack = packId ? loadCompliancePack(packId).pack : null;
     const attestedCount = withEvidence.filter((r) => r.status === 'Attested').length;
     const bundle = buildControlBundle({
       tenantId,
       controlResults: withEvidence.map((r) => ({ control: getControlById(r.control_id), result: r, evidence: r.evidence })),
+      compliancePackId: pack?.pack_id || null,
+      jurisdiction: pack?.jurisdiction || null,
+      regulator: pack?.regulator || null,
+      framework: pack?.framework || null,
       actor: req.tenant.tenant_id,
       issuedAt: new Date().toISOString(),
     });

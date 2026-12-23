@@ -75,6 +75,7 @@ import {
   saveState,
   tryClaimQueuedJob,
   upsertRecord,
+  upsertRecords,
   upsertUser,
   verifyAuditChainFromDb,
   withSchedulerLock,
@@ -187,6 +188,23 @@ class DbMap extends Map {
         upsertRecord(this._collection, String(key), value, {
           tenantId: value?.tenant_id || DEFAULT_TENANT_ID,
         }).catch((err) => console.error(`[DB] Persist ${this._collection}/${key} failed:`, err.message)),
+      );
+    }
+    return this;
+  }
+  setMany(entries) {
+    const rows = Array.from(entries, ([key, value]) => ({ key: String(key), value }));
+    for (const row of rows) super.set(row.key, row.value);
+    if (dbActive && !dbHydrating && rows.length) {
+      trackDbWrite(
+        upsertRecords(
+          this._collection,
+          rows.map((row) => ({
+            recordId: row.key,
+            data: row.value,
+            tenantId: row.value?.tenant_id || DEFAULT_TENANT_ID,
+          })),
+        ).catch((err) => console.error(`[DB] Batch persist ${this._collection} failed:`, err.message)),
       );
     }
     return this;
@@ -829,9 +847,19 @@ function requirePlanTier(minimumTier) {
   };
 }
 
+function isMfaRequired() {
+  return platformSettings.mfa_required || process.env.ISHASTRA_REQUIRE_MFA === '1';
+}
+
 function requireMfaIfEnforced(req, res, next) {
   const state = getMfaState(req.tenant?.tenant_id);
-  if (!platformSettings.mfa_required || !state.enabled) return next();
+  if (!isMfaRequired()) return next();
+  if (!state.enabled) {
+    return res.status(403).json({
+      detail: 'MFA enrollment is required before this privileged action. Complete MFA setup first.',
+      code: 'mfa_enrollment_required',
+    });
+  }
   const code = req.get('x-mfa-code') || req.body?.mfa_code || '';
   if (code && verifyTotp(state.secret, code)) {
     state.last_verified_at = nowEpoch();
@@ -894,7 +922,7 @@ function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult =
     }),
     ...(Array.isArray(scanFindings) ? scanFindings : []),
   ];
-  return base.map((item) => {
+  const rows = base.map((item) => {
     const fingerprint = sha256Hex(`${tenantId}:${target}:${item.category}:${item.title}`).slice(0, 16);
     const existing = findings.get(fingerprint);
     const rec = {
@@ -918,9 +946,10 @@ function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult =
       first_seen: existing?.first_seen || created,
       last_seen: created,
     };
-    findings.set(fingerprint, rec);
-    return rec;
+    return [fingerprint, rec];
   });
+  findings.setMany(rows);
+  return rows.map(([, rec]) => rec);
 }
 
 function resolveJobScopeDoc(tenantId, policyId, fallbackSnapshot = null) {
@@ -1548,6 +1577,7 @@ registerAuthRoutes(app, {
   requireAuth,
   requirePermission,
   requireMfaIfEnforced,
+  isMfaRequired,
   getMfaState,
   mfaStates,
   platformSettings,
@@ -1620,6 +1650,7 @@ app.get('/api/ready', async (_req, res) => {
 app.get('/api/settings', requireAuth, (req, res) => {
   res.json({
     ...platformSettings,
+    mfa_required: isMfaRequired(),
     mfa_enabled: getMfaState(req.tenant.tenant_id).enabled,
     bs_today_en: formatBikramSambat(new Date(), 'en'),
     bs_today_ne: formatBikramSambat(new Date(), 'ne'),
@@ -1651,7 +1682,7 @@ app.patch('/api/settings', requireAuth, requireAdmin, async (req, res) => {
   }
   await appendAudit({ event: 'settings_updated', target: 'platform', residency: platformSettings.residency_region, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
-  res.json({ ...platformSettings, mfa_enabled: getMfaState(req.tenant.tenant_id).enabled });
+  res.json({ ...platformSettings, mfa_required: isMfaRequired(), mfa_enabled: getMfaState(req.tenant.tenant_id).enabled });
 });
 
 app.get('/api/trust', requireAuth, (_req, res) => {
@@ -2261,15 +2292,16 @@ app.post('/api/findings/bulk', requireAuth, async (req, res) => {
   if (!VALID_FINDING_STATUSES.has(status)) {
     return res.status(400).json({ detail: `Invalid status '${status}'` });
   }
-  let updated = 0;
+  const changed = [];
   for (const fp of ids) {
     const f = getVisibleRecord(findings, req, fp);
     if (f) {
       f.status = status;
-      findings.set(fp, f);
-      updated += 1;
+      changed.push([fp, f]);
     }
   }
+  findings.setMany(changed);
+  const updated = changed.length;
   await appendAudit({ event: 'findings_bulk_updated', target: `${updated}_items`, status, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ updated, status });

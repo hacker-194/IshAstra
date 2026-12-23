@@ -26,6 +26,7 @@ import { registerTrustNetworkRoutes } from './routes/trust_network.js';
 import { registerApprovalRoutes } from './routes/approvals.js';
 import { registerImportRoutes } from './routes/imports.js';
 import { registerOpsRoutes } from './routes/ops.js';
+import { registerRegulatoryRoutes } from './routes/regulatory_controls.js';
 import { runAdapterScan } from './lib/scanner.js';
 import {
   canonicalJson,
@@ -282,6 +283,7 @@ const jobs = new DbMap('jobs');
 const assets = new DbMap('assets');
 const findings = new DbMap('findings');
 const evidenceBundles = new DbMap('evidence_bundles');
+const incidents = new DbMap('incidents');
 const ptaasReviews = new DbMap('ptaas_reviews');
 const integrations = new DbMap('integrations', [
   ['jira', { id: 'jira', name: 'Jira', enabled: false, url: '', project_key: '', secret_configured: false, secret: '', last_test: null }],
@@ -1240,6 +1242,7 @@ async function executeAssessmentCore({
       await commitWorkspaceChanges();
       const err = new Error(match.reason);
       err.status = 403;
+      err.code = 'APPROVAL_REQUIRED';
       throw err;
     }
   }
@@ -1887,7 +1890,7 @@ app.get('/api/assess', requireAuth, (req, res) => {
   });
 });
 
-app.post('/api/assess', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), async (req, res) => {
+const runAssessment = async (req, res) => {
   try {
     const asyncMode = req.body?.async === true || String(req.query.async || '') === '1';
     const result = await executeAssessmentCore({
@@ -1909,9 +1912,9 @@ app.post('/api/assess', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), 
     }
     return res.status(201).json({ ...result.job, audit_chain_hash: result.chainHash });
   } catch (err) {
-    res.status(err.status || 500).json({ detail: err.message });
+    res.status(err.status || 500).json({ detail: err.message, ...(err.code ? { code: err.code } : {}) });
   }
-});
+};
 
 app.get('/api/schedules', requireAuth, (req, res) => {
   const nextRunIso = scheduleSettings.next_run_at ? new Date(scheduleSettings.next_run_at * 1000).toISOString() : null;
@@ -2106,7 +2109,8 @@ app.post('/api/reports/executive/verify', requireAuth, (req, res) => {
   }
   const { signature, signature_algorithm: _alg, ...payload } = incoming;
   const expectedSig = signManifest(payload);
-  const valid = safeEqual(expectedSig, String(signature));
+  const providedSig = typeof signature === 'string' ? signature : signature?.hmac_sha256;
+  const valid = Boolean(providedSig) && safeEqual(expectedSig, String(providedSig));
   res.json({
     valid,
     report_id: incoming.report_id,
@@ -2123,6 +2127,9 @@ app.get('/api/assess/:jobId', requireAuth, (req, res) => {
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
   res.json(job);
 });
+
+app.post('/api/assess', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), runAssessment);
+app.post('/api/assessments', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), runAssessment);
 
 app.post('/api/assess/:jobId/cancel', requireAuth, async (req, res) => {
   const job = getVisibleRecord(jobs, req, req.params.jobId);
@@ -2610,6 +2617,24 @@ registerTrustNetworkRoutes(app, {
   trackDbWrite,
   saveRevokedPermit,
   nowEpoch,
+});
+
+registerRegulatoryRoutes(app, {
+  requireAuth,
+  visibleValues,
+  jobs,
+  findings,
+  ptaasReviews,
+  evidenceBundles,
+  incidents,
+  getTenantScope,
+  getMfaState,
+  appendAudit,
+  commitWorkspaceChanges,
+  verifyAuditChain,
+  nowEpoch,
+  auditHmacSecret: AUDIT_HMAC_KEY,
+  isAdmin,
 });
 
 app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {

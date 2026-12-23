@@ -169,7 +169,7 @@ export function registerAuthRoutes(app, ctx) {
       tenant_id: targetTenantId,
       actor: req.tenant.tenant_id,
     });
-    res.status(201).json({ ...record, secret_hash: undefined, key: raw });
+    res.status(201).json({ ...record, secret_hash: undefined, key: raw, api_key: raw });
   });
 
   app.delete('/api/auth/api-keys/:keyId', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, async (req, res) => {

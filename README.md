@@ -161,6 +161,20 @@ npm start
 
 Open `http://localhost:3000` in your browser. *If PostgreSQL environment variables are omitted, IshAstra persists runtime jobs locally in `.ishastra-jobs.json` (`ISHASTRA_JOB_QUEUE_FILE`) alongside in-memory workspace collections.*
 
+### Regulatory Controls API
+
+Clause-level mapping for NRB CRG 2023 and NTA Byelaw 2077, posture score, drift alerts, incident report drafts, and a read-only Auditor Portal:
+
+- `GET /api/controls`, `GET /api/controls/status`, `GET /api/controls/:controlId` — control registry and per-workspace evaluation.
+- `POST /api/controls/attest` — evaluate controls and return a signed control bundle (`ISHASTRA_BUNDLE_SECRET`).
+- `POST /api/controls/crosswalk` — map evidence to controls across frameworks.
+- `POST /api/controls/auditor/link`, `GET /api/controls/auditor/:token` — time-limited read-only auditor link (signed with `ISHASTRA_AUDIT_HMAC_KEY`).
+- `POST /api/controls/auditor/verify` — verify a signed bundle without workspace access.
+- `GET /api/controls/posture`, `GET /api/controls/drift` — posture score and change alerts.
+- `POST /api/controls/incidents`, `GET /api/controls/incidents`, `GET /api/controls/incidents/:id/report` — incident records and NRB report drafts (HTML or JSON).
+
+> **Compliance note:** Control texts and clause mappings are informational. A qualified compliance officer must confirm the clause wording and evidence rules. The system does not file reports to a regulator automatically.
+
 ---
 
 ## 📦 Production Deployment (PostgreSQL & Docker)

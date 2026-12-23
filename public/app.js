@@ -190,6 +190,7 @@ async function loadViewData(viewId) {
       case 'tenants': await loadTenants(); break;
       case 'audit': await loadAudit(); break;
       case 'compliance': await loadCompliance(); break;
+      case 'controls': await loadControls(); break;
       case 'evidence': await loadEvidence(); break;
       case 'ptaas': await loadPtaas(); break;
       case 'settings': await loadSettings(); break;
@@ -212,7 +213,7 @@ function renderSignedOutDashboardPreview() {
   setElementText('kpi-targets-trend', isNe ? 'नेपाल अन-प्रिम' : 'nepal-onprem');
   setElementText('kpi-compliance', '—');
   setElementText('kpi-compliance-trend', 'NTA · NRB · NCSP');
-  renderTrendsSvg([
+  renderTrendsChartSvg([
     { bucket: isNe ? 'दिन १' : 'Day 1', observations: 0 },
     { bucket: isNe ? 'दिन १५' : 'Day 15', observations: 0 },
     { bucket: isNe ? 'आज' : 'Today', observations: 0 },
@@ -251,10 +252,6 @@ function renderTrustMatrixContent(el, data) {
       </div>
     </div>
   `;
-}
-
-function renderTrendsSvg(buckets) {
-  return renderTrendsChartSvg(buckets, state.lang);
 }
 
 async function loadDashboard() {
@@ -315,7 +312,7 @@ async function loadTrendsChart() {
   const period = document.getElementById('trends-period')?.value || '30d';
   const days = period === '7d' ? 7 : period === '90d' ? 90 : 30;
   const data = await apiFetch(`/api/findings/trends?days=${days}`);
-  renderTrendsSvg(data.buckets || []);
+  renderTrendsChartSvg(data.buckets || [], state.lang);
 }
 
 async function loadTrustPanel() {
@@ -810,6 +807,78 @@ async function loadCompliance() {
   });
 }
 
+
+let lastControlBundleToken = null;
+
+async function loadControls() {
+  const data = await apiFetch('/api/controls/status');
+  renderControls(data);
+}
+
+function renderControls(data) {
+  const container = document.getElementById('controls-panel');
+  if (!container) return;
+  const summary = data.summary || {};
+  const regBadge = document.getElementById('controls-registry-badge');
+  if (regBadge) regBadge.textContent = `Registry ${data.registry_version || ''}`.trim();
+  const controls = data.controls || [];
+  const rows = controls.map((c) => {
+    const attested = c.status === 'Attested';
+    return `
+      <tr>
+        <td><code>${escapeHtml(c.clause)}</code></td>
+        <td>${escapeHtml(c.title)}</td>
+        <td><span class="badge ${attested ? 'severity-low' : 'severity-high'}">${escapeHtml(c.status)}</span></td>
+        <td><code title="${escapeHtml(c.digest)}">${escapeHtml(String(c.digest || '').slice(0, 16))}…</code></td>
+        <td>${escapeHtml((c.missing_signals || []).join(', ') || 'none')}</td>
+      </tr>`;
+  }).join('');
+  container.innerHTML = `
+    <div class="kpi-row">
+      <article class="kpi-card"><div class="kpi-header"><span class="kpi-label">Posture Score</span></div><div class="kpi-value">${escapeHtml(String(summary.posture_score ?? 0))}</div><div class="kpi-trend">${escapeHtml(data.audit_chain_valid ? 'Audit chain valid' : 'Audit chain invalid')}</div></article>
+      <article class="kpi-card"><div class="kpi-header"><span class="kpi-label">Attested</span></div><div class="kpi-value">${escapeHtml(String(summary.attested ?? 0))}</div><div class="kpi-trend">Controls with evidence attached</div></article>
+      <article class="kpi-card"><div class="kpi-header"><span class="kpi-label">Unproven</span></div><div class="kpi-value">${escapeHtml(String(summary.unproven ?? 0))}</div><div class="kpi-trend">Missing evidence or signals</div></article>
+    </div>
+    <section class="card">
+      <header class="card-header"><h2 class="card-title">NRB CRG 2023 &amp; NTA 2077 Clause Controls</h2></header>
+      <div class="card-body p-0">
+        <div class="table-wrapper" role="region" aria-label="Regulatory controls table" tabindex="0">
+          <table class="data-table">
+            <thead><tr><th scope="col">Clause</th><th scope="col">Control</th><th scope="col">Status</th><th scope="col">Evidence Digest</th><th scope="col">Missing Signals</th></tr></thead>
+            <tbody>${rows || '<tr class="table-empty-row"><td colspan="5" class="table-empty"><p>No controls registered</p></td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+    </section>`;
+}
+
+async function attestControls() {
+  const data = await apiFetch('/api/controls/attest', { method: 'POST', body: JSON.stringify({}) });
+  lastControlBundleToken = data.bundle?.token || null;
+  const card = document.getElementById('controls-bundle-card');
+  if (card) card.hidden = false;
+  setElementText('controls-bundle-line', `Bundle ${data.bundle?.bundle_id || ''} · ${data.summary?.attested ?? 0}/${data.summary?.total ?? 0} controls attested`);
+  setElementText('controls-bundle-digest', `digest: ${data.bundle?.digest || ''}`);
+  const verifyBtn = document.getElementById('btn-verify-control-bundle');
+  if (verifyBtn) verifyBtn.disabled = !lastControlBundleToken;
+  renderControls({ registry_version: data.registry_version, audit_chain_valid: data.audit_chain_valid, summary: data.summary, controls: data.controls });
+  showToast(`${data.summary?.attested ?? 0} of ${data.summary?.total ?? 0} controls attested with a signed bundle`, 'success', 'Controls Attested');
+}
+
+async function verifyControlBundle() {
+  if (!lastControlBundleToken) {
+    showToast('Run an evidence scan first', 'warning');
+    return;
+  }
+  const data = await apiFetch('/api/controls/auditor/verify', { method: 'POST', body: JSON.stringify({ token: lastControlBundleToken }) });
+  const badge = document.getElementById('controls-bundle-verified');
+  if (badge) {
+    badge.textContent = data.valid ? 'VERIFIED' : 'FAILED';
+    badge.className = `badge ${data.valid ? 'severity-low' : 'severity-high'}`;
+  }
+  setElementText('controls-bundle-digest', `digest: ${data.digest || ''}\nrecomputed: ${data.recomputed_digest || ''}\ncontrols checked: ${data.control_count ?? 0}`);
+  showToast(data.detail || (data.valid ? 'Bundle verified' : 'Verification failed'), data.valid ? 'success' : 'error', 'Bundle Verifier');
+}
 
 async function loadEvidence() {
   const bundlesData = await apiFetch('/api/evidence');
@@ -1650,6 +1719,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     showToast(`${res.passed_checks}/${res.total_checks} accuracy & brand checks passed`, res.valid ? 'success' : 'error', 'Compliance Mapping Verifier');
   });
 
+  document.getElementById('btn-attest-controls')?.addEventListener('click', () => attestControls().catch((e) => showToast(e.message, 'error')));
+  document.getElementById('btn-verify-control-bundle')?.addEventListener('click', () => verifyControlBundle().catch((e) => showToast(e.message, 'error')));
   document.getElementById('btn-generate-evidence')?.addEventListener('click', () => generateEvidenceBundle().catch((e) => showToast(e.message, 'error')));
   document.getElementById('btn-verify-bundle')?.addEventListener('click', () => verifyEvidenceBundle().catch((e) => showToast(e.message, 'error')));
 

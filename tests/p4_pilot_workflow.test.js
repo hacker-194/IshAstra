@@ -88,7 +88,7 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
 
     // 1. Set explicit scope for local fixture only
     const future = new Date(Date.now() + 86400_000).toISOString();
-    const scopeRes = await api('PUT', '/api/scope', {
+    const scopeRes = await api('POST', '/api/scope', {
       include: ['127.0.0.1'],
       exclude: [],
       allowed_ports: [fixture.port],
@@ -139,7 +139,7 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.equal(okRun.status, 201);
 
     // 6. Changing scope invalidates approval and blocks scans again
-    const scopeChanged = await api('PUT', '/api/scope', {
+    const scopeChanged = await api('POST', '/api/scope', {
       include: ['127.0.0.1', 'api.example.test'],
       exclude: [],
       allowed_ports: [fixture.port],

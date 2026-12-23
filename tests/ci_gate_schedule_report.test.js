@@ -165,7 +165,7 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.equal(typeof reportJson.posture.rating, 'string');
     assert.equal(reportJson.cryptographic_integrity.valid, true);
     assert.ok(reportJson.cryptographic_integrity.chain_length > 0, 'chain_length must reflect verified audit entries');
-    assert.equal(typeof reportJson.signature, 'string');
+    assert.ok(reportJson.signature?.hmac_sha256, 'signature must carry an hmac_sha256 digest');
 
     // 6. Test Executive Report HTML (CSP-safe print handler + no inline scripts)
     const reportHtmlRes = await fetch(`${baseUrl}/api/reports/executive?format=html`, {

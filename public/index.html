@@ -199,6 +199,15 @@
               <span class="nav-label">Audit Log</span>
             </button>
           </li>
+          <li>
+            <button class="nav-item" data-view="controls">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
+                <path d="M9 11l3 3L22 4"/>
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+              </svg>
+              <span class="nav-label">Regulatory Controls</span>
+            </button>
+          </li>
 
         </ul>
 
@@ -1064,6 +1073,32 @@
         </div>
       </section>
 
+
+      <section class="view-panel" id="view-controls" aria-labelledby="page-title" hidden>
+        <p class="card-subtitle">Informational control mapping. A qualified compliance officer must confirm the clause text before regulatory use.</p>
+        <div class="view-toolbar">
+          <div class="toolbar-filters">
+            <span class="badge tag-neutral" id="controls-registry-badge">Registry</span>
+          </div>
+          <div class="toolbar-actions">
+            <button class="btn btn-primary" id="btn-attest-controls" type="button">Run Evidence Scan &amp; Attest</button>
+            <button class="btn btn-secondary" id="btn-verify-control-bundle" type="button" disabled>Verify Signed Bundle</button>
+          </div>
+        </div>
+        <div class="card" id="controls-bundle-card" hidden>
+          <header class="card-header">
+            <h2 class="card-title">Latest Signed Control Bundle</h2>
+            <span class="badge tag-neutral" id="controls-bundle-verified">SIGNED</span>
+          </header>
+          <div class="card-body">
+            <p class="card-subtitle" id="controls-bundle-line">—</p>
+            <pre class="modal-code-block" id="controls-bundle-digest">—</pre>
+          </div>
+        </div>
+        <div class="dashboard-grid" id="controls-panel">
+          <div class="empty-state"><h3>Loading regulatory controls…</h3></div>
+        </div>
+      </section>
 
       <section class="view-panel" id="view-evidence" aria-labelledby="page-title" hidden>
         <div class="dashboard-grid">

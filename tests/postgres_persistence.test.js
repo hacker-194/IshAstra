@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { Client } from 'pg';
-import { bootServer } from './helpers/server.js';
+import { bootServer, totpNow } from './helpers/server.js';
 
 const databaseUrl = process.env.ISHASTRA_TEST_DATABASE_URL;
 
@@ -169,6 +169,21 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     const { rows } = await db.query("SELECT data->>'title' AS title FROM workspace_records WHERE collection = 'incidents'");
     assert.deepEqual(rows, [{ title: 'NUL \ufffd and half an emoji \ufffd kept with \\u0000 text' }]);
     assert.equal((await api('GET', '/api/audit/verify')).json.valid, true);
+  });
+
+  await t.test('MFA lockouts and used recovery codes hold on every instance', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const a = await boot(t, { ...env, ISHASTRA_REQUIRE_MFA: '1' });
+    const b = await boot(t, { ...env, ISHASTRA_REQUIRE_MFA: '1' });
+    const { secret } = (await a.api('POST', '/api/auth/mfa/setup')).json;
+    const { recovery_codes: [first, second] } = (await a.api('POST', '/api/auth/mfa/enable', { code: totpNow(secret) })).json;
+    const createKey = async (server, code) =>
+      (await server.api('POST', '/api/auth/api-keys', { name: 'new key' }, { headers: { 'X-MFA-Code': code } })).status;
+    assert.equal(await createKey(a, first), 201);
+    const reused = [];
+    for (const server of [b, a, b, a, b]) reused.push(await createKey(server, first));
+    assert.deepEqual(reused, [403, 403, 403, 403, 429]);
+    assert.equal(await createKey(a, second), 429);
   });
 
   await t.test('a restart restores records, settings, MFA enrollment and the audit log', async (t) => {

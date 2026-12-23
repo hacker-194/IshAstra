@@ -246,7 +246,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
     if (isDbActive()) {
       trackDbWrite(saveRevokedPermit(p.id, req.user?.uid));
     }
-    await appendAudit({ event: 'permit_revoked_killswitch', target: p.id, tester: p.tester_name, actor_uid: req.user?.uid, tenant_id: p.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'permit_revoked_killswitch', target: p.id, tester: p.tester_name, tenant_id: p.tenant_id, actor: req.tenant.tenant_id });
     await commitWorkspaceChanges();
     res.json({ id: p.id, status: 'revoked', revoked_at: p.revoked_at });
   });

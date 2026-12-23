@@ -85,7 +85,7 @@ export function registerOrgRoutes(app, ctx) {
     if (typeof req.body?.slug === 'string' && req.body.slug.trim()) org.slug = req.body.slug.trim().toLowerCase();
     org.updated_at = nowEpoch();
     organizations.set(org.org_id, org);
-    await appendAudit({ event: 'org_updated', target: org.org_id, org_id: org.org_id, actor_uid: req.user?.uid, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'org_updated', target: org.org_id, org_id: org.org_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
     await commitWorkspaceChanges();
     res.json(org);
   });

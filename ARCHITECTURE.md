@@ -1,6 +1,6 @@
 # IshAstra Architecture
 
-IshAstra is an **authorization-first security assessment, audit-evidence, and supply-chain readiness platform** that enforces default-deny scope gates, records tamper-evident audit chains in PostgreSQL, and exports regulatory compliance packs, Trust Passports, and Safe-Harbor testing permits.
+IshAstra is a **security assessment, audit evidence and supply-chain readiness platform** that enforces default-deny scope gates, records tamper-evident audit chains in PostgreSQL, and exports regulatory compliance packs, Trust Passports, and Safe-Harbor testing permits.
 
 ## Active Runtime Architecture (Node.js 22 / Express 5 / PostgreSQL)
 
@@ -18,18 +18,18 @@ IshAstra is an **authorization-first security assessment, audit-evidence, and su
 
 ```mermaid
 flowchart TD
-    Client["👤 Client (Browser SPA / CI Runner)"] --> Edge["🛡️ Edge Gateway (:3000)<br/>(CSP · HSTS · Rate Limiter · Firebase/API Key Auth · TOTP MFA)"]
-    Edge --> Hydrate["🔄 DB State Sync<br/>ensureDbHydrated()"]
-    Hydrate --> Gate{"⚖️ Scope Gate<br/>checkScopeGate()"}
+    Client["Client (Browser SPA / CI Runner)"] --> Edge["Edge Gateway (:3000)<br/>(CSP · HSTS · Rate Limiter · Firebase/API Key Auth · TOTP MFA)"]
+    Edge --> Hydrate["DB State Sync<br/>ensureDbHydrated()"]
+    Hydrate --> Gate{"Scope Gate<br/>checkScopeGate()"}
     
-    Gate -->|"❌ Rejected"| AuditDeny["⛓️ Log Audit: scope_gate_denied<br/>Return HTTP 403 Forbidden"]
-    Gate -->|"✅ Authorized"| SSRF["🔒 SSRF Guard<br/>DNS Lookup ➔ Validate Public IP ➔ Pin Socket"]
+    Gate -->|"Rejected"| AuditDeny["Log Audit: scope_gate_denied<br/>Return HTTP 403 Forbidden"]
+    Gate -->|"Authorized"| SSRF["SSRF Guard<br/>DNS Lookup -> Validate Public IP -> Pin Socket"]
     
-    SSRF --> Probe["⚡ Live Inspection Suite<br/>(10 Built-In Scope-Gated Checks + Optional External Binaries)"]
-    Probe --> Synthesis["📋 Compliance & SARIF Synthesis<br/>(NTA 2077 · NRB CRG 2023 · NCSP)"]
+    SSRF --> Probe["Live Inspection Suite<br/>(10 Built-In Scope-Gated Checks + Optional External Binaries)"]
+    Probe --> Synthesis["Compliance and SARIF Synthesis<br/>(NTA 2077 · NRB CRG 2023 · NCSP)"]
     
-    Synthesis --> Persist["💾 PostgreSQL Persistence (Drizzle ORM)<br/>(Jobs · Findings · Workspaces · Cluster Rev)"]
-    Synthesis --> AuditLedger["⛓️ Hash-Chained Audit Ledger<br/>(prev_hash ➔ chain_hash)"]
+    Synthesis --> Persist["PostgreSQL Persistence (Drizzle ORM)<br/>(Jobs · Findings · Workspaces · Cluster Rev)"]
+    Synthesis --> AuditLedger["Hash-Chained Audit Ledger<br/>(prev_hash -> chain_hash)"]
 ```
 
 ## Database Schema (`src/db/schema.ts`)

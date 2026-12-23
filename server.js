@@ -668,7 +668,7 @@ async function resolveTenantAsync(req) {
       const tenant = tenants.get(rec.tenant_id);
       if (!tenant || !tenant.active || tenant.status !== 'active') return null;
       if (legacyMatch) {
-        // ponytail: migrate legacy plaintext keys on first successful use; remove once no old rows remain.
+        // Migrate legacy plaintext keys on first successful use; remove once no old rows remain.
         rec.secret_hash = tokenHash;
         delete rec.secret;
       }

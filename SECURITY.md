@@ -2,7 +2,7 @@
 
 **Version:** 4.0.2 · **Last updated:** 2026-12-22
 
-IshAstra handles security assessment scopes, vendor readiness dossiers, and audit logs, so the platform itself enforces default-deny authorization, SSRF validation, tamper-evident audit chains, and non-leaky error handling. This policy defines supported versions, vulnerability reporting, security controls, and honest operational limits.
+IshAstra handles security assessment scopes, vendor readiness dossiers, and audit logs, so the platform itself enforces default-deny authorization, SSRF validation, tamper-evident audit chains, and non-leaky error handling. This policy defines supported versions, vulnerability reporting, security controls, and operational limits.
 
 ## Supported Versions
 

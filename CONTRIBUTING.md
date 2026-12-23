@@ -1,6 +1,6 @@
 # Contributing to IshAstra
 
-IshAstra is an authorization-first security assessment platform. All contributions must preserve the **default-deny Scope Gate**, **SSRF guard**, and **honest reporting** boundaries.
+IshAstra is a security assessment platform. All contributions must preserve the **default-deny Scope Gate**, **SSRF guard**, and accurate reporting rules.
 
 ## License & Developer Certificate of Origin (DCO)
 

@@ -18,9 +18,9 @@
 ### Changed
 
 - Hardened `.github/workflows/security-gate.yml` (removed hardcoded third-party URL, enforced required CI secrets, switched payload construction to `jq -n`, and validated SARIF output before upload).
-- Rebuilt the UI with a warm editorial style, compact mobile metric cards, clear empty states, and improved mobile menus and modals.
+- Rebuilt the UI styles, mobile metric cards, empty states, mobile menus, and modals.
 - Removed unused/duplicate files (`dist/`, root `favicon.ico`, `bun.lock`, `.markdownlint.json`, unreferenced brochure assets) and moved `drizzle-kit` to dev dependencies.
-- Aligned all root, legal, contributor, and operational docs with actual runtime behavior and honest limits.
+- Aligned root, legal, contributor, and operational docs with current runtime behavior and known limits.
 
 ### Fixed
 

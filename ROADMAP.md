@@ -1,6 +1,6 @@
 # Roadmap
 
-IshAstra is an authorization-first security assessment, audit-evidence, and supply-chain readiness platform tailored for Nepal and Asian regulated markets.
+IshAstra is a security assessment, audit evidence, and supply-chain readiness platform for regulated markets in Nepal and Asia.
 
 **Current status:** Beta `4.0.2` — ready for supervised pilots and single-host PostgreSQL / Cloud SQL deployments. Not externally audited or certified yet; see [CLAIMS.md](CLAIMS.md).
 

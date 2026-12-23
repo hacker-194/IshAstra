@@ -6,7 +6,7 @@ import {
   verifyPassportToken,
   verifyPermitToken,
 } from '../lib/trust_network.js';
-import { checkScopeGate, isLoopbackHost } from '../lib/scope_gate.js';
+import { isHostAllowedInScope, isLoopbackAllowed, readHostPatterns, readTarget } from '../lib/scope_gate.js';
 import { normalizeDomainHost, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
 import { PERMISSIONS } from '../lib/permissions.js';
 
@@ -21,6 +21,8 @@ export function registerTrustNetworkRoutes(app, ctx) {
     permits,
     revokedPermits,
     getTenantScope,
+    authorizeTarget,
+    recordDenial,
     getMfaState,
     platformSettings,
     validResidencyRegions,
@@ -124,19 +126,11 @@ export function registerTrustNetworkRoutes(app, ctx) {
   app.post('/api/passports/:id/probe', requireAuth, async (req, res) => {
     const existing = getVisibleRecord(passports, req, req.params.id);
     if (!existing) return res.status(404).json({ detail: 'Trust Passport not found' });
-    const rawProbeTarget = req.body?.target ? String(req.body.target).trim() : existing.domain;
+    const rawProbeTarget = readTarget(req.body?.target || existing.domain);
     const normalizedProbeUrl = /^https?:\/\//i.test(rawProbeTarget) ? rawProbeTarget : `https://${rawProbeTarget}/`;
-    const scope = getTenantScope(req);
-    const gate = checkScopeGate(normalizedProbeUrl, scope.doc);
+    const gate = authorizeTarget(req.tenant.tenant_id, normalizedProbeUrl);
     if (!gate.allowed) {
-      await appendAudit({
-        event: 'scope_gate_denied',
-        target: normalizedProbeUrl,
-        passport_id: existing.id,
-        reason: gate.reason,
-        tenant_id: req.tenant.tenant_id,
-        actor: req.tenant.tenant_id,
-      });
+      await recordDenial(req.tenant.tenant_id, normalizedProbeUrl, gate, { passport_id: existing.id });
       await commitWorkspaceChanges();
       return res.status(403).json({
         ok: false,
@@ -144,37 +138,45 @@ export function registerTrustNetworkRoutes(app, ctx) {
         mode: 'scope_gate_denied',
         reason: gate.reason,
         detail: gate.reason,
+        code: gate.code,
       });
     }
-    const allowLoopback = process.env.ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE === '1' && isLoopbackHost(gate.host);
-    const probeResult = await runSafeHeaderProbe(normalizedProbeUrl, { allowLoopback, scopeDoc: scope.doc, followRedirects: true });
+    if (gate.host !== existing.domain && !gate.host.endsWith(`.${existing.domain}`)) {
+      return res.status(400).json({ detail: `This passport is about ${existing.domain}; probe that host or one of its subdomains` });
+    }
+    const probeResult = await runSafeHeaderProbe(normalizedProbeUrl, {
+      allowLoopback: isLoopbackAllowed(gate.host),
+      scopeDoc: gate.scopeDoc,
+      followRedirects: true,
+    });
     if (probeResult.blocked) {
       await appendAudit({ event: 'passport_probe_blocked', target: existing.id, reason: probeResult.reason, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
       await commitWorkspaceChanges();
       return res.status(403).json(probeResult);
     }
-    const nextSignals = { ...existing.signals };
-    if (probeResult.mode === 'live_checked') {
-      nextSignals.recent_assessment = true;
+    let passport = existing;
+    if (probeResult.mode === 'live_checked') { // anything else says nothing about the vendor
+      passport = {
+        ...issuePassport({
+          id: existing.id,
+          orgName: existing.org_name,
+          domain: existing.domain,
+          category: existing.category,
+          country: existing.country,
+          residencyRegion: existing.residency_region,
+          frameworks: existing.frameworks,
+          signals: { ...existing.signals, recent_assessment: true },
+          lastProbe: probeResult,
+          expiresAt: existing.expires_at,
+          ownerNote: existing.owner_note,
+        }),
+        tenant_id: existing.tenant_id,
+      };
+      passports.set(passport.id, passport);
     }
-    const updated = issuePassport({
-      id: existing.id,
-      orgName: existing.org_name,
-      domain: existing.domain,
-      category: existing.category,
-      country: existing.country,
-      residencyRegion: existing.residency_region,
-      frameworks: existing.frameworks,
-      signals: nextSignals,
-      lastProbe: probeResult,
-      validDays: 90,
-      ownerNote: existing.owner_note,
-    });
-    const stored = { ...updated, tenant_id: existing.tenant_id || req.tenant.tenant_id };
-    passports.set(updated.id, stored);
-    await appendAudit({ event: 'passport_probed', target: updated.id, mode: probeResult.mode, headers_score: probeResult.headers_score, tenant_id: stored.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'passport_probed', target: existing.id, mode: probeResult.mode, headers_score: probeResult.headers_score, tenant_id: existing.tenant_id, actor: req.tenant.tenant_id });
     await commitWorkspaceChanges();
-    res.json({ probe: probeResult, passport: stored });
+    res.json({ probe: probeResult, passport });
   });
 
   app.delete('/api/passports/:id', requireAuth, async (req, res) => {
@@ -208,19 +210,24 @@ export function registerTrustNetworkRoutes(app, ctx) {
     const b = req.body || {};
     const testerName = String(b.tester_name || '').trim();
     const emergencyContact = String(b.emergency_contact || '').trim();
-    const hosts = Array.isArray(b.hosts)
-      ? b.hosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean)
-      : String(b.hosts || '').split(/[\n,]+/).map((h) => h.trim().toLowerCase()).filter(Boolean);
+    const hosts = readHostPatterns(Array.isArray(b.hosts) ? b.hosts : String(b.hosts || '').split(/[\n,]+/), 'hosts');
     if (!testerName) return res.status(400).json({ detail: 'Authorized tester name is required' });
     if (!hosts.length) return res.status(400).json({ detail: 'At least one authorized host/domain is required' });
+    if (hosts.length > 50) return res.status(400).json({ detail: 'One permit can name at most 50 hosts' });
     if (!emergencyContact) return res.status(400).json({ detail: 'Emergency stop contact is required' });
+    const scopeDoc = getTenantScope(req).doc;
+    const refused = hosts.map((host) => isHostAllowedInScope(host, scopeDoc)).find((check) => !check.allowed);
+    if (refused) {
+      return res.status(403).json({ detail: `A permit can only name hosts that the workspace scope authorizes. ${refused.reason}` });
+    }
     const permit = issueTestingPermit({
-      program: String(b.program || getTenantScope(req).doc?.program || 'Authorized Security Assessment').slice(0, 140),
+      program: String(b.program || scopeDoc.program || 'Authorized Security Assessment').slice(0, 140),
       issuedBy: String(b.issued_by || platformSettings.org_name || 'CISO Office').slice(0, 120),
       testerName: testerName.slice(0, 120),
       testerOrg: String(b.tester_org || 'Independent Researcher').slice(0, 120),
-      hosts: hosts.slice(0, 50),
+      hosts,
       validHours: Number(b.valid_hours) || 72,
+      notAfter: scopeDoc.expires_at ? Math.floor(Date.parse(scopeDoc.expires_at) / 1000) : undefined,
       rulesOfEngagement: String(b.rules_of_engagement || 'Non-destructive testing only. No DoS, no data exfiltration, stop immediately upon accessing sensitive PII.').slice(0, 600),
       emergencyContact: emergencyContact.slice(0, 160),
     });

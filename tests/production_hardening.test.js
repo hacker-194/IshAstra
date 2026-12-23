@@ -1,13 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { bootServer, startTarget, totpNow } from './helpers/server.js';
-
-async function boot(t, env) {
-  const server = await bootServer(env);
-  t.after(() => server.stop());
-  return server;
-}
+import { boot, startTarget, totpNow } from './helpers/server.js';
 
 // A second customer workspace, seen through its own approver key
 async function addWorkspace(api, tenantId) {
@@ -228,6 +222,7 @@ test('a finished assessment cannot be cancelled', async (t) => {
 
 test('no permit verifies after a workspace reset, revoked or not', async (t) => {
   const { api } = await boot(t);
+  await api('POST', '/api/scope', { include: ['app.example.test'] });
   const issue = async () => (await api('POST', '/api/permits', { tester_name: 'Tess', hosts: ['app.example.test'], emergency_contact: 'soc@example.test' })).json;
   const [revoked, live] = [await issue(), await issue()];
   await api('POST', `/api/permits/${revoked.id}/revoke`);

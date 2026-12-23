@@ -93,3 +93,10 @@ export async function bootServer(extraEnv = {}) {
     },
   };
 }
+
+// The same, stopped when the test ends
+export async function boot(t, env) {
+  const server = await bootServer(env);
+  t.after(() => server.stop());
+  return server;
+}

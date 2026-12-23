@@ -61,3 +61,9 @@ test('loadScopeFromFile fails closed with no default scope file and loads explic
   const missing = loadScopeFromFile(ROOT_DIR, 'non-existent-scope-999.json');
   assert.equal(missing.doc, null);
 });
+
+test('an empty port list means the default web ports, not every port', () => {
+  const scope = { include: ['app.example.test'], allowed_ports: [] };
+  assert.equal(checkScopeGate('https://app.example.test/', scope).allowed, true);
+  assert.equal(checkScopeGate('https://app.example.test:22/', scope).allowed, false);
+});

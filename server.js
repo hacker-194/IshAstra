@@ -3,6 +3,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { STATUS_CODES } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import {
@@ -38,12 +40,14 @@ import {
 import { createRateLimiter } from './lib/rate_limit.js';
 import {
   ADAPTER_LIST,
+  CI_THRESHOLDS,
   PROFILE_TIME_BUDGETS,
   PROFILES,
   SLA_DAYS,
   buildCiSummary,
   buildSarifReport,
   evaluateAdapterRuns,
+  evaluateCiGate,
   synthesizeRawFindings,
 } from './lib/adapters.js';
 import {
@@ -62,7 +66,6 @@ import {
   appendAuditTransactional,
   bumpClusterRevision,
   clearCollection,
-  clearRevokedPermits,
   deleteRecord,
   getAllState,
   getClusterRevision,
@@ -141,6 +144,7 @@ const activeScope = loadScopeFromFile(__dirname);
 
 
 const nowEpoch = () => Math.floor(Date.now() / 1000);
+const httpError = (status, message, code) => Object.assign(new Error(message), { status, expose: true, code });
 const slugify = (text) =>
   String(text || '')
     .toLowerCase()
@@ -267,8 +271,9 @@ const platformSettings = {
   retest_credits: 5,
 };
 
+const SCHEDULE_SECONDS = { hourly: 3600, daily: 86400, weekly: 604800 };
 const scheduleSettings = {
-  enabled: true,
+  enabled: false,
   frequency: 'daily',
   profile: 'quick-evidence',
   last_run_at: null,
@@ -330,7 +335,6 @@ const errorMonitor = createErrorMonitor({
 
 const QUEUE_FILE_PATH = dbActive ? null : resolveQueueFilePath();
 const runningJobControllers = new Map();
-let startupRecoveryStarted = false;
 
 function evictOldestAuditEntryIfNeeded() {
   while (auditLogs.length > AUDIT_MEMORY_LIMIT) {
@@ -464,6 +468,8 @@ async function hydrateWorkspaceSnapshot() {
       inAuditQueue(reloadAuditLog),
     ]);
 
+    // Releases up to 4.0.2 stored "enabled" for a schedule nobody had saved and that never ran.
+    if (stateObj.schedule_settings && !stateObj.schedule_settings.next_run_at) stateObj.schedule_settings.enabled = false;
     for (const [name, value] of Object.entries(singletons)) {
       const changedHere = savedSingletons.has(name) && savedSingletons.get(name) !== JSON.stringify(value);
       if (changedHere) continue; // a request in progress is about to save it
@@ -995,7 +1001,30 @@ function resolveJobScopeDoc(tenantId, policyId, fallbackSnapshot = null) {
   };
 }
 
-async function runPreparedAssessment({ jobId, scopeDoc, allowLoopback, trigger = 'manual' }) {
+function finishJob(job, state, verdict) {
+  jobs.set(job.id, Object.assign(job, { state, verdict, updated_at: nowEpoch(), finished_at: nowEpoch() }));
+}
+
+// Keeps trying: a job that a database outage leaves "running" would be scanned again after the next restart.
+async function saveFailedJob(jobId, reason) {
+  for (let job = jobs.get(jobId); job && job.state !== 'cancelled'; job = jobs.get(jobId)) {
+    finishJob(job, 'failed', reason);
+    const saved = await commitWorkspaceChanges().then(() => true, () => false);
+    if (saved || isShuttingDown) return;
+    await sleep(3000);
+  }
+}
+
+async function runPreparedAssessment(options) {
+  try {
+    return await scanAndRecord(options);
+  } catch (err) {
+    void ownDbWrites.run([], () => saveFailedJob(options.jobId, err?.message || 'Assessment failed'));
+    throw err;
+  }
+}
+
+async function scanAndRecord({ jobId, scopeDoc, allowLoopback, trigger = 'manual' }) {
   const existing = jobs.get(jobId);
   if (!existing || existing.state === 'cancelled') {
     return { job: existing || null, chainHash: null };
@@ -1160,9 +1189,7 @@ async function runPreparedAssessment({ jobId, scopeDoc, allowLoopback, trigger =
         tenant_id: tenantId,
       });
     } catch {
-      const err = new Error('Audit ledger write failed after assessment; integrity gate tripped.');
-      err.status = 503;
-      throw err;
+      throw httpError(503, 'Audit ledger write failed after assessment; integrity gate tripped.');
     }
   }
   await commitWorkspaceChanges();
@@ -1171,21 +1198,8 @@ async function runPreparedAssessment({ jobId, scopeDoc, allowLoopback, trigger =
 }
 
 function runAssessmentInBackground(options) {
-  setImmediate(() => ownDbWrites.run([], async () => {
-    try {
-      await runPreparedAssessment(options);
-    } catch (err) {
-      console.error(`[JobQueue] Background job ${options.jobId} failed:`, err?.message || err);
-      const job = jobs.get(options.jobId);
-      if (!job || job.state === 'cancelled') return;
-      job.state = 'failed';
-      job.verdict = err?.message || 'Assessment failed';
-      job.updated_at = nowEpoch();
-      job.finished_at = nowEpoch();
-      jobs.set(job.id, job);
-      await commitWorkspaceChanges().catch((e) => console.error(`[JobQueue] Could not save failed job ${job.id}:`, e.message));
-    }
-  }));
+  setImmediate(() => ownDbWrites.run([], () => runPreparedAssessment(options)
+    .catch((err) => console.error(`[JobQueue] Background job ${options.jobId} failed:`, err?.message || err))));
 }
 
 async function executeAssessmentCore({
@@ -1199,15 +1213,9 @@ async function executeAssessmentCore({
 }) {
   const tenantId = tenant?.tenant_id || DEFAULT_TENANT_ID;
   const targetClean = String(target || '').trim();
-  if (!targetClean) {
-    const err = new Error('Target cannot be empty');
-    err.status = 400;
-    throw err;
-  }
-  if (!PROFILES[profile]) {
-    const err = new Error(`Unknown profile '${profile}'; choose from ${Object.keys(PROFILES).sort().join(', ')}`);
-    err.status = 400;
-    throw err;
+  if (!targetClean) throw httpError(400, 'Target cannot be empty');
+  if (!Object.hasOwn(PROFILES, profile)) {
+    throw httpError(400, `Unknown profile '${profile}'; choose from ${Object.keys(PROFILES).sort().join(', ')}`);
   }
 
   let scopeDoc = tenantId === DEFAULT_TENANT_ID ? activeScope.doc : tenantScopes.get(tenantId)?.doc;
@@ -1215,9 +1223,7 @@ async function executeAssessmentCore({
   if (policyId) {
     const pol = policies.get(String(policyId));
     if (!pol || (!tenant?.admin && pol.tenant_id !== tenantId)) {
-      const err = new Error('Unknown policy');
-      err.status = 404;
-      throw err;
+      throw httpError(404, 'Unknown policy');
     }
     if (pol.status === 'revoked') {
       await appendAudit({
@@ -1229,9 +1235,7 @@ async function executeAssessmentCore({
         tenant_id: tenantId,
       });
       await commitWorkspaceChanges();
-      const err = new Error('Policy has been revoked');
-      err.status = 403;
-      throw err;
+      throw httpError(403, 'Policy has been revoked');
     }
     const narrowed = narrowScopeWithPolicy(scopeDoc, pol);
     if (!narrowed.ok) {
@@ -1244,9 +1248,7 @@ async function executeAssessmentCore({
         tenant_id: tenantId,
       });
       await commitWorkspaceChanges();
-      const err = new Error(narrowed.reason);
-      err.status = 403;
-      throw err;
+      throw httpError(403, narrowed.reason);
     }
     scopeDoc = narrowed.scopeDoc;
     scopeSource = pol.policy_id;
@@ -1268,9 +1270,7 @@ async function executeAssessmentCore({
       actor: tenantId,
     });
     await commitWorkspaceChanges();
-    const err = new Error(`Plan target limit reached (${entitlements.max_targets}). Upgrade to add more targets.`);
-    err.status = 402;
-    throw err;
+    throw httpError(402, `Plan target limit reached (${entitlements.max_targets}). Upgrade to add more targets.`);
   }
 
   const gate = checkScopeGate(targetClean, scopeDoc);
@@ -1283,9 +1283,7 @@ async function executeAssessmentCore({
       tenant_id: tenantId,
     });
     await commitWorkspaceChanges();
-    const err = new Error(gate.reason);
-    err.status = 403;
-    throw err;
+    throw httpError(403, gate.reason);
   }
 
   if (process.env.ISHASTRA_REQUIRE_APPROVAL === '1') {
@@ -1305,10 +1303,7 @@ async function executeAssessmentCore({
         tenant_id: tenantId,
       });
       await commitWorkspaceChanges();
-      const err = new Error(match.reason);
-      err.status = 403;
-      err.code = 'APPROVAL_REQUIRED';
-      throw err;
+      throw httpError(403, match.reason, 'APPROVAL_REQUIRED');
     }
   }
 
@@ -1330,9 +1325,7 @@ async function executeAssessmentCore({
       tenant_id: tenantId,
     });
   } catch {
-    const err = new Error('Audit logging unavailable; assessment refused fail-closed before outbound connection.');
-    err.status = 503;
-    throw err;
+    throw httpError(503, 'Audit logging unavailable; assessment refused fail-closed before outbound connection.');
   }
 
   const created = nowEpoch();
@@ -1375,23 +1368,22 @@ async function executeAssessmentCore({
 }
 
 async function resumeDurableJobsOnStartup() {
-  if (startupRecoveryStarted) return;
-  startupRecoveryStarted = true;
-  if (dbActive) {
-    await ensureDbHydrated().catch(() => null);
+  // After a host reboot PostgreSQL may start later than this process.
+  while (dbActive && needsReload && !isShuttingDown) {
+    await ensureDbHydrated().catch(() => sleep(3000));
   }
-  const recoverable = findRecoverableJobs(jobs);
-  for (const job of recoverable) {
+  for (const job of findRecoverableJobs(jobs)) {
+    if (Number(job.attempt || 0) >= 3) { // otherwise a job that crashes the process does so after every restart
+      finishJob(job, 'failed', `Stopped after ${job.attempt} interrupted attempts.`);
+      await commitWorkspaceChanges();
+      continue;
+    }
     const resolvedScope = resolveJobScopeDoc(job.tenant_id || DEFAULT_TENANT_ID, job.policy_id, job.scope_snapshot || null);
     const gate = resolvedScope.ok
       ? checkScopeGate(job.target, resolvedScope.scopeDoc)
       : { allowed: false, reason: resolvedScope.reason };
     if (!gate.allowed) {
-      job.state = 'cancelled';
-      job.updated_at = nowEpoch();
-      job.finished_at = nowEpoch();
-      job.verdict = `Cancelled on restart recovery: ${gate.reason}`;
-      jobs.set(job.id, job);
+      finishJob(job, 'cancelled', `Cancelled on restart recovery: ${gate.reason}`);
       await appendAudit({
         event: 'scope_gate_denied',
         job: job.id,
@@ -1414,11 +1406,7 @@ async function resumeDurableJobsOnStartup() {
         tenant_id: job.tenant_id || DEFAULT_TENANT_ID,
       });
     } catch {
-      job.state = 'failed';
-      job.updated_at = nowEpoch();
-      job.finished_at = nowEpoch();
-      job.verdict = 'Refused restart recovery fail-closed: audit ledger unavailable.';
-      jobs.set(job.id, job);
+      finishJob(job, 'failed', 'Refused restart recovery fail-closed: audit ledger unavailable.');
       continue;
     }
 
@@ -1432,7 +1420,15 @@ async function resumeDurableJobsOnStartup() {
   }
 }
 
-async function runScheduledScanJobInternal() {
+const nextScheduledRun = (from) => (scheduleSettings.enabled ? from + SCHEDULE_SECONDS[scheduleSettings.frequency] : null);
+const isScheduleDue = () => Boolean(scheduleSettings.enabled && scheduleSettings.next_run_at && nowEpoch() >= scheduleSettings.next_run_at);
+
+async function scanScheduledTargets() {
+  const startedAt = nowEpoch();
+  scheduleSettings.last_run_at = startedAt;
+  scheduleSettings.next_run_at = nextScheduledRun(startedAt);
+  await commitWorkspaceChanges(); // before the scans, so that neither the timer nor another instance starts them again
+
   const adminTenant = tenants.get(DEFAULT_TENANT_ID) || { tenant_id: DEFAULT_TENANT_ID, tier: 'unlimited', admin: true };
   const candidateTargets = new Set();
   for (const asset of assets.values()) {
@@ -1453,7 +1449,6 @@ async function runScheduledScanJobInternal() {
   }
 
   const results = [];
-  const startedAt = nowEpoch();
   for (const target of candidateTargets) {
     try {
       const { job } = await executeAssessmentCore({
@@ -1468,9 +1463,6 @@ async function runScheduledScanJobInternal() {
     }
   }
 
-  const intervalSeconds = scheduleSettings.frequency === 'hourly' ? 3600 : scheduleSettings.frequency === 'weekly' ? 604800 : 86400;
-  scheduleSettings.last_run_at = startedAt;
-  scheduleSettings.next_run_at = startedAt + intervalSeconds;
   scheduleSettings.last_summary = {
     executed_at: startedAt,
     target_count: candidateTargets.size,
@@ -1481,11 +1473,11 @@ async function runScheduledScanJobInternal() {
   return scheduleSettings.last_summary;
 }
 
-async function runScheduledScanJob() {
-  if (!dbActive) {
-    return runScheduledScanJobInternal();
-  }
-  const locked = await withSchedulerLock(() => runScheduledScanJobInternal());
+async function runScheduledScanJob({ onlyIfDue = false } = {}) {
+  const locked = await withSchedulerLock(async () => {
+    await ensureDbHydrated({ checkRevision: true }); // another instance may just have finished this run
+    return onlyIfDue && !isScheduleDue() ? null : scanScheduledTargets();
+  });
   if (!locked.acquired) {
     return {
       skipped: true,
@@ -1501,8 +1493,8 @@ async function runScheduledScanJob() {
 
 if (!process.env.ISHASTRA_NO_LISTEN) {
   setInterval(() => {
-    if (scheduleSettings.enabled && scheduleSettings.next_run_at && nowEpoch() >= scheduleSettings.next_run_at) {
-      ownDbWrites.run([], runScheduledScanJob).catch((err) => console.error('[Schedule] Auto-run error:', err.message));
+    if (isScheduleDue()) {
+      ownDbWrites.run([], () => runScheduledScanJob({ onlyIfDue: true })).catch((err) => console.error('[Schedule] Auto-run error:', err.message));
     }
   }, 60000);
 }
@@ -1540,6 +1532,7 @@ app.use((req, res, next) => {
   }
   const incomingReqId = String(req.get('x-request-id') || '').trim();
   const safeReqId = /^[a-zA-Z0-9._:-]{1,64}$/.test(incomingReqId) ? incomingReqId : crypto.randomUUID();
+  req.requestId = safeReqId;
   res.setHeader('X-Request-ID', safeReqId);
   if (req.path.startsWith('/api') || req.path.startsWith('/auth')) {
     res.setHeader('Cache-Control', 'no-store');
@@ -1551,7 +1544,7 @@ app.use((req, res, next) => {
 const apiRateLimiter = createRateLimiter({
   windowMs: 60_000,
   max: Number(process.env.ISHASTRA_RATE_LIMIT_MAX || 300),
-  skip: (req) => req.path === '/api/health' || req.path === '/api/ready',
+  skip: (req) => req.path === '/health' || req.path === '/ready', // relative to the /api mount point
 });
 const burstRateLimiter = createRateLimiter({
   windowMs: 60_000,
@@ -1612,46 +1605,41 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+// Probes come every few seconds, so they share one check of the complete audit log per minute.
+let auditCheck = null;
+function recentAuditCheck() {
+  if (!auditCheck || Date.now() >= auditCheck.reuseUntil) {
+    const check = { reuseUntil: Infinity, result: verifyAuditChainAsync() };
+    check.result.then(() => { check.reuseUntil = Date.now() + 60_000; }, () => { check.reuseUntil = 0; });
+    auditCheck = check;
+  }
+  return auditCheck.result;
+}
+
 app.get('/api/ready', async (_req, res) => {
-  if (isShuttingDown) {
-    return res.status(503).json({
-      ready: false,
-      status: 'draining',
-      database: false,
-      storage: dbActive ? 'postgresql' : 'in-memory',
-      cloud_persistence: dbActive,
-      audit_chain: false,
-    });
-  }
-
-  let dbPing = true;
-  if (dbActive) {
-    dbPing = await pingDatabase(3000);
-    if (dbPing) {
-      try {
-        await ensureDbHydrated({ checkRevision: true });
-      } catch (err) {
-        console.error('[Ready] DB hydration check failed:', err?.message || err);
-        dbPing = false;
-      }
+  let database = !isShuttingDown;
+  let chain = { valid: false };
+  try {
+    database &&= await pingDatabase(3000);
+    if (database) {
+      await ensureDbHydrated({ checkRevision: true });
+      chain = await recentAuditCheck();
     }
+  } catch (err) {
+    console.error('[Ready] Database check failed:', err?.message || err);
+    database = false;
   }
-
-  const chain = await verifyAuditChainAsync();
-  const isReady = Boolean(dbPing && chain.valid);
-  return res.status(isReady ? 200 : 503).json({
-    ready: isReady,
-    status: isReady ? 'ready' : 'degraded',
-    database: dbPing,
-    database_ping: dbActive ? dbPing : null,
+  const ready = database && chain.valid;
+  res.status(ready ? 200 : 503).json({
+    ready,
+    status: isShuttingDown ? 'draining' : ready ? 'ready' : 'degraded',
+    database,
     storage: dbActive ? 'postgresql' : 'in-memory',
     cloud_persistence: dbActive,
     cluster_revision: dbActive ? localClusterRev : null,
     audit_chain: chain.valid,
     audit_total_seq: chain.total_seq ?? auditSeq,
     audit_verification_source: chain.source,
-    scope_configured: Boolean(activeScope.doc) || tenantScopes.size > 0,
-    mfa_enabled: getMfaState(DEFAULT_TENANT_ID).enabled,
     residency_region: platformSettings.residency_region,
   });
 });
@@ -1800,6 +1788,15 @@ app.get('/api/scope', requireAuth, (req, res) => {
   });
 });
 
+// Refuses what it cannot read: dropping it would leave an empty list, which opens the default ports.
+function readPorts(raw, fallback) {
+  const ports = [raw ?? []].flat().map(Number);
+  if (ports.some((n) => !Number.isInteger(n) || n < 1 || n > 65535)) {
+    throw httpError(400, 'allowed_ports must be whole numbers from 1 to 65535');
+  }
+  return ports.length ? ports : fallback;
+}
+
 app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), async (req, res) => {
   const b = req.body || {};
   const include = Array.isArray(b.include) ? b.include.map((s) => String(s).trim()).filter(Boolean) : [];
@@ -1807,9 +1804,7 @@ app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), 
     return res.status(400).json({ detail: 'Scope must include at least one authorized host pattern' });
   }
   const exclude = Array.isArray(b.exclude) ? b.exclude.map((s) => String(s).trim()).filter(Boolean) : [];
-  const allowedPorts = Array.isArray(b.allowed_ports) && b.allowed_ports.length
-    ? b.allowed_ports.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 65535)
-    : [80, 443];
+  const allowedPorts = readPorts(b.allowed_ports, [80, 443]);
 
   let expiresAt = null;
   if (b.expires_at) {
@@ -1931,29 +1926,25 @@ app.get('/api/assess', requireAuth, (req, res) => {
 });
 
 const runAssessment = async (req, res) => {
-  try {
-    const asyncMode = req.body?.async === true || String(req.query.async || '') === '1';
-    const result = await executeAssessmentCore({
-      target: req.body?.target,
-      profile: req.body?.profile || 'quick-evidence',
-      tenant: req.tenant,
-      policyId: req.body?.policy_id,
-      priority: req.body?.priority || 'normal',
-      trigger: 'manual',
-      asyncMode,
+  const asyncMode = req.body?.async === true || String(req.query.async || '') === '1';
+  const result = await executeAssessmentCore({
+    target: req.body?.target,
+    profile: String(req.body?.profile || 'quick-evidence'),
+    tenant: req.tenant,
+    policyId: req.body?.policy_id,
+    priority: req.body?.priority || 'normal',
+    trigger: 'manual',
+    asyncMode,
+  });
+  if (asyncMode) {
+    return res.status(202).json({
+      ...result.job,
+      async: true,
+      poll_url: `/api/assess/${result.job.id}`,
+      audit_chain_hash: result.chainHash,
     });
-    if (asyncMode) {
-      return res.status(202).json({
-        ...result.job,
-        async: true,
-        poll_url: `/api/assess/${result.job.id}`,
-        audit_chain_hash: result.chainHash,
-      });
-    }
-    return res.status(201).json({ ...result.job, audit_chain_hash: result.chainHash });
-  } catch (err) {
-    res.status(err.status || 500).json({ detail: err.message, ...(err.code ? { code: err.code } : {}) });
   }
+  return res.status(201).json({ ...result.job, audit_chain_hash: result.chainHash });
 };
 
 app.get('/api/schedules', requireAuth, (req, res) => {
@@ -1974,14 +1965,9 @@ app.post('/api/schedules', requireAuth, async (req, res) => {
   if (!isAdmin(req)) return res.status(403).json({ detail: 'Only platform administrators can configure continuous schedules' });
   const { enabled, frequency, profile } = req.body || {};
   if (typeof enabled === 'boolean') scheduleSettings.enabled = enabled;
-  if (frequency && ['hourly', 'daily', 'weekly'].includes(frequency)) {
-    scheduleSettings.frequency = frequency;
-  }
-  if (profile && PROFILES[profile]) {
-    scheduleSettings.profile = profile;
-  }
-  const intervalSeconds = scheduleSettings.frequency === 'hourly' ? 3600 : scheduleSettings.frequency === 'weekly' ? 604800 : 86400;
-  scheduleSettings.next_run_at = scheduleSettings.enabled ? nowEpoch() + intervalSeconds : null;
+  if (Object.hasOwn(SCHEDULE_SECONDS, frequency)) scheduleSettings.frequency = frequency;
+  if (Object.hasOwn(PROFILES, profile)) scheduleSettings.profile = profile;
+  scheduleSettings.next_run_at = nextScheduledRun(nowEpoch());
   await appendAudit({
     event: 'schedule_configured',
     enabled: scheduleSettings.enabled,
@@ -1995,20 +1981,16 @@ app.post('/api/schedules', requireAuth, async (req, res) => {
 });
 
 app.post('/api/schedules/run', requireAuth, requireAdmin, async (req, res) => {
-  try {
-    const summary = await runScheduledScanJob();
-    await appendAudit({
-      event: 'schedule_manual_trigger',
-      target_count: summary.target_count,
-      success_count: summary.success_count,
-      actor: req.tenant.tenant_id,
-      tenant_id: req.tenant.tenant_id,
-    });
-    await commitWorkspaceChanges();
-    res.json({ success: true, summary });
-  } catch (err) {
-    res.status(500).json({ detail: err.message });
-  }
+  const summary = await runScheduledScanJob();
+  await appendAudit({
+    event: 'schedule_manual_trigger',
+    target_count: summary.target_count,
+    success_count: summary.success_count,
+    actor: req.tenant.tenant_id,
+    tenant_id: req.tenant.tenant_id,
+  });
+  await commitWorkspaceChanges();
+  res.json({ success: true, summary });
 });
 
 app.post('/api/ci/gate', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), async (req, res) => {
@@ -2016,9 +1998,10 @@ app.post('/api/ci/gate', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN),
   const profile = String(req.body?.profile || 'quick-evidence').trim();
   const failOn = String(req.body?.fail_on || 'high').toLowerCase();
 
-  if (!target) return res.status(400).json({ detail: 'Target cannot be empty' });
-
   try {
+    if (!Object.hasOwn(CI_THRESHOLDS, failOn)) {
+      throw httpError(400, `Unknown fail_on '${failOn}'; choose from ${Object.keys(CI_THRESHOLDS).join(', ')}`);
+    }
     const { job, chainHash } = await executeAssessmentCore({
       target,
       profile,
@@ -2028,45 +2011,14 @@ app.post('/api/ci/gate', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN),
       trigger: 'ci_gate',
     });
 
-    const findingsList = job.findings || [];
-    const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
-    for (const f of findingsList) {
-      const sev = String(f.severity || 'info').toLowerCase();
-      if (counts[sev] !== undefined) counts[sev]++;
-      else counts.info++;
-    }
-
-    let gateFailed = false;
-    let failureReason = null;
-    if (failOn === 'critical') {
-      if (counts.critical > 0) {
-        gateFailed = true;
-        failureReason = `Detected ${counts.critical} critical severity finding(s)`;
-      }
-    } else if (failOn === 'high') {
-      if (counts.critical > 0 || counts.high > 0) {
-        gateFailed = true;
-        failureReason = `Detected ${counts.critical} critical and ${counts.high} high severity finding(s)`;
-      }
-    } else if (failOn === 'medium') {
-      if (counts.critical > 0 || counts.high > 0 || counts.medium > 0) {
-        gateFailed = true;
-        failureReason = `Detected ${counts.critical} critical, ${counts.high} high, and ${counts.medium} medium finding(s)`;
-      }
-    } else if (failOn === 'any') {
-      if (findingsList.length > 0) {
-        gateFailed = true;
-        failureReason = `Detected ${findingsList.length} total finding(s) under zero-tolerance gate`;
-      }
-    }
-
-    const sarifPayload = toSarif(job);
+    const { verdict, reason, counts } = evaluateCiGate(job, failOn);
 
     await appendAudit({
       event: 'ci_gate_evaluated',
       target,
       job_id: job.id,
-      passed: !gateFailed,
+      passed: verdict === 'pass',
+      verdict,
       fail_on: failOn,
       counts,
       actor: req.tenant.tenant_id,
@@ -2074,29 +2026,26 @@ app.post('/api/ci/gate', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN),
     });
     await commitWorkspaceChanges();
 
-    return res.status(gateFailed ? 422 : 200).json({
-      passed: !gateFailed,
-      exit_code: gateFailed ? 1 : 0,
-      reason: failureReason || 'Security gate passed all configured policy thresholds.',
+    return res.status(verdict === 'pass' ? 200 : 422).json({
+      passed: verdict === 'pass',
+      exit_code: { pass: 0, fail: 1, inconclusive: 2 }[verdict],
+      reason,
       fail_on: failOn,
       target,
       job_id: job.id,
       profile: job.profile,
       state: job.state,
       counts,
-      findings_count: findingsList.length,
-      findings: findingsList,
-      sarif: sarifPayload,
+      findings_count: job.findings.length,
+      findings: job.findings,
+      sarif: toSarif(job),
       sarif_url: `/api/assess/${job.id}/sarif`,
       audit_chain_hash: chainHash,
       evaluated_at: new Date().toISOString(),
     });
   } catch (err) {
-    return res.status(err.status || 500).json({
-      passed: false,
-      exit_code: 2,
-      detail: err.message,
-    });
+    if (!err.expose) throw err;
+    return res.status(err.status).json({ passed: false, exit_code: 2, detail: err.message });
   }
 });
 
@@ -2166,11 +2115,10 @@ app.post('/api/assessments', requireAuth, requirePermission(PERMISSIONS.ASSESS_R
 app.post('/api/assess/:jobId/cancel', requireAuth, async (req, res) => {
   const job = getVisibleRecord(jobs, req, req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
-  job.state = 'cancelled';
-  job.updated_at = nowEpoch();
-  job.finished_at = nowEpoch();
-  job.verdict = 'Assessment cancelled by operator request.';
-  jobs.set(job.id, job);
+  if (!['queued', 'running'].includes(job.state)) {
+    return res.status(409).json({ detail: `This assessment is already ${job.state}` });
+  }
+  finishJob(job, 'cancelled', 'Assessment cancelled by operator request.');
   const controller = runningJobControllers.get(job.id);
   if (controller && !controller.signal.aborted) {
     controller.abort(new DOMException('Cancelled by operator', 'AbortError'));
@@ -2365,8 +2313,7 @@ app.post('/api/policies', requireAuth, requirePermission(PERMISSIONS.POLICY_WRIT
     expiresAt = new Date(parsedExp).toISOString();
   }
   const cfg = body.config && typeof body.config === 'object' ? body.config : {};
-  const rawPorts = Array.isArray(body.allowed_ports) ? body.allowed_ports : (Array.isArray(cfg.allowed_ports) ? cfg.allowed_ports : [80, 443]);
-  const allowedPorts = rawPorts.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 65535);
+  const allowedPorts = readPorts(body.allowed_ports ?? cfg.allowed_ports, [80, 443]);
   const policy = {
     policy_id: id,
     tenant_id: isAdmin(req) && body.tenant ? String(body.tenant) : req.tenant.tenant_id,
@@ -2403,15 +2350,14 @@ app.patch('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS.
   const policy = getVisibleRecord(policies, req, req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   const b = req.body || {};
+  const allowedPorts = readPorts(b.allowed_ports, policy.allowed_ports);
   if (typeof b.name === 'string') policy.name = b.name.trim();
   if (typeof b.tier === 'string') policy.tier = b.tier.trim();
   if (typeof b.description === 'string') policy.description = b.description;
   if (b.config && typeof b.config === 'object') policy.config = b.config;
   if (Array.isArray(b.include)) policy.include = b.include;
   if (Array.isArray(b.exclude)) policy.exclude = b.exclude;
-  if (Array.isArray(b.allowed_ports)) {
-    policy.allowed_ports = b.allowed_ports.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 65535);
-  }
+  policy.allowed_ports = allowedPorts;
   if (b.expires_at !== undefined) {
     if (b.expires_at === null || b.expires_at === '') {
       delete policy.expires_at;
@@ -2690,12 +2636,11 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
     approvals,
     domainVerifications,
   ];
-  for (const col of resetCollections) col.clear();
-  revokedPermits.clear();
-  if (dbActive) {
-    trackDbWrite(clearRevokedPermits());
-    await flushDbWrites();
+  for (const id of permits.keys()) { // a signed permit outlives its record, so it has to be revoked as well
+    revokedPermits.add(id);
+    if (dbActive) trackDbWrite(saveRevokedPermit(id));
   }
+  for (const col of resetCollections) col.clear();
   platformSettings.retest_credits = 5;
   await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
@@ -2736,13 +2681,7 @@ app.get('/sitemap.xml', (req, res) => {
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${origin}/</loc>\n    <changefreq>weekly</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`);
 });
 
-app.get('/favicon.ico', (_req, res) => {
-  const icoPath = path.join(PUBLIC_DIR, 'favicon.ico');
-  if (fs.existsSync(icoPath)) {
-    return res.sendFile(icoPath);
-  }
-  return res.sendFile(path.join(PUBLIC_DIR, 'favicon.svg'));
-});
+app.get('/favicon.ico', (_req, res) => res.sendFile('favicon.ico', { root: PUBLIC_DIR }));
 
 app.use('/static', express.static(PUBLIC_DIR, { etag: true, maxAge: '1h', index: false }));
 
@@ -2758,23 +2697,25 @@ app.use((req, res) => {
   return res.status(404).json({ detail: 'Not found' });
 });
 
-app.use((err, req, res, _next) => {
-  if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
-    return res.status(400).json({ detail: 'Invalid JSON request body' });
-  }
-  if (err?.type === 'entity.too.large') {
-    return res.status(413).json({ detail: 'Request payload exceeds 2MB limit' });
-  }
+const BODY_ERRORS = {
+  'entity.parse.failed': 'Invalid JSON request body',
+  'entity.too.large': 'Request payload exceeds 2MB limit',
+};
+
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err); // Express then closes the half-sent response
+  const status = err?.status >= 400 && err.status < 600 && (err.status < 500 || err.expose) ? err.status : 500;
+  const detail = BODY_ERRORS[err?.type] || (err?.expose ? err.message : STATUS_CODES[status]);
+  if (status < 500) return res.status(status).json({ detail, ...(err.code ? { code: err.code } : {}) });
   errorMonitor.record(err, {
     source: 'express',
-    status: err?.status || 500,
+    status,
     route: req?.originalUrl || req?.path || null,
     method: req?.method || null,
     request_id: req?.requestId || null,
     tenant_id: req?.tenant?.tenant_id || null,
   });
-  if (err?.status === 503 && err.expose) return res.status(503).json({ detail: err.message });
-  return res.status(500).json({ detail: 'Internal server error' });
+  return res.status(status).json({ detail });
 });
 
 export { app };
@@ -2799,10 +2740,11 @@ async function gracefulShutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
   console.log(`[IshAstra] ${signal} received; draining connections and flushing persistence...`);
+  const exitCode = signal === 'UNCAUGHT_EXCEPTION' ? 1 : 0; // so that a crash looks like one to the supervisor
 
   const forceExitTimer = setTimeout(() => {
     console.warn('[IshAstra] Shutdown drain deadline reached; exiting.');
-    process.exit(0);
+    process.exit(exitCode);
   }, 8000);
   forceExitTimer.unref();
 
@@ -2826,7 +2768,7 @@ async function gracefulShutdown(signal) {
   while (pendingDbWrites.size > 0) await Promise.all(pendingDbWrites);
   await closePool();
   clearTimeout(forceExitTimer);
-  process.exit(0);
+  process.exit(exitCode);
 }
 
 if (!process.env.ISHASTRA_NO_LISTEN) {

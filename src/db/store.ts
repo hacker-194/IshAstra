@@ -282,15 +282,6 @@ export async function saveRevokedPermit(
   }
 }
 
-export async function clearRevokedPermits(): Promise<void> {
-  if (!db) return;
-  try {
-    await db.delete(revokedPermitIds);
-  } catch (error) {
-    throw sanitizeDbError('clearRevokedPermits', error);
-  }
-}
-
 export async function getClusterRevision(): Promise<number> {
   if (!db) return 0;
   try {

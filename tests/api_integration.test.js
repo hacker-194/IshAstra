@@ -91,7 +91,7 @@ test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI sum
     const sarif = await (await fetch(`${baseUrl}${job.sarif_url}`, { headers: authHeaders })).json();
     assert.equal(sarif.version, '2.1.0');
     const ci = await (await fetch(`${baseUrl}${job.ci_check_url}`, { headers: authHeaders })).json();
-    assert.ok(['pass', 'fail'].includes(ci.ci_gate));
+    assert.equal(ci.ci_gate, 'inconclusive', 'no check reached this host');
 
     // 4. SIEM Audit Export (NDJSON + CEF) and cryptographic chain verification
     const ndjsonRes = await fetch(`${baseUrl}/api/audit/export?format=ndjson`, { headers: authHeaders });

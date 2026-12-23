@@ -1,3 +1,4 @@
+import { recordFinding } from '../lib/findings.js';
 import { importScannerResults } from '../lib/importers.js';
 
 const VALID_RETEST_OUTCOMES = new Set(['still_open', 'verified_fixed', 'risk_accepted', 'false_positive']);
@@ -24,27 +25,10 @@ export function registerImportRoutes(app, ctx) {
       return res.status(parsed.status).json({ detail: parsed.detail });
     }
 
-    let created = 0;
-    let updated = 0;
-    const changed = [];
-    for (const item of parsed.items) {
-      const existing = findings.get(item.fingerprint);
-      if (existing && existing.tenant_id !== req.tenant.tenant_id) {
-        continue;
-      }
-      if (existing) {
-        existing.evidence = item.evidence;
-        existing.evidence_hash = item.evidence_hash;
-        existing.source_file_sha256 = item.source_file_sha256;
-        existing.updated_at = nowEpoch();
-        changed.push([existing.fingerprint, existing]);
-        updated += 1;
-      } else {
-        changed.push([item.fingerprint, item]);
-        created += 1;
-      }
-    }
-    findings.setMany(changed);
+    const updated = parsed.items.filter((item) => findings.has(item.fingerprint)).length;
+    const created = parsed.count - updated;
+    const items = parsed.items.map((item) => recordFinding(findings.get(item.fingerprint), item, nowEpoch()));
+    findings.setMany(items.map((item) => [item.fingerprint, item]));
 
     await appendAudit({
       event: 'scanner_results_imported',
@@ -64,7 +48,7 @@ export function registerImportRoutes(app, ctx) {
       imported: parsed.count,
       created,
       updated,
-      items: parsed.items,
+      items,
     });
   });
 

@@ -15,10 +15,19 @@ import {
   verifyComplianceAccuracy,
 } from './lib/compliance.js';
 import { verifyMfaCode } from './lib/mfa.js';
-import { checkScopeGate, isLoopbackHost, loadScopeFromFile, narrowScopeWithPolicy } from './lib/scope_gate.js';
+import {
+  checkScopeGate,
+  getAllowedPorts,
+  isLoopbackAllowed,
+  loadScopeFromFile,
+  narrowScopeWithPolicy,
+  normalizeHostPattern,
+  readHostPatterns,
+  readTarget,
+} from './lib/scope_gate.js';
 import { runSafeHeaderProbe, validateExternalUrl, validateWebhookDestination } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
-import { findMatchingApproval } from './lib/approvals.js';
+import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerOrgRoutes } from './routes/orgs.js';
 import { registerComplianceRoutes } from './routes/compliance.js';
@@ -139,9 +148,14 @@ const VALID_FINDING_STATUSES = new Set(['open', 'in_progress', 'resolved', 'fals
 const VALID_REVIEW_STATUSES = new Set(['pending_review', 'verified', 'false_positive', 'risk_accepted', 'retest_requested']);
 const VALID_RESIDENCY_REGIONS = new Set(['nepal-onprem', 'airgap', 'india-mumbai', 'singapore', 'indonesia-jakarta']);
 
-
 const activeScope = loadScopeFromFile(__dirname);
+let replacedScope = null; // the stored scope, when the scope file overruled it at this start
 
+// Whether the scope file was edited, added or removed since the stored scope was saved. Asked only at a start.
+function scopeFileDecides(stored) {
+  if (activeScope.doc && stored.file_hash !== undefined) return stored.file_hash !== activeScope.file_hash;
+  return stored.source !== 'runtime-updated';
+}
 
 const nowEpoch = () => Math.floor(Date.now() / 1000);
 const httpError = (status, message, code) => Object.assign(new Error(message), { status, expose: true, code });
@@ -330,11 +344,11 @@ const revokedPermits = new Set();
 const errorMonitor = createErrorMonitor({
   webhookUrl: process.env.ISHASTRA_ERROR_WEBHOOK_URL || '',
   service: 'ishastra',
-  version: '4.0.2',
+  version: APP_VERSION,
 });
 
 const QUEUE_FILE_PATH = dbActive ? null : resolveQueueFilePath();
-const runningJobControllers = new Map();
+const runningJobs = new Map(); // job id -> { controller, scopeDoc } of the scans of this instance
 
 function evictOldestAuditEntryIfNeeded() {
   while (auditLogs.length > AUDIT_MEMORY_LIMIT) {
@@ -369,9 +383,9 @@ function persistLocalQueueIfConfigured() {
 
 if (!dbActive && QUEUE_FILE_PATH) {
   const localSnap = loadLocalQueueSnapshot(QUEUE_FILE_PATH);
-  if (localSnap.scopes?.admin?.doc) {
-    Object.assign(activeScope, localSnap.scopes.admin);
-  }
+  const storedScope = localSnap.scopes?.admin;
+  if (storedScope && scopeFileDecides(storedScope)) replacedScope = storedScope;
+  else Object.assign(activeScope, storedScope);
   for (const [scopeTenantId, scopeRec] of Object.entries(localSnap.scopes || {})) {
     if (scopeTenantId !== DEFAULT_TENANT_ID && scopeRec && typeof scopeRec === 'object') {
       tenantScopes.setRaw(scopeTenantId, scopeRec);
@@ -420,6 +434,7 @@ function persistSingletons() {
 }
 
 async function commitWorkspaceChanges() {
+  await reauthorizeRunningJobs(); // whatever changed, no scan continues without its authorization
   if (!dbActive) {
     persistLocalQueueIfConfigured();
     return;
@@ -470,12 +485,19 @@ async function hydrateWorkspaceSnapshot() {
 
     // Releases up to 4.0.2 stored "enabled" for a schedule nobody had saved and that never ran.
     if (stateObj.schedule_settings && !stateObj.schedule_settings.next_run_at) stateObj.schedule_settings.enabled = false;
+    const firstLoad = savedSingletons.size === 0;
     for (const [name, value] of Object.entries(singletons)) {
       const changedHere = savedSingletons.has(name) && savedSingletons.get(name) !== JSON.stringify(value);
       if (changedHere) continue; // a request in progress is about to save it
       savedSingletons.delete(name);
-      if (stateObj[name] && typeof stateObj[name] === 'object') {
-        Object.assign(value, stateObj[name]);
+      const stored = stateObj[name];
+      if (!stored || typeof stored !== 'object') continue;
+      if (firstLoad && value === activeScope) {
+        if (scopeFileDecides(stored)) replacedScope = stored;
+        else Object.assign(value, stored);
+        savedSingletons.set(name, JSON.stringify({ ...value, file_hash: undefined, ...stored })); // the next commit saves a difference
+      } else {
+        Object.assign(value, stored);
         savedSingletons.set(name, JSON.stringify(value));
       }
     }
@@ -514,6 +536,9 @@ async function hydrateWorkspaceSnapshot() {
   } finally {
     changesDuringReload = null;
   }
+  await ownDbWrites.run([], async () => { // another instance may have withdrawn an authorization
+    if (await reauthorizeRunningJobs()) await commitWorkspaceChanges();
+  });
 }
 
 async function ensureDbHydrated({ checkRevision = false } = {}) {
@@ -971,34 +996,59 @@ function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult =
   return rows.map(([, rec]) => rec);
 }
 
-function resolveJobScopeDoc(tenantId, policyId, fallbackSnapshot = null) {
-  const tenantDoc = tenantId === DEFAULT_TENANT_ID ? activeScope.doc : tenantScopes.get(tenantId)?.doc;
-  const tenantSource = tenantId === DEFAULT_TENANT_ID ? activeScope.source : (tenantScopes.get(tenantId)?.source || 'workspace');
-  if (policyId) {
-    const pol = policies.get(String(policyId));
-    if (!pol || pol.status === 'revoked') {
-      return {
-        ok: false,
-        reason: !pol ? 'Referenced policy no longer exists' : 'Policy has been revoked',
-        scopeDoc: null,
-        scopeSource: String(policyId),
-      };
+/** What the workspace scope, the policy and, where required, the customer's approval allow for this target right now. */
+function authorizeTarget(tenantId, target, policyId = null) {
+  const workspaceScope = getTenantScope({ tenant: { tenant_id: tenantId } }).doc;
+  const narrowed = policyId
+    ? narrowScopeWithPolicy(workspaceScope, policies.get(String(policyId)))
+    : { ok: true, scopeDoc: workspaceScope };
+  if (!narrowed.ok) return { allowed: false, reason: narrowed.reason };
+  const gate = checkScopeGate(target, narrowed.scopeDoc);
+  if (!gate.allowed || process.env.ISHASTRA_REQUIRE_APPROVAL !== '1') return { ...gate, scopeDoc: narrowed.scopeDoc };
+
+  const match = findMatchingApproval([...approvals.values()].filter((a) => a.tenant_id === tenantId), { target, scopeDoc: workspaceScope });
+  if (!match.approved) return { allowed: false, reason: match.reason, code: 'APPROVAL_REQUIRED' };
+  const { targets: include, exclude, allowed_ports, expires_at } = match.approval;
+  const { scopeDoc } = narrowScopeWithPolicy(narrowed.scopeDoc, { include, exclude, allowed_ports, expires_at });
+  return { ...checkScopeGate(target, scopeDoc), scopeDoc };
+}
+
+function recordDenial(tenantId, target, { reason, code }, details = {}) {
+  return appendAudit({
+    event: code === 'APPROVAL_REQUIRED' ? 'approval_required_denied' : 'scope_gate_denied',
+    target,
+    reason,
+    actor: tenantId,
+    tenant_id: tenantId,
+    ...details,
+  });
+}
+
+/** Stops the scans of this instance that lost their authorization and returns their number; the others follow a narrowed scope. */
+async function reauthorizeRunningJobs() {
+  let stopped = 0;
+  for (const [jobId, { controller, scopeDoc }] of runningJobs) {
+    const job = jobs.get(jobId);
+    const stop = (reason) => controller.abort(new DOMException(reason, 'AbortError'));
+    if (controller.signal.aborted) continue;
+    if (!job) stop('The workspace was reset.');
+    else if (job.state === 'cancelled') stop(job.verdict);
+    if (!['queued', 'running'].includes(job?.state)) continue;
+
+    const tenantId = job.tenant_id || DEFAULT_TENANT_ID;
+    const auth = authorizeTarget(tenantId, job.target, job.policy_id);
+    if (auth.allowed) {
+      // The scanner, the network guard and the egress proxy hold this object, so it changes in place.
+      for (const key of Object.keys(scopeDoc)) delete scopeDoc[key];
+      Object.assign(scopeDoc, auth.scopeDoc);
+      continue;
     }
-    const narrowed = narrowScopeWithPolicy(tenantDoc, pol);
-    if (!narrowed.ok) {
-      return { ok: false, reason: narrowed.reason, scopeDoc: null, scopeSource: pol.policy_id };
-    }
-    return {
-      ok: true,
-      scopeDoc: narrowed.scopeDoc,
-      scopeSource: pol.policy_id,
-    };
+    finishJob(job, 'cancelled', `Stopped: ${auth.reason}`);
+    stop(job.verdict);
+    stopped += 1;
+    await recordDenial(tenantId, job.target, auth, { job: jobId });
   }
-  return {
-    ok: true,
-    scopeDoc: tenantDoc || fallbackSnapshot,
-    scopeSource: tenantSource,
-  };
+  return stopped;
 }
 
 function finishJob(job, state, verdict) {
@@ -1015,16 +1065,22 @@ async function saveFailedJob(jobId, reason) {
   }
 }
 
-async function runPreparedAssessment(options) {
+async function runPreparedAssessment({ jobId, trigger }) {
+  const controller = new AbortController();
+  const scopeDoc = {}; // filled in, and kept up to date, by reauthorizeRunningJobs()
+  runningJobs.set(jobId, { controller, scopeDoc });
   try {
-    return await scanAndRecord(options);
+    if (await reauthorizeRunningJobs()) await commitWorkspaceChanges();
+    return await scanAndRecord({ jobId, trigger, scopeDoc, signal: controller.signal });
   } catch (err) {
-    void ownDbWrites.run([], () => saveFailedJob(options.jobId, err?.message || 'Assessment failed'));
+    void ownDbWrites.run([], () => saveFailedJob(jobId, err?.message || 'Assessment failed'));
     throw err;
+  } finally {
+    runningJobs.delete(jobId);
   }
 }
 
-async function scanAndRecord({ jobId, scopeDoc, allowLoopback, trigger = 'manual' }) {
+async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   const existing = jobs.get(jobId);
   if (!existing || existing.state === 'cancelled') {
     return { job: existing || null, chainHash: null };
@@ -1038,6 +1094,7 @@ async function scanAndRecord({ jobId, scopeDoc, allowLoopback, trigger = 'manual
 
   const tenantId = existing.tenant_id || DEFAULT_TENANT_ID;
   const targetClean = existing.target;
+  const allowLoopback = isLoopbackAllowed(new URL(targetClean).hostname);
   const profile = existing.profile || 'quick-evidence';
   const adapterIds = PROFILES[profile] || PROFILES['quick-evidence'];
 
@@ -1052,9 +1109,6 @@ async function scanAndRecord({ jobId, scopeDoc, allowLoopback, trigger = 'manual
   if (dbActive) await flushDbWrites();
   else persistLocalQueueIfConfigured();
 
-  const controller = new AbortController();
-  runningJobControllers.set(jobId, controller);
-
   const blockedEgressEvents = [];
   const onBlocked = (ev) => {
     blockedEgressEvents.push({
@@ -1066,41 +1120,31 @@ async function scanAndRecord({ jobId, scopeDoc, allowLoopback, trigger = 'manual
 
   let httpProbe = null;
   let scan = { runs: {}, findings: [] };
-  try {
-    if (!controller.signal.aborted && adapterIds.includes('ishastra-http') && validateExternalUrl(targetClean, { allowLoopback }).valid) {
-      httpProbe = await runSafeHeaderProbe(targetClean, {
-        timeoutMs: 2500,
-        allowLoopback,
-        scopeDoc,
-        followRedirects: true,
-        signal: controller.signal,
-      });
+  if (!signal.aborted && adapterIds.includes('ishastra-http') && validateExternalUrl(targetClean, { allowLoopback }).valid) {
+    httpProbe = await runSafeHeaderProbe(targetClean, {
+      timeoutMs: 2500,
+      allowLoopback,
+      scopeDoc,
+      followRedirects: true,
+      signal,
+    });
+  }
+  if (httpProbe?.mode === 'challenge_blocked') {
+    for (const adapterId of adapterIds) {
+      if (adapterId === 'ishastra-http') continue;
+      scan.runs[adapterId] = {
+        state: 'blocked',
+        elapsed_ms: 0,
+        detail: `Skipped: target returned ${httpProbe.challenge?.provider || 'an anti-bot'} challenge (HTTP ${httpProbe.status_code}); results not scored.`,
+      };
     }
-    if (httpProbe?.mode === 'challenge_blocked') {
-      const skipped = {};
-      for (const adapterId of adapterIds) {
-        if (adapterId === 'ishastra-http') continue;
-        skipped[adapterId] = {
-          state: 'blocked',
-          elapsed_ms: 0,
-          detail: `Skipped: target returned ${httpProbe.challenge?.provider || 'an anti-bot'} challenge (HTTP ${httpProbe.status_code}); results not scored.`,
-        };
-      }
-      scan = { runs: skipped, findings: [] };
-    } else if (!controller.signal.aborted) {
-      scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, {
-        scopeDoc,
-        allowLoopback,
-        onBlocked,
-        signal: controller.signal,
-      });
-    }
-  } finally {
-    runningJobControllers.delete(jobId);
+  } else if (!signal.aborted) {
+    scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, { scopeDoc, allowLoopback, onBlocked, signal });
   }
 
   const latest = jobs.get(jobId);
-  const wasCancelled = controller.signal.aborted || latest?.state === 'cancelled';
+  if (!latest) return { job: { ...runningJob, state: 'cancelled', verdict: 'The workspace was reset.' }, chainHash: null };
+  const wasCancelled = signal.aborted || latest.state === 'cancelled';
 
   const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe, ADAPTER_LIST, scan.runs);
   const jobFindings = wasCancelled
@@ -1114,7 +1158,7 @@ async function scanAndRecord({ jobId, scopeDoc, allowLoopback, trigger = 'manual
     state: finalState,
     clean: false,
     verdict: wasCancelled
-      ? 'Assessment cancelled by operator request.'
+      ? (signal.reason?.message || latest.verdict)
       : challengeBlocked
       ? `Scope gate passed. Target returned a ${httpProbe.challenge?.provider || 'anti-bot'} challenge (HTTP ${httpProbe.status_code}); no headers or findings were scored. Retry later within scope.`
       : hasUnavailable
@@ -1212,46 +1256,19 @@ async function executeAssessmentCore({
   asyncMode = false,
 }) {
   const tenantId = tenant?.tenant_id || DEFAULT_TENANT_ID;
-  const targetClean = String(target || '').trim();
-  if (!targetClean) throw httpError(400, 'Target cannot be empty');
+  const targetClean = readTarget(target);
   if (!Object.hasOwn(PROFILES, profile)) {
     throw httpError(400, `Unknown profile '${profile}'; choose from ${Object.keys(PROFILES).sort().join(', ')}`);
   }
-
-  let scopeDoc = tenantId === DEFAULT_TENANT_ID ? activeScope.doc : tenantScopes.get(tenantId)?.doc;
-  let scopeSource = tenantId === DEFAULT_TENANT_ID ? activeScope.source : (tenantScopes.get(tenantId)?.source || 'workspace');
   if (policyId) {
-    const pol = policies.get(String(policyId));
-    if (!pol || (!tenant?.admin && pol.tenant_id !== tenantId)) {
-      throw httpError(404, 'Unknown policy');
-    }
-    if (pol.status === 'revoked') {
-      await appendAudit({
-        event: 'scope_gate_denied',
-        target: targetClean,
-        policy_id: pol.policy_id,
-        reason: 'Policy has been revoked',
-        actor: tenantId,
-        tenant_id: tenantId,
-      });
-      await commitWorkspaceChanges();
-      throw httpError(403, 'Policy has been revoked');
-    }
-    const narrowed = narrowScopeWithPolicy(scopeDoc, pol);
-    if (!narrowed.ok) {
-      await appendAudit({
-        event: 'scope_gate_denied',
-        target: targetClean,
-        policy_id: pol.policy_id,
-        reason: narrowed.reason,
-        actor: tenantId,
-        tenant_id: tenantId,
-      });
-      await commitWorkspaceChanges();
-      throw httpError(403, narrowed.reason);
-    }
-    scopeDoc = narrowed.scopeDoc;
-    scopeSource = pol.policy_id;
+    const policy = policies.get(String(policyId));
+    if (!policy || (!tenant?.admin && policy.tenant_id !== tenantId)) throw httpError(404, 'Unknown policy');
+  }
+  const auth = authorizeTarget(tenantId, targetClean, policyId);
+  if (!auth.allowed) {
+    await recordDenial(tenantId, targetClean, auth, policyId ? { policy_id: policyId } : {});
+    await commitWorkspaceChanges();
+    throw httpError(403, auth.reason, auth.code);
   }
 
   const entitlements = getEntitlementsForTier(tenant?.tier || 'unlimited');
@@ -1273,41 +1290,7 @@ async function executeAssessmentCore({
     throw httpError(402, `Plan target limit reached (${entitlements.max_targets}). Upgrade to add more targets.`);
   }
 
-  const gate = checkScopeGate(targetClean, scopeDoc);
-  if (!gate.allowed) {
-    await appendAudit({
-      event: 'scope_gate_denied',
-      target: targetClean,
-      reason: gate.reason,
-      actor: tenantId,
-      tenant_id: tenantId,
-    });
-    await commitWorkspaceChanges();
-    throw httpError(403, gate.reason);
-  }
-
-  if (process.env.ISHASTRA_REQUIRE_APPROVAL === '1') {
-    const workspaceApprovals = Array.from(approvals.values()).filter((a) => a.tenant_id === tenantId);
-    const liveWorkspaceScope = tenantId === DEFAULT_TENANT_ID ? activeScope.doc : tenantScopes.get(tenantId)?.doc;
-    const match = findMatchingApproval(workspaceApprovals, {
-      target: targetClean,
-      scopeDoc: liveWorkspaceScope,
-      method: 'GET',
-    });
-    if (!match.approved) {
-      await appendAudit({
-        event: 'approval_required_denied',
-        target: targetClean,
-        reason: match.reason,
-        actor: tenantId,
-        tenant_id: tenantId,
-      });
-      await commitWorkspaceChanges();
-      throw httpError(403, match.reason, 'APPROVAL_REQUIRED');
-    }
-  }
-
-  const allowLoopback = process.env.ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE === '1' && isLoopbackHost(gate.host);
+  const policyName = policyId || getTenantScope({ tenant: { tenant_id: tenantId } }).source;
   const id = `job_${crypto.randomBytes(6).toString('hex')}`;
   const adapterIds = PROFILES[profile];
 
@@ -1319,7 +1302,7 @@ async function executeAssessmentCore({
       job: id,
       target: targetClean,
       profile,
-      policy: policyId || scopeSource,
+      policy: policyName,
       trigger,
       actor: tenantId,
       tenant_id: tenantId,
@@ -1335,14 +1318,14 @@ async function executeAssessmentCore({
     target: targetClean,
     profile,
     time_budget_s: PROFILE_TIME_BUDGETS[profile] || 30,
-    policy: policyId || scopeSource,
+    policy: policyName,
     policy_id: policyId || null,
     priority: String(priority || 'normal'),
     state: 'queued',
     attempt: 0,
     clean: false,
     trigger,
-    scope_snapshot: scopeDoc,
+    scope_snapshot: auth.scopeDoc,
     verdict: 'Assessment queued under enforced Scope Gate.',
     http_probe: null,
     findings: [],
@@ -1360,11 +1343,11 @@ async function executeAssessmentCore({
   else persistLocalQueueIfConfigured();
 
   if (asyncMode) {
-    runAssessmentInBackground({ jobId: id, scopeDoc, allowLoopback, trigger });
+    runAssessmentInBackground({ jobId: id, trigger });
     return { job: initialJob, chainHash: startHash, async: true };
   }
 
-  return runPreparedAssessment({ jobId: id, scopeDoc, allowLoopback, trigger });
+  return runPreparedAssessment({ jobId: id, trigger });
 }
 
 async function resumeDurableJobsOnStartup() {
@@ -1372,26 +1355,21 @@ async function resumeDurableJobsOnStartup() {
   while (dbActive && needsReload && !isShuttingDown) {
     await ensureDbHydrated().catch(() => sleep(3000));
   }
+  if (replacedScope && computeScopeApprovalHash(replacedScope.doc) !== computeScopeApprovalHash(activeScope.doc)) {
+    await appendAudit({ event: 'scope_updated', target: activeScope.doc?.program || 'no scope', source: activeScope.source, actor: 'scope_file', tenant_id: DEFAULT_TENANT_ID });
+  }
+  await commitWorkspaceChanges(); // saves the scope if the file replaced it
   for (const job of findRecoverableJobs(jobs)) {
     if (Number(job.attempt || 0) >= 3) { // otherwise a job that crashes the process does so after every restart
       finishJob(job, 'failed', `Stopped after ${job.attempt} interrupted attempts.`);
       await commitWorkspaceChanges();
       continue;
     }
-    const resolvedScope = resolveJobScopeDoc(job.tenant_id || DEFAULT_TENANT_ID, job.policy_id, job.scope_snapshot || null);
-    const gate = resolvedScope.ok
-      ? checkScopeGate(job.target, resolvedScope.scopeDoc)
-      : { allowed: false, reason: resolvedScope.reason };
-    if (!gate.allowed) {
-      finishJob(job, 'cancelled', `Cancelled on restart recovery: ${gate.reason}`);
-      await appendAudit({
-        event: 'scope_gate_denied',
-        job: job.id,
-        target: job.target,
-        reason: `Restart recovery denied: ${gate.reason}`,
-        actor: 'system_recovery',
-        tenant_id: job.tenant_id || DEFAULT_TENANT_ID,
-      });
+    const tenantId = job.tenant_id || DEFAULT_TENANT_ID;
+    const auth = authorizeTarget(tenantId, job.target, job.policy_id);
+    if (!auth.allowed) {
+      finishJob(job, 'cancelled', `Not resumed after a restart: ${auth.reason}`);
+      await recordDenial(tenantId, job.target, auth, { job: job.id, actor: 'system_recovery' });
       await commitWorkspaceChanges();
       continue;
     }
@@ -1403,20 +1381,13 @@ async function resumeDurableJobsOnStartup() {
         target: job.target,
         attempt: Number(job.attempt || 0) + 1,
         actor: 'system_recovery',
-        tenant_id: job.tenant_id || DEFAULT_TENANT_ID,
+        tenant_id: tenantId,
       });
     } catch {
       finishJob(job, 'failed', 'Refused restart recovery fail-closed: audit ledger unavailable.');
       continue;
     }
-
-    const allowLoopback = process.env.ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE === '1' && isLoopbackHost(gate.host);
-    runAssessmentInBackground({
-      jobId: job.id,
-      scopeDoc: resolvedScope.scopeDoc,
-      allowLoopback,
-      trigger: job.trigger || 'manual',
-    });
+    runAssessmentInBackground({ jobId: job.id, trigger: job.trigger || 'manual' });
   }
 }
 
@@ -1431,20 +1402,20 @@ async function scanScheduledTargets() {
 
   const adminTenant = tenants.get(DEFAULT_TENANT_ID) || { tenant_id: DEFAULT_TENANT_ID, tier: 'unlimited', admin: true };
   const candidateTargets = new Set();
-  for (const asset of assets.values()) {
-    if (asset.tenant_id !== DEFAULT_TENANT_ID) continue;
-    const gate = checkScopeGate(asset.asset, activeScope.doc);
-    const allowLoopback = process.env.ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE === '1' && gate.allowed && isLoopbackHost(gate.host);
-    if (asset.asset && gate.allowed && validateExternalUrl(asset.asset, { allowLoopback }).valid) {
-      candidateTargets.add(asset.asset);
-    }
+  const addIfInScope = (target) => {
+    const gate = checkScopeGate(target, activeScope.doc);
+    if (gate.allowed && validateExternalUrl(target, { allowLoopback: isLoopbackAllowed(gate.host) }).valid) candidateTargets.add(target);
+  };
+  for (const { tenant_id, asset } of assets.values()) {
+    if (tenant_id === DEFAULT_TENANT_ID) addIfInScope(/^https?:\/\//i.test(asset) ? asset : `https://${asset}/`);
   }
-  if (candidateTargets.size === 0 && activeScope.doc?.include?.length) {
-    for (const inc of activeScope.doc.include) {
-      const clean = inc.replace(/^\*\./, '');
-      if (clean && !clean.includes('example') && validateExternalUrl(`https://${clean}/`).valid) {
-        candidateTargets.add(`https://${clean}/`);
-      }
+  if (candidateTargets.size === 0) {
+    const ports = getAllowedPorts(activeScope.doc);
+    const port = [443, 80].find((p) => ports.includes(p)) ?? ports[0];
+    const scheme = String(port).endsWith('443') ? 'https' : 'http'; // 8443 and the like
+    for (const pattern of [activeScope.doc?.include ?? []].flat()) { // a *.domain names no host to scan
+      const host = normalizeHostPattern(pattern);
+      if (host && !host.startsWith('*.')) addIfInScope(new URL(`${scheme}://${host.includes(':') ? `[${host}]` : host}:${port}/`).href);
     }
   }
 
@@ -1497,6 +1468,9 @@ if (!process.env.ISHASTRA_NO_LISTEN) {
       ownDbWrites.run([], () => runScheduledScanJob({ onlyIfDue: true })).catch((err) => console.error('[Schedule] Auto-run error:', err.message));
     }
   }, 60000);
+  setInterval(() => { // notices a withdrawal on another instance while no request arrives here
+    if (runningJobs.size) ensureDbHydrated({ checkRevision: true }).catch((err) => console.error('[DB] Authorization check failed:', err.message));
+  }, 1000);
 }
 
 
@@ -1797,23 +1771,22 @@ function readPorts(raw, fallback) {
   return ports.length ? ports : fallback;
 }
 
+function readExpiry(raw) {
+  if (!raw) return null;
+  const time = Date.parse(String(raw));
+  if (!Number.isFinite(time)) throw httpError(400, 'Invalid expires_at timestamp');
+  return new Date(time).toISOString();
+}
+
 app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), async (req, res) => {
   const b = req.body || {};
-  const include = Array.isArray(b.include) ? b.include.map((s) => String(s).trim()).filter(Boolean) : [];
+  const include = readHostPatterns(b.include, 'include');
   if (include.length === 0) {
     return res.status(400).json({ detail: 'Scope must include at least one authorized host pattern' });
   }
-  const exclude = Array.isArray(b.exclude) ? b.exclude.map((s) => String(s).trim()).filter(Boolean) : [];
+  const exclude = readHostPatterns(b.exclude, 'exclude');
   const allowedPorts = readPorts(b.allowed_ports, [80, 443]);
-
-  let expiresAt = null;
-  if (b.expires_at) {
-    const parsedExp = Date.parse(String(b.expires_at));
-    if (!Number.isFinite(parsedExp)) {
-      return res.status(400).json({ detail: 'Invalid expires_at timestamp' });
-    }
-    expiresAt = new Date(parsedExp).toISOString();
-  }
+  const expiresAt = readExpiry(b.expires_at);
 
   const doc = {
     program: String(b.program || 'Authorized Security Program').trim(),
@@ -1834,8 +1807,7 @@ app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), 
 });
 
 app.post('/api/scope/check', requireAuth, (req, res) => {
-  const target = String(req.body?.target || '').trim();
-  if (!target) return res.status(400).json({ detail: 'Target URL is required' });
+  const target = readTarget(req.body?.target);
   const scope = getTenantScope(req);
   const gate = checkScopeGate(target, scope.doc);
   res.json({ target, ...gate, source: scope.source, workspace_id: scope.tenant_id });
@@ -2119,10 +2091,7 @@ app.post('/api/assess/:jobId/cancel', requireAuth, async (req, res) => {
     return res.status(409).json({ detail: `This assessment is already ${job.state}` });
   }
   finishJob(job, 'cancelled', 'Assessment cancelled by operator request.');
-  const controller = runningJobControllers.get(job.id);
-  if (controller && !controller.signal.aborted) {
-    controller.abort(new DOMException('Cancelled by operator', 'AbortError'));
-  }
+  await reauthorizeRunningJobs(); // stops it at once
   await appendAudit({ event: 'assessment_cancelled', target: job.id, actor: req.tenant.tenant_id, tenant_id: job.tenant_id });
   await commitWorkspaceChanges();
   res.json({ id: job.id, state: job.state });
@@ -2154,8 +2123,7 @@ app.get('/api/assets', requireAuth, (req, res) => {
 });
 
 app.post('/api/assets', requireAuth, async (req, res) => {
-  const target = String(req.body?.asset || req.body?.url || '').trim();
-  if (!target) return res.status(400).json({ detail: 'Target URL is required' });
+  const target = readTarget(req.body?.asset || req.body?.url);
   const assetKey = sha256Hex(`${req.tenant.tenant_id}:${target.toLowerCase()}`).slice(0, 16);
   const rec = {
     asset_key: assetKey,
@@ -2304,14 +2272,7 @@ app.post('/api/policies', requireAuth, requirePermission(PERMISSIONS.POLICY_WRIT
   if (policies.has(id)) {
     return res.status(409).json({ detail: 'Policy ID collision; please retry' });
   }
-  let expiresAt = null;
-  if (body.expires_at) {
-    const parsedExp = Date.parse(String(body.expires_at));
-    if (!Number.isFinite(parsedExp)) {
-      return res.status(400).json({ detail: 'Invalid expires_at timestamp' });
-    }
-    expiresAt = new Date(parsedExp).toISOString();
-  }
+  const expiresAt = readExpiry(body.expires_at);
   const cfg = body.config && typeof body.config === 'object' ? body.config : {};
   const allowedPorts = readPorts(body.allowed_ports ?? cfg.allowed_ports, [80, 443]);
   const policy = {
@@ -2323,8 +2284,8 @@ app.post('/api/policies', requireAuth, requirePermission(PERMISSIONS.POLICY_WRIT
     description: String(body.description || ''),
     authorized_by: String(body.authorized_by || req.tenant.tenant_id),
     authorization_ref: String(body.authorization_ref || `POL-${id.toUpperCase()}`),
-    include: Array.isArray(body.include) ? body.include : (Array.isArray(cfg.include) ? cfg.include : []),
-    exclude: Array.isArray(body.exclude) ? body.exclude : (Array.isArray(cfg.exclude) ? cfg.exclude : []),
+    include: readHostPatterns(body.include ?? cfg.include, 'include'),
+    exclude: readHostPatterns(body.exclude ?? cfg.exclude, 'exclude'),
     allowed_ports: allowedPorts,
     ...(expiresAt ? { expires_at: expiresAt } : {}),
     config: cfg,
@@ -2350,25 +2311,16 @@ app.patch('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS.
   const policy = getVisibleRecord(policies, req, req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   const b = req.body || {};
-  const allowedPorts = readPorts(b.allowed_ports, policy.allowed_ports);
+  Object.assign(policy, { // reads everything before it changes anything
+    allowed_ports: readPorts(b.allowed_ports, policy.allowed_ports),
+    expires_at: b.expires_at === undefined ? policy.expires_at : readExpiry(b.expires_at) ?? undefined,
+    include: b.include == null ? policy.include : readHostPatterns(b.include, 'include'),
+    exclude: b.exclude == null ? policy.exclude : readHostPatterns(b.exclude, 'exclude'),
+  });
   if (typeof b.name === 'string') policy.name = b.name.trim();
   if (typeof b.tier === 'string') policy.tier = b.tier.trim();
   if (typeof b.description === 'string') policy.description = b.description;
   if (b.config && typeof b.config === 'object') policy.config = b.config;
-  if (Array.isArray(b.include)) policy.include = b.include;
-  if (Array.isArray(b.exclude)) policy.exclude = b.exclude;
-  policy.allowed_ports = allowedPorts;
-  if (b.expires_at !== undefined) {
-    if (b.expires_at === null || b.expires_at === '') {
-      delete policy.expires_at;
-    } else {
-      const parsedExp = Date.parse(String(b.expires_at));
-      if (!Number.isFinite(parsedExp)) {
-        return res.status(400).json({ detail: 'Invalid expires_at timestamp' });
-      }
-      policy.expires_at = new Date(parsedExp).toISOString();
-    }
-  }
   policy.version += 1;
   policy.updated_at = nowEpoch();
   policies.set(policy.policy_id, policy);
@@ -2384,8 +2336,9 @@ app.post('/api/policies/:policyId/revoke', requireAuth, requirePermission(PERMIS
   policy.updated_at = nowEpoch();
   policies.set(policy.policy_id, policy);
   await appendAudit({ event: 'policy_revoked', target: policy.policy_id, tenant_id: policy.tenant_id, actor: req.tenant.tenant_id });
+  const cancelledJobs = await reauthorizeRunningJobs();
   await commitWorkspaceChanges();
-  res.json({ policy_id: policy.policy_id, status: policy.status, version: policy.version, cancelled_jobs: 0 });
+  res.json({ policy_id: policy.policy_id, status: policy.status, version: policy.version, cancelled_jobs: cancelledJobs });
 });
 
 app.delete('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS.POLICY_WRITE), async (req, res) => {
@@ -2393,8 +2346,9 @@ app.delete('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   policies.delete(policy.policy_id);
   await appendAudit({ event: 'policy_deleted', target: req.params.policyId, tenant_id: policy.tenant_id, actor: req.tenant.tenant_id });
+  const cancelledJobs = await reauthorizeRunningJobs();
   await commitWorkspaceChanges();
-  res.json({ policy_id: req.params.policyId, deleted: true });
+  res.json({ policy_id: req.params.policyId, deleted: true, cancelled_jobs: cancelledJobs });
 });
 
 
@@ -2591,6 +2545,8 @@ registerTrustNetworkRoutes(app, {
   permits,
   revokedPermits,
   getTenantScope,
+  authorizeTarget,
+  recordDenial,
   getMfaState,
   platformSettings,
   validResidencyRegions: VALID_RESIDENCY_REGIONS,

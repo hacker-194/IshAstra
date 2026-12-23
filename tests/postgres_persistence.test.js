@@ -6,8 +6,11 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { Client } from 'pg';
-import { bootServer, startTarget, totpNow } from './helpers/server.js';
+import { boot, bootServer, startTarget, totpNow } from './helpers/server.js';
 
 const databaseUrl = process.env.ISHASTRA_TEST_DATABASE_URL;
 
@@ -34,12 +37,6 @@ async function createScratchDatabase(t) {
     await admin.end();
   });
   return { env, db };
-}
-
-async function boot(t, env) {
-  const server = await bootServer(env);
-  t.after(() => server.stop());
-  return server;
 }
 
 test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATABASE_URL is not set' }, async (t) => {
@@ -132,6 +129,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     const policy = (await api('POST', '/api/policies', { name: 'Seed policy' })).json.policy_id;
     const org = `/api/v2/orgs/${(await api('POST', '/api/v2/orgs', { name: 'Seed org' })).json.org_id}`;
     const member = (await api('GET', `${org}/members`)).json.items[0].membership_id;
+    await api('POST', '/api/scope', { include: ['a.example.test'] });
     const permit = (await api('POST', '/api/permits', { tester_name: 'T', hosts: ['a.example.test'], emergency_contact: 'soc@example.test' })).json.id;
     await db.query(`
       CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by test'; END $$;
@@ -192,7 +190,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     let hits = 0;
     const target = await startTarget(t, (_req, res) => { hits += 1; setTimeout(() => res.end('ok'), 200); });
     const save = (key, value) => db.query('INSERT INTO workspace_state (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2', [key, JSON.stringify(value)]);
-    await save('active_scope', { source: 'test', doc: { include: ['127.0.0.1'], allowed_ports: [target.port] } });
+    await save('active_scope', { source: 'runtime-updated', doc: { include: ['127.0.0.1'], allowed_ports: [target.port] } });
     await save('schedule_settings', { enabled: true, frequency: 'daily', profile: 'quick-evidence', last_run_at: null, next_run_at: 1, last_summary: null });
     const asset = { asset_key: 'a1', tenant_id: 'admin', asset: target.url };
     await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('assets', 'a1', 'admin', $1)", [asset]);
@@ -211,7 +209,7 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     const target = await startTarget(t);
     const scope = { include: ['127.0.0.1'], allowed_ports: [target.port] };
     const leftOver = (id, attempt) => ({ id, attempt, tenant_id: 'admin', target: target.url, profile: 'quick-evidence', state: 'running', findings: [], scope_snapshot: scope });
-    await db.query("INSERT INTO workspace_state (key, value) VALUES ('active_scope', $1)", [{ source: 'test', doc: scope }]);
+    await db.query("INSERT INTO workspace_state (key, value) VALUES ('active_scope', $1)", [{ source: 'runtime-updated', doc: scope }]);
     for (const job of [leftOver('job_once', 1), leftOver('job_crasher', 3)]) {
       await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('jobs', $1, 'admin', $2)", [job.id, job]);
     }
@@ -237,6 +235,59 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
       states = Object.fromEntries(rows.map((row) => [row.record_id, row.state]));
     }
     assert.deepEqual(states, { job_once: 'completed', job_crasher: 'failed' });
+  });
+
+  await t.test('withdrawing the scope on one instance stops the scan another instance runs', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const [scanning, other] = [await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' }), await boot(t, env)];
+    let onDisconnect;
+    const disconnected = new Promise((resolve) => { onDisconnect = resolve; });
+    let onRequest;
+    const requested = new Promise((resolve) => { onRequest = resolve; });
+    const target = await startTarget(t, (req) => { // never answers
+      req.socket.once('close', onDisconnect);
+      onRequest();
+    });
+    await scanning.api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+    const { json: job } = await scanning.api('POST', '/api/assess', { target: target.url, async: true });
+    await requested;
+    const withdrawnAt = Date.now();
+    await other.api('POST', '/api/scope', { include: ['elsewhere.example.test'] });
+    await disconnected; // without another request to the scanning instance
+    assert.ok(Date.now() - withdrawnAt < 2400, 'before the request would have timed out');
+    const stopped = (await scanning.api('GET', `/api/assess/${job.id}`)).json;
+    assert.equal(stopped.state, 'cancelled');
+    assert.match(stopped.verdict, /outside authorized scope/);
+  });
+
+  await t.test('an edited scope file replaces the stored scope, an unchanged one does not', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-scope-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'scope.json');
+    const writeFile = (host) => writeFileSync(file, JSON.stringify({ program: 'Pilot', include: [host] }));
+    const start = async () => {
+      const server = await boot(t, { ...env, ISHASTRA_SCOPE_FILE: file });
+      return { ...server, scope: async () => (await server.api('GET', '/api/scope')).json.include?.[0] };
+    };
+
+    writeFile('v1.example.test');
+    const first = await start();
+    assert.equal(await first.scope(), 'v1.example.test');
+    assert.equal((await first.api('POST', '/api/scope', { include: ['dashboard.example.test'] })).status, 200);
+    await first.stop();
+
+    const second = await start();
+    assert.equal(await second.scope(), 'dashboard.example.test');
+    writeFile('v2.example.test');
+    const third = await start();
+    assert.equal(await third.scope(), 'v2.example.test');
+    assert.equal(await second.scope(), 'v2.example.test', 'the instance already running follows');
+    const { rows } = await db.query("SELECT payload FROM audit_entries WHERE event = 'scope_updated' ORDER BY seq");
+    assert.deepEqual(rows.map(({ payload }) => payload.source), [undefined, 'scope.json']);
+
+    await second.api('POST', '/api/scope', { include: ['later.example.test'] });
+    assert.equal(await third.scope(), 'later.example.test', 'the file counts only when a server starts');
   });
 
   await t.test('an assessment that breaks is marked failed, not left running', async (t) => {

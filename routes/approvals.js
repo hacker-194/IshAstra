@@ -24,20 +24,23 @@ export function registerApprovalRoutes(app, ctx) {
     txtResolver,
   } = ctx;
 
+  const withCurrentState = (approval) => {
+    const scopeHash = computeScopeApprovalHash(getTenantScope({ tenant: approval }).doc); // of the workspace it belongs to
+    return {
+      ...approval,
+      scope_matches_current: Boolean(scopeHash && approval.scope_hash === scopeHash),
+      expired: Date.parse(String(approval.expires_at || '')) <= Date.now(),
+    };
+  };
+
   app.get('/api/approvals', requireAuth, (req, res) => {
-    const scopeDoc = getTenantScope(req).doc;
-    const currentHash = computeScopeApprovalHash(scopeDoc);
     const items = visibleValues(approvals, req)
       .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))
-      .map((a) => ({
-        ...a,
-        scope_matches_current: Boolean(currentHash && a.scope_hash === currentHash),
-        expired: Date.parse(String(a.expires_at || '')) <= Date.now(),
-      }));
+      .map(withCurrentState);
     res.json({
       items,
       total: items.length,
-      current_scope_hash: currentHash,
+      current_scope_hash: computeScopeApprovalHash(getTenantScope(req).doc),
       enforcement_enabled: process.env.ISHASTRA_REQUIRE_APPROVAL === '1',
     });
   });
@@ -45,12 +48,7 @@ export function registerApprovalRoutes(app, ctx) {
   app.get('/api/approvals/:id', requireAuth, (req, res) => {
     const record = getVisibleRecord(approvals, req, req.params.id);
     if (!record) return res.status(404).json({ detail: 'Approval request not found' });
-    const currentHash = computeScopeApprovalHash(getTenantScope(req).doc);
-    res.json({
-      ...record,
-      scope_matches_current: Boolean(currentHash && record.scope_hash === currentHash),
-      expired: Date.parse(String(record.expires_at || '')) <= Date.now(),
-    });
+    res.json(withCurrentState(record));
   });
 
   app.post('/api/approvals', requireAuth, async (req, res) => {

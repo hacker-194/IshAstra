@@ -169,6 +169,7 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
     const packRes = await fetch(`${baseUrl}/api/compliance/evidence-pack/nta-2077`, { headers: headersA });
     assert.equal(packRes.status, 200);
     assert.equal((await fetch(`${baseUrl}/api/ptaas/reviews`, { headers: headersA })).status, 402);
+    await fetch(`${baseUrl}/api/scope`, { method: 'POST', headers: headersA, body: JSON.stringify({ include: ['app.internal.test'] }) });
     const permitRes = await fetch(`${baseUrl}/api/permits`, {
       method: 'POST', headers: headersA,
       body: JSON.stringify({ tester_name: 'Tester A', hosts: ['app.internal.test'], emergency_contact: 'sec@a.test' }),

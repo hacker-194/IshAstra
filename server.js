@@ -25,6 +25,7 @@ import {
   readHostPatterns,
   readTarget,
 } from './lib/scope_gate.js';
+import { canonicalTarget, recordFinding } from './lib/findings.js';
 import { runSafeHeaderProbe, validateExternalUrl, validateWebhookDestination } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
@@ -237,7 +238,8 @@ class DbMap extends Map {
     return this;
   }
   setMany(entries) {
-    const rows = Array.from(entries, ([key, value]) => ({
+    // One statement cannot write a key twice, so the last value of a repeated key wins.
+    const rows = Array.from(new Map(entries), ([key, value]) => ({
       recordId: String(key),
       data: value,
       tenantId: value?.tenant_id || DEFAULT_TENANT_ID,
@@ -957,43 +959,47 @@ function computeComplianceContext(req = null) {
 
 function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult = null, scanFindings = []) {
   const created = nowEpoch();
-  const base = [
-    ...synthesizeRawFindings({
-      target,
-      profile,
-      probeResult,
-      residencyRegion: platformSettings.residency_region,
-    }),
+  const reported = [
+    ...synthesizeRawFindings({ target, profile, probeResult, residencyRegion: platformSettings.residency_region }),
     ...(Array.isArray(scanFindings) ? scanFindings : []),
   ];
-  const rows = base.map((item) => {
-    const fingerprint = sha256Hex(`${tenantId}:${target}:${item.category}:${item.title}`).slice(0, 16);
-    const existing = findings.get(fingerprint);
-    const rec = {
-      fingerprint,
+  const problemOf = (f) => `${f.category}:${f.title}`;
+  const known = new Map(Array.from(findings.values())
+    .filter((f) => f.tenant_id === tenantId && !f.source_tool && canonicalTarget(f.asset) === canonicalTarget(target))
+    .map((f) => [problemOf(f), f]));
+
+  // A scanner may report one problem at several places of the target: that is one finding with several pieces of evidence.
+  const rows = [...Map.groupBy(reported, problemOf)].map(([problem, items]) => {
+    const existing = known.get(problem);
+    return recordFinding(existing, {
+      ...items[0],
+      fingerprint: existing?.fingerprint ?? sha256Hex(`${tenantId}:${target}:${problem}`).slice(0, 16),
       tenant_id: tenantId,
       job_id: jobId,
       asset: target,
       location: target,
-      title: item.title,
-      severity: item.severity,
-      category: item.category,
-      cwe: item.cwe,
-      status: existing?.status || 'open',
-      verification: item.verification,
-      confidence: item.confidence,
-      evidence: item.evidence,
-      remediation: item.remediation,
-      owner: existing?.owner || 'unassigned',
-      due_at: existing?.due_at || (created + (SLA_DAYS[item.severity] || 90) * 86400),
-      occurrence_count: (existing?.occurrence_count || 0) + 1,
-      first_seen: existing?.first_seen || created,
-      last_seen: created,
-    };
-    return [fingerprint, rec];
+      severity: Object.keys(SLA_DAYS).find((severity) => items.some((item) => item.severity === severity)),
+      evidence: [...new Set(items.map((item) => item.evidence))].join('\n'),
+    }, created);
   });
-  findings.setMany(rows);
-  return rows.map(([, rec]) => rec);
+  findings.setMany(rows.map((rec) => [rec.fingerprint, rec]));
+  return rows.map((rec) => ({ ...rec })); // the job keeps the findings as they were at the time of the scan
+}
+
+const isOpenFinding = (f) => f.status !== 'resolved' && f.status !== 'false_positive';
+
+function findAsset(tenantId, target) {
+  return Array.from(assets.values()).find((a) => a.tenant_id === tenantId && canonicalTarget(a.asset) === canonicalTarget(target));
+}
+
+/** The visible assets with their findings as they are now. */
+function getVisibleAssets(req) {
+  const placeOf = (item) => `${item.tenant_id}:${canonicalTarget(item.asset)}`;
+  const byPlace = Map.groupBy(visibleValues(findings, req), placeOf);
+  return visibleValues(assets, req).map((asset) => {
+    const own = byPlace.get(placeOf(asset)) ?? [];
+    return { ...asset, finding_count: own.length, open_finding_count: own.filter(isOpenFinding).length, findings: own };
+  });
 }
 
 /** What the workspace scope, the policy and, where required, the customer's approval allow for this target right now. */
@@ -1178,32 +1184,20 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   jobs.set(jobId, job);
 
   if (!wasCancelled) {
-    const assetKey = sha256Hex(`${tenantId}:${targetClean.toLowerCase()}`).slice(0, 16);
-    const existingAsset = assets.get(assetKey);
-    const allForAsset = Array.from(findings.values()).filter(
-      (f) => f.tenant_id === tenantId && f.asset.toLowerCase() === targetClean.toLowerCase(),
-    );
-    const openForAsset = allForAsset.filter((f) => f.status !== 'resolved' && f.status !== 'false_positive');
+    const existing = findAsset(tenantId, targetClean);
+    const assetKey = existing?.asset_key ?? sha256Hex(`${tenantId}:${targetClean.toLowerCase()}`).slice(0, 16);
+    const types = { mobile: 'mobile', 'cloud-config': 'cloud', ports: 'network' };
     assets.set(assetKey, {
       asset_key: assetKey,
       tenant_id: tenantId,
       asset: targetClean,
-      asset_type: profile.startsWith('api')
-        ? 'api'
-        : profile === 'mobile'
-        ? 'mobile'
-        : profile === 'cloud-config'
-        ? 'cloud'
-        : profile === 'ports'
-        ? 'network'
-        : 'web',
-      owner: existingAsset?.owner || 'unassigned',
-      criticality: existingAsset?.criticality || 'medium',
-      first_seen: existingAsset?.first_seen || nowEpoch(),
+      asset_type: profile.startsWith('api') ? 'api' : types[profile] ?? 'web',
+      owner: 'unassigned',
+      criticality: 'medium',
+      tags: [],
+      first_seen: nowEpoch(),
+      ...existing,
       last_seen: nowEpoch(),
-      finding_count: allForAsset.length,
-      open_finding_count: openForAsset.length,
-      findings: allForAsset,
     });
   }
 
@@ -1700,7 +1694,7 @@ app.get('/api/overview', requireAuth, (req, res) => {
   const tenantPassports = visibleValues(passports, req);
   const tenantPermits = visibleValues(permits, req);
   const targetList = Array.from(new Set(tenantJobs.map((j) => j.target)));
-  const totalFindings = tenantFindings.filter((f) => f.status !== 'resolved' && f.status !== 'false_positive').length;
+  const totalFindings = tenantFindings.filter(isOpenFinding).length;
   const ctx = computeComplianceContext(req);
   const nta = evaluateFrameworkCoverage(getFrameworkById('nta-2077'), ctx);
   const nrb = evaluateFrameworkCoverage(getFrameworkById('nrb-crg-2023'), ctx);
@@ -2034,7 +2028,7 @@ app.get('/api/reports/executive', requireAuth, (req, res) => {
     tenantTier: tenant.tier || 'standard',
     jobsList: visibleValues(jobs, workspace),
     findingsList: visibleValues(findings, workspace),
-    assetsList: visibleValues(assets, workspace),
+    assetsList: getVisibleAssets(workspace),
     activeScope: getTenantScope(workspace).doc,
     platformSettings,
     scheduleSettings: tenantId === DEFAULT_TENANT_ID ? scheduleSettings : null, // it only scans the admin workspace
@@ -2116,7 +2110,7 @@ app.get('/api/assets', requireAuth, (req, res) => {
   const type = String(req.query.asset_type || '').toLowerCase();
   const criticality = String(req.query.criticality || '').toLowerCase();
   const q = String(req.query.q || '').toLowerCase();
-  let list = visibleValues(assets, req);
+  let list = getVisibleAssets(req).map(({ findings: _details, ...asset }) => asset);
   if (type && type !== 'all') list = list.filter((a) => a.asset_type === type);
   if (criticality && criticality !== 'all') list = list.filter((a) => (a.criticality || '').toLowerCase() === criticality);
   if (q) list = list.filter((a) => `${a.asset} ${a.owner || ''}`.toLowerCase().includes(q));
@@ -2125,29 +2119,32 @@ app.get('/api/assets', requireAuth, (req, res) => {
 
 app.post('/api/assets', requireAuth, async (req, res) => {
   const target = readTarget(req.body?.asset || req.body?.url);
-  const assetKey = sha256Hex(`${req.tenant.tenant_id}:${target.toLowerCase()}`).slice(0, 16);
+  const existing = findAsset(req.tenant.tenant_id, target);
+  const { asset_type: type, owner, criticality, tags } = req.body;
   const rec = {
-    asset_key: assetKey,
+    asset_key: sha256Hex(`${req.tenant.tenant_id}:${target.toLowerCase()}`).slice(0, 16),
     tenant_id: req.tenant.tenant_id,
     asset: target,
-    asset_type: String(req.body?.asset_type || 'web').trim(),
-    owner: String(req.body?.owner || 'unassigned').trim(),
-    criticality: String(req.body?.criticality || 'medium').trim(),
-    tags: Array.isArray(req.body?.tags) ? req.body.tags : [],
+    asset_type: 'web',
+    owner: 'unassigned',
+    criticality: 'medium',
+    tags: [],
     first_seen: nowEpoch(),
     last_seen: nowEpoch(),
-    finding_count: 0,
-    open_finding_count: 0,
-    findings: [],
+    ...existing,
+    ...(type && { asset_type: String(type).trim() }),
+    ...(owner && { owner: String(owner).trim() }),
+    ...(criticality && { criticality: String(criticality).trim() }),
+    ...(Array.isArray(tags) && { tags }),
   };
-  assets.set(assetKey, rec);
-  await appendAudit({ event: 'asset_registered', target, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  assets.set(rec.asset_key, rec);
+  await appendAudit({ event: existing ? 'asset_metadata_updated' : 'asset_registered', target, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
-  res.status(201).json(rec);
+  res.status(existing ? 200 : 201).json(getVisibleAssets(req).find((a) => a.asset_key === rec.asset_key));
 });
 
 app.get('/api/assets/:assetKey', requireAuth, (req, res) => {
-  const asset = getVisibleRecord(assets, req, req.params.assetKey);
+  const asset = getVisibleAssets(req).find((a) => a.asset_key === req.params.assetKey);
   if (!asset) return res.status(404).json({ detail: 'Unknown asset' });
   res.json(asset);
 });
@@ -2160,7 +2157,7 @@ app.patch('/api/assets/:assetKey', requireAuth, async (req, res) => {
   assets.set(asset.asset_key, asset);
   await appendAudit({ event: 'asset_metadata_updated', target: req.params.assetKey, tenant_id: asset.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
-  res.json(asset);
+  res.json(getVisibleAssets(req).find((a) => a.asset_key === asset.asset_key));
 });
 
 app.get('/api/findings/trends', requireAuth, (req, res) => {
@@ -2213,7 +2210,7 @@ app.post('/api/findings/bulk', requireAuth, async (req, res) => {
     return res.status(400).json({ detail: `Invalid status '${status}'` });
   }
   const changed = [];
-  for (const fp of ids) {
+  for (const fp of new Set(ids)) {
     const f = getVisibleRecord(findings, req, fp);
     if (f) {
       f.status = status;

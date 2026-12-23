@@ -1008,8 +1008,9 @@ function authorizeTarget(tenantId, target, policyId = null) {
 
   const match = findMatchingApproval([...approvals.values()].filter((a) => a.tenant_id === tenantId), { target, scopeDoc: workspaceScope });
   if (!match.approved) return { allowed: false, reason: match.reason, code: 'APPROVAL_REQUIRED' };
-  const { targets: include, exclude, allowed_ports, expires_at } = match.approval;
-  const { scopeDoc } = narrowScopeWithPolicy(narrowed.scopeDoc, { include, exclude, allowed_ports, expires_at });
+  const { targets: include, exclude, allowed_ports, expires_at, methods } = match.approval;
+  const approved = narrowScopeWithPolicy(narrowed.scopeDoc, { include, exclude, allowed_ports, expires_at });
+  const scopeDoc = approved.ok ? { ...approved.scopeDoc, methods } : null;
   return { ...checkScopeGate(target, scopeDoc), scopeDoc };
 }
 
@@ -1122,7 +1123,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   let scan = { runs: {}, findings: [] };
   if (!signal.aborted && adapterIds.includes('ishastra-http') && validateExternalUrl(targetClean, { allowLoopback }).valid) {
     httpProbe = await runSafeHeaderProbe(targetClean, {
-      timeoutMs: 2500,
+      timeoutMs: 8000,
       allowLoopback,
       scopeDoc,
       followRedirects: true,
@@ -1160,10 +1161,10 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     verdict: wasCancelled
       ? (signal.reason?.message || latest.verdict)
       : challengeBlocked
-      ? `Scope gate passed. Target returned a ${httpProbe.challenge?.provider || 'anti-bot'} challenge (HTTP ${httpProbe.status_code}); no headers or findings were scored. Retry later within scope.`
+      ? `The target returned a ${httpProbe.challenge?.provider || 'anti-bot'} challenge (HTTP ${httpProbe.status_code}); no headers or findings were scored. Retry later within scope.`
       : hasUnavailable
-      ? `Scope gate passed. ${okCount}/${runs.length} checks ran; other checks are unavailable or not implemented (never reported as clean).`
-      : `Scope gate passed. ${okCount}/${runs.length} checks finished within ${PROFILE_TIME_BUDGETS[profile] || 30}s budget with ${jobFindings.length} item(s) for review.`,
+      ? `${okCount} of ${runs.length} checks gave a full result, with ${jobFindings.length} item(s) for review. The others are listed with their reason.`
+      : `All ${runs.length} checks finished, with ${jobFindings.length} item(s) for review.`,
     http_probe: httpProbe,
     findings: jobFindings,
     coverage: {

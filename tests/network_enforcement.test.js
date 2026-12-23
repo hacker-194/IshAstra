@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { AsyncResource } from 'node:async_hooks';
+import dns from 'node:dns/promises';
 import http from 'node:http';
 import net from 'node:net';
-import { spawnSync } from 'node:child_process';
 import { createScopedEgressProxy } from '../lib/egress_proxy.js';
 import { ADAPTER_LIST } from '../lib/adapters.js';
+import { withScopedNetworkPolicy } from '../lib/network_guard.js';
 import { runAdapterScan } from '../lib/scanner.js';
 
 function startLocalServer(handler) {
@@ -178,10 +180,7 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
               }),
               (err) => err.code === 'SCOPE_GATE_SOCKET_BLOCKED',
             );
-            return {
-              run: { state: 'blocked', elapsed_ms: 1, detail: 'Plugin blocked at runtime socket/fetch boundary' },
-              findings: [],
-            };
+            return { state: 'blocked', detail: 'Plugin blocked at runtime socket/fetch boundary' };
           },
         },
       },
@@ -232,32 +231,47 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
   }
 });
 
-test('Network #4: Preloaded child plugin process is locked by ISHASTRA_NETWORK_POLICY_JSON', () => {
-  const forbiddenSrvPort = 59999;
-  const policy = JSON.stringify({
-    scopeDoc: { include: ['allowed.example.com'], exclude: [], allowed_ports: [443] },
-    allowLoopback: false,
+test('Network #4: code inside a scoped policy cannot fetch, resolve or connect outside the scope', async () => {
+  const policy = { scopeDoc: { include: ['allowed.example.com'], exclude: [], allowed_ports: [443] } };
+  await withScopedNetworkPolicy(policy, async () => {
+    const connect = (options) => new Promise((resolve, reject) => { net.connect(options, resolve).on('error', reject); });
+    await assert.rejects(fetch('http://127.0.0.1:59999/'), { code: 'SCOPE_GATE_FETCH_BLOCKED' });
+    await assert.rejects(dns.lookup('forbidden.example.net'), { code: 'SCOPE_GATE_DNS_BLOCKED' });
+    await assert.rejects(connect({ host: '127.0.0.1', port: 59999 }), { code: 'SCOPE_GATE_SOCKET_BLOCKED' });
+    await assert.rejects(connect({ path: '/run/docker.sock' }), { code: 'SCOPE_GATE_SOCKET_BLOCKED' });
   });
-  const script = `
-    import net from 'node:net';
-    import dns from 'node:dns/promises';
-    let blocked = 0;
-    try { await fetch('http://127.0.0.1:${forbiddenSrvPort}/'); } catch (e) { if (e.code === 'SCOPE_GATE_FETCH_BLOCKED') blocked++; }
-    try { await dns.lookup('forbidden.evil.internal'); } catch (e) { if (e.code === 'SCOPE_GATE_DNS_BLOCKED') blocked++; }
-    try {
-      await new Promise((res, rej) => {
-        const s = net.connect({ host: '127.0.0.1', port: ${forbiddenSrvPort} }, () => res());
-        s.on('error', rej);
-      });
-    } catch (e) {
-      if (e.code === 'SCOPE_GATE_SOCKET_BLOCKED') blocked++;
-    }
-    if (blocked !== 3) process.exit(2);
-  `;
-  const run = spawnSync(
-    process.execPath,
-    ['--import', './lib/network_guard_preload.mjs', '--input-type=module', '-e', script],
-    { env: { ...process.env, ISHASTRA_NETWORK_POLICY_JSON: policy }, encoding: 'utf8' },
-  );
-  assert.equal(run.status, 0, `Preloaded child process failed: stderr=${run.stderr}`);
+});
+
+test('Network #5: external tools reach an HTTPS host by name and send only approved methods', async (t) => {
+  const seen = [];
+  const { server, port } = await startLocalServer((req, res) => { seen.push(req.method); res.end('ok'); });
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const outside = new AsyncResource('external tool'); // a real tool is another process, which has no policy
+  const scan = async (methods, use) => {
+    const answers = [];
+    const { runs } = await runAdapterScan('web-full', `http://app.test:${port}/`, ['nuclei'], ADAPTER_LIST, {
+      scopeDoc: { include: ['app.test'], exclude: [], allowed_ports: [port], ...(methods && { methods }) },
+      allowLoopback: true,
+      dnsLookup: async () => [{ address: '127.0.0.1', family: 4 }],
+      isBinaryAvailable: async () => true,
+      runBinary: async (_binary, args) => {
+        answers.push(await outside.runInAsyncScope(use, null, Number(new URL(args[args.indexOf('-proxy') + 1]).port)));
+        return { error: null, stdout: '', stderr: '' };
+      },
+    });
+    return { run: runs.nuclei, answer: answers[0] };
+  };
+  const send = (method) => (proxyPort) => new Promise((resolve, reject) => {
+    http.request({ host: '127.0.0.1', port: proxyPort, path: `http://app.test:${port}/`, method, agent: false }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject).end();
+  });
+
+  const tunnel = await scan(null, (proxyPort) => sendRawConnect(proxyPort, `app.test:${port}`));
+  assert.match(tunnel.answer ?? tunnel.run.detail, /^HTTP\/1\.1 200/);
+  assert.equal((await scan(null, send('DELETE'))).answer, 200);
+  assert.equal((await scan(['GET', 'POST'], send('POST'))).answer, 200);
+  assert.equal((await scan(['GET', 'POST'], send('DELETE'))).answer, 403);
+  const readOnly = await scan(['GET', 'HEAD'], send('GET'));
+  assert.equal(readOnly.run.state, 'blocked', 'these tools also send POST requests');
+  assert.match(readOnly.run.detail, /approval/);
+  assert.deepEqual(seen, ['DELETE', 'POST']);
 });

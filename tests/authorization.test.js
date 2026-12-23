@@ -43,6 +43,22 @@ test('a redirect cannot lead a scan beyond what the customer approved', async (t
   assert.deepEqual([...reached], ['127.0.0.1']);
 });
 
+test('external scanners need an approval that covers POST requests', async (t) => {
+  const { api } = await boot(t, { ...LOOPBACK, ISHASTRA_REQUIRE_APPROVAL: '1', ISHASTRA_EXTERNAL_SCANNERS: '' });
+  const target = await startTarget(t);
+  const limits = { targets: ['127.0.0.1'], allowed_ports: [target.port] };
+  await setScope(api, { include: ['127.0.0.1'], allowed_ports: [target.port] });
+  const nuclei = async () => {
+    const { json: job } = await api('POST', '/api/assess', { target: target.url, profile: 'web-deep' });
+    return job.coverage.adapters.find((run) => run.adapter === 'nuclei');
+  };
+  const readOnly = await approve(api, limits);
+  assert.match((await nuclei()).detail, /approval covers only GET, HEAD/);
+  await api('POST', `/api/approvals/${readOnly}/revoke`);
+  await approve(api, { ...limits, methods: ['GET', 'POST'] });
+  assert.equal((await nuclei()).state, 'unavailable', 'only the missing program stops it now');
+});
+
 test('withdrawing any part of the authorization stops the running scan', async (t) => {
   const { api } = await boot(t, { ...LOOPBACK, ISHASTRA_REQUIRE_APPROVAL: '1' });
   let requests = 0;

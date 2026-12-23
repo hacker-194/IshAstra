@@ -86,6 +86,7 @@ test('All five newly implemented built-in adapters detect real issues on authori
     assert.equal(res.runs['ishastra-authz'].state, 'ok');
     assert.ok(res.findings.some((f) => f.category === 'authz' && f.cwe === 'CWE-306'));
     assert.ok(res.findings.some((f) => f.category === 'authz' && f.cwe === 'CWE-290'));
+    assert.ok(res.findings.some((f) => f.category === 'cors' && f.title.includes('Null Origin')));
 
     assert.equal(res.runs['ishastra-ssrf-oob'].state, 'ok');
     assert.ok(res.findings.some((f) => f.category === 'ssrf-surface' && f.cwe === 'CWE-601'));

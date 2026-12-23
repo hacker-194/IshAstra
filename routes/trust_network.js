@@ -149,7 +149,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
       });
     }
     const allowLoopback = process.env.ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE === '1' && isLoopbackHost(gate.host);
-    const probeResult = await runSafeHeaderProbe(normalizedProbeUrl, { allowLoopback });
+    const probeResult = await runSafeHeaderProbe(normalizedProbeUrl, { allowLoopback, scopeDoc: scope.doc, followRedirects: true });
     if (probeResult.blocked) {
       await appendAudit({ event: 'passport_probe_blocked', target: existing.id, reason: probeResult.reason, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
       await commitWorkspaceChanges();

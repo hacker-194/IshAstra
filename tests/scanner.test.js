@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns } from '../lib/adapters.js';
 import { runAdapterScan } from '../lib/scanner.js';
-import { runSafeHttpGet as guardHttpGet } from '../lib/ssrf_guard.js';
+import { runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
 
 const PUBLIC_DNS = async () => [{ address: '93.184.216.34', family: 4 }];
 
@@ -34,6 +34,29 @@ test('Live built-in scanner finds exposed .git metadata via mocked public target
   assert.ok(calls.some((u) => u.endsWith('/.git/HEAD')));
 });
 
+test('Exposure scanner flags Dockerfile and package.json but not SPA HTML', async () => {
+  const { fetchFn } = mockFetch({
+    '/': { body: '<html><body>app</body></html>', headers: { 'content-type': 'text/html' } },
+    '/Dockerfile': { body: 'FROM node:22-alpine\nCOPY . /app\nCMD ["node","server.js"]\n', headers: { 'content-type': 'text/plain' } },
+    '/package.json': { body: '{"name":"demo","version":"1.0.0","dependencies":{"express":"^5.0.0"}}', headers: { 'content-type': 'application/json' } },
+    '/docker-compose.yml': { body: 'services:\n  web:\n    image: nginx:latest\n' },
+    '/phpinfo.php': { body: '<html><title>phpinfo()</title>PHP Version 8.3</html>', headers: { 'content-type': 'text/html' } },
+  });
+  const result = await runAdapterScan(
+    'quick-evidence',
+    'https://example.com/',
+    ['ishastra-git-exposure'],
+    ADAPTER_LIST,
+    { dnsLookup: PUBLIC_DNS, fetch: fetchFn },
+  );
+  const titles = result.findings.map((f) => f.title);
+  assert.ok(titles.some((t) => t.includes('Dockerfile')));
+  assert.ok(titles.some((t) => t.includes('Package manifest')));
+  assert.ok(titles.some((t) => t.includes('Docker Compose')));
+  assert.ok(titles.some((t) => t.includes('PHP info')));
+  assert.ok(!titles.some((t) => t.includes('Environment file')));
+});
+
 test('Live OpenAPI scanner reports an exposed spec without security schemes', async () => {
   const spec = JSON.stringify({ openapi: '3.0.0', paths: { '/users': { get: {} } } });
   const { fetchFn } = mockFetch({
@@ -51,6 +74,62 @@ test('Live OpenAPI scanner reports an exposed spec without security schemes', as
   assert.ok(finding);
   assert.equal(finding.severity, 'medium');
   assert.match(finding.evidence, /1 path/);
+});
+
+test('Safe HTTP GET follows a safe redirect and re-checks every hop against scope', async () => {
+  const { fetchFn, calls } = mockFetch({
+    '/old': { status: 301, headers: { location: '/new' } },
+    '/new': { body: 'ok' },
+  });
+  const followed = await guardHttpGet('https://example.com/old', {
+    dnsLookup: PUBLIC_DNS,
+    fetch: fetchFn,
+    followRedirects: true,
+  });
+  assert.equal(followed.ok, true);
+  assert.equal(followed.url, 'https://example.com/new');
+  assert.deepEqual(calls, ['https://example.com/old', 'https://example.com/new']);
+
+  const outOfScopeCalls = [];
+  const blocked = await guardHttpGet('https://example.com/old', {
+    dnsLookup: PUBLIC_DNS,
+    scopeDoc: { include: ['example.com'], exclude: [], allowed_ports: [443] },
+    fetch: async (url) => {
+      outOfScopeCalls.push(url);
+      return new Response('', { status: 302, headers: { location: 'https://evil.example.net/' } });
+    },
+    followRedirects: true,
+  });
+  assert.equal(blocked.blocked, true);
+  assert.match(blocked.reason, /Scope Gate blocked/);
+  assert.deepEqual(outOfScopeCalls, ['https://example.com/old']);
+});
+
+test('HTTP header probe follows HTTP to HTTPS redirect before scoring headers', async () => {
+  const probe = await runSafeHeaderProbe('http://example.com/', {
+    dnsLookup: PUBLIC_DNS,
+    followRedirects: true,
+    scopeDoc: { include: ['example.com'], exclude: [], allowed_ports: [80, 443] },
+    fetch: async (url) => {
+      if (url === 'http://example.com/') {
+        return new Response('', { status: 301, headers: { location: 'https://example.com/' } });
+      }
+      return new Response('ok', {
+        status: 200,
+        headers: {
+          'strict-transport-security': 'max-age=31536000',
+          'content-security-policy': "default-src 'self'",
+          'x-frame-options': 'DENY',
+          'x-content-type-options': 'nosniff',
+          'referrer-policy': 'strict-origin-when-cross-origin',
+        },
+      });
+    },
+  });
+  assert.equal(probe.mode, 'live_checked');
+  assert.equal(probe.https_ok, true);
+  assert.equal(probe.headers_score, 100);
+  assert.equal(probe.target, 'https://example.com/');
 });
 
 test('Live crawler flags server banner and directory listing', async () => {

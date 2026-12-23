@@ -21,6 +21,7 @@
     "public/",
     "scripts/",
     "examples/",
+    "docs/",
     "server.js",
     "scope.example.json",
     "firebase-applet-config.json",

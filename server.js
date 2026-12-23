@@ -1011,6 +1011,8 @@ async function runPreparedAssessment({ jobId, scopeDoc, allowLoopback, trigger =
       httpProbe = await runSafeHeaderProbe(targetClean, {
         timeoutMs: 2500,
         allowLoopback,
+        scopeDoc,
+        followRedirects: true,
         signal: controller.signal,
       });
     }

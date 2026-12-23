@@ -226,6 +226,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for PostgreSQL backup and restore scripts (`s
 | [Claims and Verification](CLAIMS.md) | Implemented controls, known limits, and regulatory disclaimers |
 | [Roadmap](ROADMAP.md) | Current Beta `4.0.2` milestones and planned 2027 goals |
 | [Changelog](CHANGELOG.md) | Release history and unreleased changes |
+| [Validation Guide](docs/VALIDATION.md) | Local OWASP labs (Juice Shop, DVWA, WebGoat, crAPI) and authorized HackerOne workflow |
 | [Examples and Profiles](examples/README.md) | Scope JSON files, profile payloads, Caddyfile, and demo scripts |
 | [Contributing](CONTRIBUTING.md) | Development setup, DCO sign-off, quality gates, and key files |
 | [Governance](GOVERNANCE.md) | Roles, decision principles, and release requirements |

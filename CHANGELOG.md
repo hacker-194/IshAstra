@@ -16,7 +16,9 @@
 - Clause-level NRB CRG 2023 and NTA Byelaw 2077 control attestation with signed control bundles, read-only time-limited Auditor Portal (``/api/controls/auditor/*``), regulatory posture score and drift alerts (``/api/posture``, ``/api/drift``), NRB incident report drafts (``/api/incidents``), and evidence reuse crosswalk, plus a **Regulatory Controls** dashboard view.
 - Restored the full ``public/styles.css`` styling (previously truncated to 17 lines) and fixed mobile toolbar overflow.
 - Security headers (Content-Security-Policy, X-Frame-Options, Referrer-Policy, Permissions-Policy, COOP, nosniff, and HSTS on HTTPS/production responses) and SEO routes/metadata.
-- Expanded `node:test` unit, security, network-containment, restart-recovery, and HTTP integration test suite (65 tests, including end-to-end regulatory controls coverage).
+- Redirect-safe live checks: HTTP probes and built-in adapters now follow redirects (for example HTTP to HTTPS) and re-check every hop against the Scope Gate and SSRF guard. Added exposure probes for Dockerfile, docker-compose.yml, package.json, and phpinfo.php, plus null-origin CORS detection.
+- Validation guide (`docs/VALIDATION.md`) and local OWASP lab scope (`examples/scopes/local-owasp-labs.scope.json`).
+- Expanded `node:test` unit, security, network-containment, restart-recovery, and HTTP integration test suite (69 tests, including end-to-end regulatory controls coverage).
 
 ### Changed
 
@@ -27,6 +29,7 @@
 
 ### Fixed
 
+- Authz endpoint check now requires a JSON response, so SPA HTML fallback pages are no longer reported as exposed admin endpoints.
 - Probe loops in `lib/scanner.js` now report `unreachable` instead of falsely reporting `ok` / `completed` when zero HTTP probes reach the target.
 - `runSafeHttpGet` extra header handling strips forbidden overrides (`Host`, `Connection`, `Content-Length`, CRLF) to prevent smuggling.
 - `POST /api/scope` expiry persistence, `Dockerfile` inclusion of `firebase-applet-config.json`, schedule execution crash, and tenant overview/credit isolation.

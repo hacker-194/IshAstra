@@ -208,7 +208,8 @@ export function registerComplianceRoutes(app, ctx) {
   });
 
   app.get('/api/evidence', requireAuth, (req, res) => {
-    const items = visibleValues(evidenceBundles, req).reverse().map((b) => ({
+    const exported = visibleValues(evidenceBundles, req).filter((b) => b.manifest); // attested control bundles have none
+    const items = exported.reverse().map((b) => ({
       bundle_id: b.manifest.bundle_id,
       job_id: b.manifest.job_id,
       target: b.manifest.target,

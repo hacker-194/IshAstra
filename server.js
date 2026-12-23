@@ -12,10 +12,7 @@ import {
   getFrameworkById,
   verifyComplianceAccuracy,
 } from './lib/compliance.js';
-import {
-  consumeRecoveryCode,
-  verifyTotp,
-} from './lib/mfa.js';
+import { verifyMfaCode } from './lib/mfa.js';
 import { checkScopeGate, isLoopbackHost, loadScopeFromFile, narrowScopeWithPolicy } from './lib/scope_gate.js';
 import { runSafeHeaderProbe, validateExternalUrl, validateWebhookDestination } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
@@ -126,6 +123,15 @@ const DEFAULT_TENANT_ID = 'admin';
 }
 const ADMIN_FIREBASE_EMAILS = new Set(parseCsvList(process.env.ISHASTRA_ADMIN_EMAILS));
 
+// POST routes that only compute an answer, so read-only keys may call them
+const READ_ONLY_POSTS = new Set([
+  '/api/compliance/packs/load',
+  '/api/evidence/verify',
+  '/api/passports/verify',
+  '/api/permits/verify',
+  '/api/reports/executive/verify',
+  '/api/scope/check',
+]);
 const VALID_FINDING_STATUSES = new Set(['open', 'in_progress', 'resolved', 'false_positive', 'risk_accepted']);
 const VALID_REVIEW_STATUSES = new Set(['pending_review', 'verified', 'false_positive', 'risk_accepted', 'retest_requested']);
 const VALID_RESIDENCY_REGIONS = new Set(['nepal-onprem', 'airgap', 'india-mumbai', 'singapore', 'indonesia-jakarta']);
@@ -160,6 +166,7 @@ let isShuttingDown = false;
 let activeRequests = 0;
 const pendingDbWrites = new Set();
 const ownDbWrites = new AsyncLocalStorage(); // each request waits for, and fails on, only its own writes
+const currentActor = new AsyncLocalStorage(); // the user or API key behind a request, for its audit entries
 const inRevisionQueue = createTaskQueue();
 const inAuditQueue = createTaskQueue();
 const inSingletonQueue = createTaskQueue();
@@ -525,6 +532,7 @@ function appendAudit(entry, opts = {}) {
     || (typeof entry.actor === 'string' && tenants.has(entry.actor) ? entry.actor : DEFAULT_TENANT_ID);
   const record = toStorable({
     timestamp: nowEpoch(),
+    actor_uid: currentActor.getStore(),
     ...entry,
     tenant_id: inferredTenant,
   });
@@ -658,6 +666,7 @@ async function resolveTenantAsync(req) {
         method: 'api_key',
         role: 'admin',
         permissions: getPermissionsForRole('admin'),
+        apiKeyId: 'master-key',
         user: null,
       };
     }
@@ -760,7 +769,11 @@ async function requireAuth(req, res, next) {
     req.actorRole = resolved.role || (resolved.tenant.admin ? 'admin' : 'operator');
     req.permissions = Array.isArray(resolved.permissions) ? resolved.permissions : getPermissionsForRole(req.actorRole);
     req.user = resolved.user;
-    return ownDbWrites.run([], next);
+    req.actorId = resolved.user?.uid || resolved.apiKeyId || resolved.tenant.tenant_id;
+    const changesNothing = ['GET', 'HEAD'].includes(req.method) || READ_ONLY_POSTS.has(req.route.path);
+    return currentActor.run(req.actorId, () => ownDbWrites.run([], () => (
+      changesNothing ? next() : requirePermission(PERMISSIONS.ASSESS_RUN)(req, res, next)
+    )));
   } catch (err) {
     console.error('[Auth] Error:', err?.message || err);
     return res.status(503).json({ detail: 'Authentication or database service temporarily unavailable.' });
@@ -841,28 +854,40 @@ function isMfaRequired() {
   return platformSettings.mfa_required || process.env.ISHASTRA_REQUIRE_MFA === '1';
 }
 
-function requireMfaIfEnforced(req, res, next) {
-  const state = getMfaState(req.tenant?.tenant_id);
+async function requireMfaIfEnforced(req, res, next) {
   if (!isMfaRequired()) return next();
-  if (!state.enabled) {
+  if (!getMfaState(req.tenant.tenant_id).enabled) {
     return res.status(403).json({
       detail: 'MFA enrollment is required before this privileged action. Complete MFA setup first.',
       code: 'mfa_enrollment_required',
     });
   }
-  const code = req.get('x-mfa-code') || req.body?.mfa_code || '';
-  if (code && verifyTotp(state.secret, code)) {
-    state.last_verified_at = nowEpoch();
-    mfaStates.set(req.tenant.tenant_id, state);
-    return next();
+  if (await passesMfaCheck(req, res)) return next();
+}
+
+// Answers the request itself, and returns false, when the code is missing or refused.
+async function passesMfaCheck(req, res) {
+  const code = String(req.get('x-mfa-code') || req.body?.mfa_code || req.body?.code || '').trim();
+  if (!code) {
+    res.status(403).json({ detail: 'MFA verification required (provide X-MFA-Code header)', code: 'mfa_code_required' });
+    return false;
   }
-  if (code && consumeRecoveryCode(code, state.recovery_codes_hashed)) {
-    state.last_verified_at = nowEpoch();
-    mfaStates.set(req.tenant.tenant_id, state);
-    appendAudit({ event: 'mfa_recovery_code_used', target: req.tenant?.tenant_id || 'admin', tenant_id: req.tenant?.tenant_id || DEFAULT_TENANT_ID, actor_uid: req.user?.uid });
-    return next();
+  const tenantId = req.tenant.tenant_id;
+  const state = getMfaState(tenantId);
+  const { ok, method, retryAfter } = verifyMfaCode(state, code, req.actorId);
+  mfaStates.set(tenantId, state);
+  if (method !== 'totp') {
+    await appendAudit({ event: ok ? 'mfa_recovery_code_used' : 'mfa_code_rejected', target: tenantId, tenant_id: tenantId, actor: tenantId });
   }
-  return res.status(403).json({ detail: 'MFA verification required (provide X-MFA-Code header)' });
+  await commitWorkspaceChanges(); // before the action: a used recovery code must not work again on any instance
+  if (ok) return true;
+  if (retryAfter) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({ detail: `Too many wrong MFA codes. Try again in ${Math.ceil(retryAfter / 60)} minute(s).`, code: 'mfa_locked' });
+  } else {
+    res.status(403).json({ detail: 'That MFA code is not valid. Enter the current 6-digit code or an unused recovery code.', code: 'mfa_code_required' });
+  }
+  return false;
 }
 
 function paginate(items, page = 1, pageSize = 50) {
@@ -1561,6 +1586,7 @@ registerAuthRoutes(app, {
   requirePermission,
   requireMfaIfEnforced,
   isMfaRequired,
+  passesMfaCheck,
   getMfaState,
   mfaStates,
   platformSettings,
@@ -1641,8 +1667,14 @@ app.get('/api/settings', requireAuth, (req, res) => {
   });
 });
 
-app.patch('/api/settings', requireAuth, requireAdmin, async (req, res) => {
+// Switching the MFA requirement off is a privileged action itself.
+const requireMfaToRelax = (req, res, next) => (req.body?.mfa_required === false ? requireMfaIfEnforced(req, res, next) : next());
+
+app.patch('/api/settings', requireAuth, requireAdmin, requireMfaToRelax, async (req, res) => {
   const b = req.body || {};
+  if (b.mfa_required === true && !isMfaRequired() && !getMfaState(req.tenant.tenant_id).enabled) {
+    return res.status(400).json({ detail: 'Enroll TOTP MFA before enabling "Require MFA".' });
+  }
   if (typeof b.org_name === 'string' && b.org_name.trim()) platformSettings.org_name = b.org_name.trim().slice(0, 120);
   if (typeof b.timezone === 'string' && b.timezone.trim()) platformSettings.timezone = b.timezone.trim().slice(0, 64);
   if (['BS', 'ISO', 'US', 'EU'].includes(b.date_format)) platformSettings.date_format = b.date_format;
@@ -1657,12 +1689,7 @@ app.patch('/api/settings', requireAuth, requireAdmin, async (req, res) => {
   if (Number.isFinite(Number(b.session_timeout_minutes))) {
     platformSettings.session_timeout_minutes = Math.min(480, Math.max(15, Number(b.session_timeout_minutes)));
   }
-  if (typeof b.mfa_required === 'boolean') {
-    if (b.mfa_required && !getMfaState(req.tenant.tenant_id).enabled) {
-      return res.status(400).json({ detail: 'Enroll TOTP MFA before enabling "Require MFA".' });
-    }
-    platformSettings.mfa_required = b.mfa_required;
-  }
+  if (typeof b.mfa_required === 'boolean') platformSettings.mfa_required = b.mfa_required;
   await appendAudit({ event: 'settings_updated', target: 'platform', residency: platformSettings.residency_region, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ ...platformSettings, mfa_required: isMfaRequired(), mfa_enabled: getMfaState(req.tenant.tenant_id).enabled });
@@ -1934,6 +1961,7 @@ app.get('/api/schedules', requireAuth, (req, res) => {
   const lastRunIso = scheduleSettings.last_run_at ? new Date(scheduleSettings.last_run_at * 1000).toISOString() : null;
   res.json({
     ...scheduleSettings,
+    last_summary: isAdmin(req) ? scheduleSettings.last_summary : null, // names the admin workspace's targets
     next_run_iso: nextRunIso,
     last_run_iso: lastRunIso,
     residency_region: platformSettings.residency_region,
@@ -2073,35 +2101,26 @@ app.post('/api/ci/gate', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN),
 });
 
 app.get('/api/reports/executive', requireAuth, (req, res) => {
-  const targetTenantId = isAdmin(req) && req.query.tenant_id ? String(req.query.tenant_id) : req.tenant.tenant_id;
-  const isTargetTenant = (record) => record.tenant_id === targetTenantId;
-
-  const relevantJobs = visibleValues(jobs, req).filter(isTargetTenant);
-  const relevantFindings = visibleValues(findings, req).filter(isTargetTenant);
-  const relevantAssets = visibleValues(assets, req).filter(isTargetTenant);
-
-  const tenantObj = tenants.get(targetTenantId) || req.tenant;
-  const auditCheck = verifyAuditChain();
-  const mfaEnabled = getMfaState(targetTenantId).enabled;
-
-  const evaluatedFrameworks = COMPLIANCE_FRAMEWORKS.map((fw) =>
-    evaluateFrameworkCoverage(fw, computeComplianceContext(req)),
-  );
+  const tenantId = isAdmin(req) && req.query.tenant_id ? String(req.query.tenant_id) : req.tenant.tenant_id;
+  const tenant = tenants.get(tenantId);
+  if (!tenant) return res.status(404).json({ detail: `Unknown workspace '${tenantId}'` });
+  const workspace = { tenant }; // carries no admin role, so only this workspace's own records are visible
+  const complianceContext = computeComplianceContext(workspace);
 
   const reportData = buildExecutiveReportData({
-    tenantId: targetTenantId,
-    tenantTier: tenantObj?.tier || 'standard',
-    jobsList: relevantJobs,
-    findingsList: relevantFindings,
-    assetsList: relevantAssets,
-    activeScope: getTenantScope(req).doc || activeScope.doc,
+    tenantId,
+    tenantTier: tenant.tier || 'standard',
+    jobsList: visibleValues(jobs, workspace),
+    findingsList: visibleValues(findings, workspace),
+    assetsList: visibleValues(assets, workspace),
+    activeScope: getTenantScope(workspace).doc,
     platformSettings,
-    scheduleSettings,
+    scheduleSettings: tenantId === DEFAULT_TENANT_ID ? scheduleSettings : null, // it only scans the admin workspace
     dbActive,
-    auditCheck,
+    auditCheck: verifyAuditChain(),
     lastAuditHash,
-    evaluatedFrameworks,
-    mfaEnabled,
+    evaluatedFrameworks: COMPLIANCE_FRAMEWORKS.map((fw) => evaluateFrameworkCoverage(fw, complianceContext)),
+    mfaEnabled: complianceContext.mfaEnabled,
     version: APP_VERSION,
     signFn: (payload) => signManifest(payload),
   });
@@ -2678,7 +2697,7 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
     await flushDbWrites();
   }
   platformSettings.retest_credits = 5;
-  await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id, actor_uid: req.user?.uid });
+  await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ reset: true, cleared: true });
 });

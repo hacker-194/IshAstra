@@ -172,8 +172,14 @@ export function registerRegulatoryRoutes(app, ctx) {
 
   // ---- Evaluate + attest --------------------------------------------------
   app.post('/api/controls/attest', requireAuth, async (req, res) => {
-    const requested = req.body?.control_ids ? req.body.control_ids.map(String) : null;
-    const controls = requested ? requested.map(getControlById).filter(Boolean) : ALL_CONTROLS;
+    const requested = req.body?.control_ids ?? ALL_CONTROLS.map((c) => c.id);
+    const controls = Array.isArray(requested) ? requested.map(getControlById) : [];
+    if (!controls.length || controls.includes(null)) {
+      return res.status(400).json({ detail: 'control_ids must be a list of known control ids' });
+    }
+    const packId = String(req.body?.compliance_pack_id || '').trim();
+    const pack = packId ? loadCompliancePack(packId).pack : null;
+    if (packId && !pack) return res.status(404).json({ detail: `Unknown compliance_pack_id '${packId}'` });
     const { tenantId, signals, evidence, auditValid, results } = evaluateTenant(req, controls);
 
     // Include evidence items that were relevant for a clearer per-control picture.
@@ -187,8 +193,6 @@ export function registerRegulatoryRoutes(app, ctx) {
       };
     });
 
-    const packId = String(req.body?.compliance_pack_id || '').trim() || null;
-    const pack = packId ? loadCompliancePack(packId).pack : null;
     const attestedCount = withEvidence.filter((r) => r.status === 'Attested').length;
     const bundle = buildControlBundle({
       tenantId,
@@ -341,10 +345,10 @@ export function registerRegulatoryRoutes(app, ctx) {
   });
 
   // Issue a time-limited, read-only auditor link for a tenant.
-  app.post('/api/controls/auditor/link', requireAuth, (req, res) => {
+  app.post('/api/controls/auditor/link', requireAuth, async (req, res) => {
     const tenantId = req.tenant.tenant_id;
     const b = req.body || {};
-    const ttlSeconds = Math.min(60 * 60 * 24 * 30, Math.max(60, Number(b.valid_hours || 8) * 3600));
+    const ttlSeconds = Math.min(60 * 60 * 24 * 30, Math.max(60, (Number(b.valid_hours) || 8) * 3600));
     const scopeDoc = getTenantScope(req).doc;
     const payload = {
       tenant_id: tenantId,
@@ -359,6 +363,8 @@ export function registerRegulatoryRoutes(app, ctx) {
     };
     const token = signAuditorToken(payload, auditorSecret);
     const link = `${req.protocol}://${req.get('host')}/api/controls/auditor/${token}`;
+    await appendAudit({ event: 'auditor_link_issued', target: tenantId, expires_at: payload.expires_at, tenant_id: tenantId, actor: tenantId });
+    await commitWorkspaceChanges();
     res.status(201).json({
       token,
       link,
@@ -481,7 +487,7 @@ export function registerRegulatoryRoutes(app, ctx) {
     const tenantId = req.tenant.tenant_id;
     const current = fetchStatus(req);
     const bundles = visibleValues(evidenceBundles, req)
-      .filter((b) => b.tenant_id === tenantId)
+      .filter((b) => b.tenant_id === tenantId && b.controls) // exported evidence bundles have none
       .sort((a, b) => new Date(b.issued_at) - new Date(a.issued_at));
 
     const previous = bundles[1] || null; // bundles[0] is the current/most-recent bundle

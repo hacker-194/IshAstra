@@ -58,7 +58,7 @@ export function registerApprovalRoutes(app, ctx) {
     const scopeDoc = getTenantScope(req).doc;
     const created = createApprovalRequest({
       tenantId: req.tenant.tenant_id,
-      requesterId: req.user?.uid || req.actorKeyId || req.tenant.tenant_id,
+      requesterId: req.actorId,
       requesterName: req.user?.email || req.tenant.name || req.tenant.tenant_id,
       approverEmail: b.approver_email,
       approverName: b.approver_name,
@@ -94,8 +94,8 @@ export function registerApprovalRoutes(app, ctx) {
       || process.env.ISHASTRA_REQUIRE_INDEPENDENT_APPROVER === '1';
     const result = decideApprovalRequest(existing, {
       decision: b.decision,
-      actorId: req.user?.uid || req.actorKeyId || req.tenant.tenant_id,
-      actorEmail: req.user?.email || b.approver_email || req.tenant.tenant_id,
+      actorId: req.actorId,
+      actorEmail: req.user?.email,
       note: b.note || '',
       requireIndependentApprover: requireIndependent,
     });
@@ -119,7 +119,7 @@ export function registerApprovalRoutes(app, ctx) {
     const existing = getVisibleRecord(approvals, req, req.params.id);
     if (!existing) return res.status(404).json({ detail: 'Approval request not found' });
     const result = revokeApprovalRequest(existing, {
-      actorId: req.user?.email || req.user?.uid || req.tenant.tenant_id,
+      actorId: req.user?.email || req.actorId,
       reason: req.body?.reason || '',
     });
     approvals.set(existing.id, result.approval);

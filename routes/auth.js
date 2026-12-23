@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import {
   buildOtpAuthUri,
-  consumeRecoveryCode,
   generateRecoveryCodes,
   generateTotpSecret,
   verifyTotp,
@@ -22,6 +21,7 @@ export function registerAuthRoutes(app, ctx) {
     requirePermission,
     requireMfaIfEnforced,
     isMfaRequired,
+    passesMfaCheck,
     getMfaState,
     mfaStates,
     platformSettings,
@@ -61,7 +61,13 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/auth/mfa/setup', requireAuth, async (req, res) => {
+  // A new secret needs MFA disabled first, or a stolen API key could swap the second factor for its own.
+  function refuseIfEnabled(req, res, next) {
+    if (!getMfaState(req.tenant.tenant_id).enabled) return next();
+    return res.status(409).json({ detail: 'MFA is already enabled. Disable it with a valid code before enrolling again.' });
+  }
+
+  app.post('/api/auth/mfa/setup', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), refuseIfEnabled, async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
     const secret = generateTotpSecret();
     state.pending_secret = secret;
@@ -80,7 +86,7 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/auth/mfa/enable', requireAuth, async (req, res) => {
+  app.post('/api/auth/mfa/enable', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), refuseIfEnabled, async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
     const code = String(req.body?.code || '').trim();
     if (!state.pending_secret) {
@@ -106,17 +112,14 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/auth/mfa/disable', requireAuth, async (req, res) => {
+  app.post('/api/auth/mfa/disable', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
-    if (state.enabled && state.secret) {
-      const code = String(req.body?.code || '').trim();
-      const ok = verifyTotp(state.secret, code) || consumeRecoveryCode(code, state.recovery_codes_hashed);
-      if (!ok) return res.status(403).json({ detail: 'Valid TOTP or recovery code required to disable MFA' });
-    }
+    if (state.enabled && !await passesMfaCheck(req, res)) return;
     state.enabled = false;
     state.secret = null;
     state.pending_secret = null;
     state.recovery_codes_hashed = [];
+    state.wrong_codes = {};
     state.enrolled_at = null;
     mfaStates.set(req.tenant.tenant_id, state);
     if (req.tenant.admin) platformSettings.mfa_required = false;
@@ -143,13 +146,13 @@ export function registerAuthRoutes(app, ctx) {
     }
     const id = `key_${crypto.randomBytes(6).toString('hex')}`;
     const raw = `ishastra_${crypto.randomBytes(24).toString('hex')}`;
-    const bodyTenant = req.body?.tenant_id ? String(req.body.tenant_id) : null;
-    if (bodyTenant && bodyTenant !== req.tenant.tenant_id && !isAdmin(req)) {
+    const targetTenantId = req.body?.tenant_id ? String(req.body.tenant_id) : req.tenant.tenant_id;
+    if (targetTenantId !== req.tenant.tenant_id && !isAdmin(req)) {
       return res.status(403).json({ detail: 'Only an administrator can issue keys for another workspace' });
     }
-    const targetTenantId = isAdmin(req) && bodyTenant && tenants.has(bodyTenant)
-      ? bodyTenant
-      : req.tenant.tenant_id;
+    if (!tenants.has(targetTenantId)) {
+      return res.status(404).json({ detail: `Unknown workspace '${targetTenantId}'` });
+    }
     const permissions = getPermissionsForRole(requestedRole);
     const record = {
       id,

@@ -1,0 +1,189 @@
+// Needs a real PostgreSQL whose user may create databases:
+//   ISHASTRA_TEST_DATABASE_URL=postgres://user:password@127.0.0.1:5432/postgres npm test
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import http from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { Client } from 'pg';
+import { bootServer } from './helpers/server.js';
+
+const databaseUrl = process.env.ISHASTRA_TEST_DATABASE_URL;
+
+async function createScratchDatabase(t) {
+  const url = new URL(databaseUrl);
+  const name = `ishastra_test_${crypto.randomBytes(4).toString('hex')}`;
+  const admin = new Client({ connectionString: databaseUrl });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${name}`);
+  const env = {
+    SQL_HOST: url.hostname,
+    SQL_PORT: url.port || '5432',
+    SQL_DB_NAME: name,
+    SQL_USER: decodeURIComponent(url.username),
+    SQL_PASSWORD: decodeURIComponent(url.password),
+  };
+  execFileSync(process.execPath, ['scripts/migrate.mjs'], { env: { ...process.env, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '', ...env } });
+  url.pathname = `/${name}`;
+  const db = new Client({ connectionString: url.href });
+  await db.connect();
+  t.after(async () => {
+    await db.end();
+    await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
+    await admin.end();
+  });
+  return { env, db };
+}
+
+async function boot(t, env) {
+  const server = await bootServer(env);
+  t.after(() => server.stop());
+  return server;
+}
+
+test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATABASE_URL is not set' }, async (t) => {
+  await t.test('two instances under load keep every write they acknowledged', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const instances = [await boot(t, env), await boot(t, env)];
+    const kinds = [
+      { name: 'passports', body: (i) => ({ org_name: `Org ${i}`, domain: `v${i}.example.test` }), id: (r) => r.id },
+      { name: 'incidents', body: (i) => ({ title: `Incident ${i}` }), id: (r) => r.incident.id },
+      { name: 'assets', body: (i) => ({ asset: `https://a${i}.example.test/` }), id: (r) => r.asset_key },
+    ];
+    const acknowledged = { passports: [], incidents: [], assets: [] };
+    let next = 0;
+    await Promise.all(Array.from({ length: 30 }, async () => {
+      while (next < 300) {
+        const i = next;
+        next += 1;
+        const kind = kinds[i % 3];
+        const res = await instances[i % 2].api('POST', `/api/${kind.name}`, kind.body(i));
+        assert.equal(res.status, 201);
+        acknowledged[kind.name].push(kind.id(res.json));
+      }
+    }));
+
+    for (const kind of kinds) {
+      const { rows } = await db.query('SELECT record_id FROM workspace_records WHERE collection = $1', [kind.name]);
+      assert.deepEqual(rows.map((r) => r.record_id).sort(), acknowledged[kind.name].sort(), `${kind.name} in PostgreSQL`);
+      for (const { api } of instances) {
+        const { json } = await api('GET', `/api/${kind.name}?page_size=200`);
+        const ids = (json.items || json.incidents).map((r) => r.id || r.asset_key);
+        assert.deepEqual(ids.sort(), acknowledged[kind.name].sort(), `${kind.name} listed by the API`);
+      }
+    }
+    const { rows: [audit] } = await db.query("SELECT count(*)::int AS n FROM audit_entries WHERE event <> 'workspace_initialized'");
+    assert.equal(audit.n, 300, 'one audit entry per write');
+    for (const { api } of instances) {
+      const { json } = await api('GET', '/api/audit/verify');
+      assert.equal(json.valid, true, json.detail);
+    }
+  });
+
+  await t.test('an unrelated commit does not undo settings changed on another instance', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const [a, b] = [await boot(t, env), await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' })];
+    let targetHit;
+    const hit = new Promise((resolve) => { targetHit = resolve; });
+    let release;
+    const released = new Promise((resolve) => { release = resolve; });
+    const target = http.createServer(async (_req, res) => {
+      targetHit();
+      await released;
+      res.end('ok');
+    });
+    await new Promise((resolve) => { target.listen(0, '127.0.0.1', resolve); });
+    t.after(() => target.close());
+    const { port } = target.address();
+    const scope = await b.api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [port] });
+    assert.equal(scope.status, 200);
+
+    const slowScan = b.api('POST', '/api/assessments', { target: `http://127.0.0.1:${port}/`, profile: 'quick-evidence' });
+    await hit;
+    assert.equal((await a.api('PATCH', '/api/settings', { org_name: 'Renamed on A' })).status, 200);
+    release();
+    assert.equal((await slowScan).status, 201);
+
+    assert.equal((await a.api('GET', '/api/settings')).json.org_name, 'Renamed on A');
+    assert.equal((await b.api('GET', '/api/settings')).json.org_name, 'Renamed on A');
+  });
+
+  await t.test('a write PostgreSQL refuses is reported and rolled back', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const { api, getOutput } = await boot(t, env);
+    await db.query("ALTER TABLE workspace_records ADD CONSTRAINT refuse_marker CHECK (data::text NOT LIKE '%REFUSE%')");
+
+    const refused = await api('POST', '/api/passports', { org_name: 'REFUSE', domain: 'refused.example.test' });
+    assert.equal(refused.status, 503);
+    assert.doesNotMatch(refused.json.detail, /constraint|passports|INSERT/i);
+    assert.match(getOutput(), /upsertRecord\(passports\/\w+\) failed: 23514/);
+    assert.doesNotMatch(getOutput(), /refused\.example\.test/, 'record contents stay out of the log');
+    assert.equal((await api('GET', '/api/passports')).json.items.length, 0);
+
+    assert.equal((await api('POST', '/api/passports', { org_name: 'Accepted', domain: 'ok.example.test' })).status, 201);
+  });
+
+  await t.test('no route confirms a change PostgreSQL did not store', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const job = { id: 'job_seed', tenant_id: 'admin', target: 'https://seed.example.test/', profile: 'quick-evidence', state: 'completed', findings: [] };
+    await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('jobs', 'job_seed', 'admin', $1)", [job]);
+    const { api } = await boot(t, env);
+    const policy = (await api('POST', '/api/policies', { name: 'Seed policy' })).json.policy_id;
+    const org = `/api/v2/orgs/${(await api('POST', '/api/v2/orgs', { name: 'Seed org' })).json.org_id}`;
+    const member = (await api('GET', `${org}/members`)).json.items[0].membership_id;
+    const permit = (await api('POST', '/api/permits', { tester_name: 'T', hosts: ['a.example.test'], emergency_contact: 'soc@example.test' })).json.id;
+    await db.query(`
+      CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by test'; END $$;
+      CREATE TRIGGER refuse BEFORE INSERT OR UPDATE OR DELETE ON workspace_records FOR EACH ROW EXECUTE FUNCTION refuse();
+      CREATE TRIGGER refuse BEFORE INSERT ON revoked_permit_ids FOR EACH ROW EXECUTE FUNCTION refuse();`);
+
+    const confirmed = [];
+    for (const [method, path, body] of [
+      ['POST', '/api/assets', { asset: 'https://x.example.test/' }],
+      ['POST', '/api/policies', { name: 'New policy' }],
+      ['DELETE', `/api/policies/${policy}`],
+      ['POST', '/api/tenants', { name: 'New tenant' }],
+      ['POST', '/api/auth/mfa/setup', {}],
+      ['POST', '/api/auth/api-keys', { name: 'New key' }],
+      ['POST', '/api/evidence/generate', { job_id: job.id }],
+      ['POST', '/api/ptaas/reviews', { reviewer: 'reviewer@example.test' }],
+      ['POST', '/api/v2/orgs', { name: 'New org' }],
+      ['PATCH', org, { name: 'Renamed org' }],
+      ['POST', `${org}/teams`, { name: 'New team' }],
+      ['DELETE', `${org}/members/${member}`],
+      ['DELETE', org],
+      ['POST', `/api/permits/${permit}/revoke`],
+      ['POST', '/api/workspace/reset'],
+    ]) {
+      const { status } = await api(method, path, body);
+      if (status !== 503) confirmed.push(`${method} ${path} -> ${status}`);
+    }
+    assert.deepEqual(confirmed, []);
+  });
+
+  await t.test('characters jsonb cannot hold are replaced, not lost', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const { api } = await boot(t, env);
+    const res = await api('POST', '/api/incidents', { title: 'NUL \u0000 and half an emoji \ud83d kept with \\u0000 text' });
+    assert.equal(res.status, 201);
+    const { rows } = await db.query("SELECT data->>'title' AS title FROM workspace_records WHERE collection = 'incidents'");
+    assert.deepEqual(rows, [{ title: 'NUL \ufffd and half an emoji \ufffd kept with \\u0000 text' }]);
+    assert.equal((await api('GET', '/api/audit/verify')).json.valid, true);
+  });
+
+  await t.test('a restart restores records, settings, MFA enrollment and the audit log', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const first = await bootServer(env);
+    await first.api('PATCH', '/api/settings', { org_name: 'Kept' });
+    await first.api('POST', '/api/assets', { asset: 'https://kept.example.test/' });
+    await first.api('POST', '/api/auth/mfa/setup', {});
+    const before = (await first.api('GET', '/api/audit')).json;
+    await first.stop();
+
+    const { api } = await boot(t, env);
+    assert.equal((await api('GET', '/api/settings')).json.org_name, 'Kept');
+    assert.equal((await api('GET', '/api/assets')).json.total, 1);
+    assert.equal((await api('GET', '/api/auth/mfa/status')).json.pending_setup, true);
+    assert.deepEqual((await api('GET', '/api/audit')).json, before);
+  });
+});

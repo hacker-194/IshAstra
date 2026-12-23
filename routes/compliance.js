@@ -143,7 +143,7 @@ export function registerComplianceRoutes(app, ctx) {
     res.json({ pack, signature, algorithm: 'HMAC-SHA256' });
   });
 
-  app.post('/api/evidence/generate', requireAuth, (req, res) => {
+  app.post('/api/evidence/generate', requireAuth, async (req, res) => {
     const target = String(req.body?.target || '').trim();
     const jobId = String(req.body?.job_id || '').trim();
     const frameworkId = String(req.body?.framework_id || 'nta-2077').trim();
@@ -202,7 +202,8 @@ export function registerComplianceRoutes(app, ctx) {
       size_bytes: Buffer.byteLength(JSON.stringify({ manifest, members, signature })),
     };
     evidenceBundles.set(manifest.bundle_id, bundle);
-    appendAudit({ event: 'evidence_bundle_generated', target: manifest.bundle_id, job_id: job.id, framework_id: fw.id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'evidence_bundle_generated', target: manifest.bundle_id, job_id: job.id, framework_id: fw.id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.status(201).json(bundle);
   });
 
@@ -266,7 +267,7 @@ export function registerComplianceRoutes(app, ctx) {
     res.json({ items, total: items.length, retest_credits: getTenantRetestCredits(req.tenant.tenant_id) });
   });
 
-  app.post('/api/ptaas/reviews', requireAuth, requirePlanTier('pro'), (req, res) => {
+  app.post('/api/ptaas/reviews', requireAuth, requirePlanTier('pro'), async (req, res) => {
     const b = req.body || {};
     const findingFp = String(b.finding_fingerprint || '').trim();
     const reviewer = String(b.reviewer || '').trim();
@@ -291,7 +292,8 @@ export function registerComplianceRoutes(app, ctx) {
       updated_at: nowEpoch(),
     };
     ptaasReviews.set(id, review);
-    appendAudit({ event: 'ptaas_review_created', target: id, reviewer, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'ptaas_review_created', target: id, reviewer, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.status(201).json(review);
   });
 

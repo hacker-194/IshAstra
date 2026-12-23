@@ -170,6 +170,8 @@ test('SARIF 2.1.0 builder and CI gate summary align with finding severity levels
     target: 'https://app.example.com',
     profile: 'api',
     sarif_url: '/api/assess/job_test123/sarif',
+    state: 'completed',
+    coverage: { ok: 3, total: 3 },
     findings: [
       { title: 'TLS Weak Cipher', severity: 'high', cwe: 'CWE-326', evidence: 'TLS 1.0 accepted' },
       { title: 'Missing CSP', severity: 'medium', cwe: 'CWE-693', evidence: 'Header absent' },
@@ -189,4 +191,7 @@ test('SARIF 2.1.0 builder and CI gate summary align with finding severity levels
 
   const passSummary = buildCiSummary({ ...job, findings: [job.findings[1]] });
   assert.equal(passSummary.ci_gate, 'pass');
+  for (const change of [{ state: 'running' }, { state: 'cancelled' }, { coverage: { ok: 0, total: 3 } }]) {
+    assert.equal(buildCiSummary({ ...job, findings: [], ...change }).ci_gate, 'inconclusive', JSON.stringify(change));
+  }
 });

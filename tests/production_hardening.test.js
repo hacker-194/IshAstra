@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { bootServer, totpNow } from './helpers/server.js';
+import { bootServer, startTarget, totpNow } from './helpers/server.js';
 
 async function boot(t, env) {
   const server = await bootServer(env);
@@ -157,4 +157,97 @@ test('the evidence list and drift keep working after controls are attested', asy
     assert.equal((await api('POST', path, body)).status, status, `${path} ${JSON.stringify(body)}`);
   }
   assert.doesNotMatch(JSON.stringify((await api('GET', '/api/compliance/packs')).json), new RegExp(process.cwd()), 'no server paths');
+});
+
+test('client mistakes get a 4xx answer and raise no error alert', async (t) => {
+  const { api, baseUrl } = await boot(t);
+  assert.equal((await api('GET', '/api/assess/%E0%A4%A')).status, 400, 'malformed URL');
+  const charset = await api('POST', '/api/scope/check', {}, { headers: { 'Content-Type': 'application/json; charset=utf-99' } });
+  assert.equal(charset.status, 415);
+  const broken = await fetch(`${baseUrl}/api/scope/check`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' });
+  assert.deepEqual([broken.status, await broken.json()], [400, { detail: 'Invalid JSON request body' }]);
+  assert.equal((await api('GET', '/api/ops/errors')).json.total_recorded, 0);
+});
+
+test('readiness says an unreachable database is not ready, and tells strangers nothing about security settings', async (t) => {
+  const { api } = await boot(t, { SQL_HOST: '127.0.0.1', SQL_PORT: '1', SQL_DB_NAME: 'x', SQL_USER: 'x', SQL_PASSWORD: 'x' });
+  const { status, json } = await api('GET', '/api/ready');
+  assert.deepEqual([status, json.ready, json.database], [503, false, false]);
+  assert.deepEqual(Object.keys(json).filter((key) => /mfa|scope/.test(key)), []);
+});
+
+test('health probes are never rate limited, unlike other calls', async (t) => {
+  const { api } = await boot(t, { ISHASTRA_RATE_LIMIT_DISABLED: '0', ISHASTRA_RATE_LIMIT_MAX: '3' });
+  const statuses = async (path) => {
+    const seen = [];
+    for (let i = 0; i < 5; i += 1) seen.push((await api('GET', path)).status);
+    return seen;
+  };
+  assert.deepEqual(await statuses('/api/health'), [200, 200, 200, 200, 200]);
+  assert.deepEqual(await statuses('/api/ready'), [200, 200, 200, 200, 200]);
+  assert.deepEqual(await statuses('/api/settings'), [200, 200, 200, 429, 429]);
+});
+
+test('the process exits with 1 after a crash and 0 after a normal stop', async (t) => {
+  const crash = "setTimeout(() => { throw new Error('crash on purpose') }, 1500)";
+  const crashing = await boot(t, { NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(crash)}` });
+  assert.equal(await crashing.exited, 1);
+  assert.equal(await (await boot(t)).stop(), 0);
+});
+
+test('the CI gate passes only when checks really ran', async (t) => {
+  const { api } = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+  const target = await startTarget(t);
+  await api('POST', '/api/scope', { include: ['127.0.0.1', 'unreachable.example.test'], allowed_ports: [443, target.port] });
+  const gate = (body) => api('POST', '/api/ci/gate', body);
+
+  const unreachable = await gate({ target: 'https://unreachable.example.test/', fail_on: 'high' });
+  assert.deepEqual([unreachable.status, unreachable.json.passed, unreachable.json.exit_code], [422, false, 2]);
+  assert.match(unreachable.json.reason, /inconclusive/i);
+  assert.equal((await api('GET', `/api/assess/${unreachable.json.job_id}/ci-summary`)).json.ci_gate, 'inconclusive');
+
+  const reached = await gate({ target: target.url, fail_on: 'critical' });
+  assert.deepEqual([reached.status, reached.json.passed, reached.json.exit_code], [200, true, 0]);
+  assert.equal((await gate({ target: target.url, fail_on: 'hihg' })).status, 400, 'a misspelled threshold must not disable the gate');
+});
+
+test('a scope whose ports are all invalid is refused, not opened to every port', async (t) => {
+  const { api } = await boot(t);
+  assert.equal((await api('POST', '/api/scope', { include: ['app.example.test'], allowed_ports: ['https', 99999] })).status, 400);
+  assert.equal((await api('GET', '/api/scope')).json.configured, false);
+});
+
+test('a finished assessment cannot be cancelled', async (t) => {
+  const { api } = await boot(t);
+  await api('POST', '/api/scope', { include: ['app.example.test'], allowed_ports: [443] });
+  const job = (await api('POST', '/api/assess', { target: 'https://app.example.test/' })).json;
+  assert.equal((await api('POST', `/api/assess/${job.id}/cancel`)).status, 409);
+  const { state, verdict } = (await api('GET', `/api/assess/${job.id}`)).json;
+  assert.deepEqual([state, verdict], [job.state, job.verdict]);
+});
+
+test('no permit verifies after a workspace reset, revoked or not', async (t) => {
+  const { api } = await boot(t);
+  const issue = async () => (await api('POST', '/api/permits', { tester_name: 'Tess', hosts: ['app.example.test'], emergency_contact: 'soc@example.test' })).json;
+  const [revoked, live] = [await issue(), await issue()];
+  await api('POST', `/api/permits/${revoked.id}/revoke`);
+  const verifies = async ({ token }) => (await api('POST', '/api/permits/verify', { token })).json.valid;
+  assert.deepEqual([await verifies(revoked), await verifies(live)], [false, true]);
+  assert.equal((await api('POST', '/api/workspace/reset')).status, 200);
+  assert.deepEqual([await verifies(revoked), await verifies(live)], [false, false], 'a wiped permit can no longer be revoked by hand');
+});
+
+test('the schedule is off until someone saves it, and a run is recorded when it starts', async (t) => {
+  const { api } = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+  assert.equal((await api('GET', '/api/schedules')).json.enabled, false, 'nothing would run, so it must not say enabled');
+
+  let answer;
+  const requested = new Promise((resolve) => { answer = resolve; });
+  const target = await startTarget(t, (_req, res) => { answer(); setTimeout(() => res.end('slow'), 100); });
+  await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+  await api('POST', '/api/assets', { asset: target.url });
+  const run = api('POST', '/api/schedules/run');
+  await requested;
+  assert.ok((await api('GET', '/api/schedules')).json.last_run_at, 'a run longer than the timer interval must not start twice');
+  assert.equal((await run).status, 200);
 });

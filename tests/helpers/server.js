@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { computeTotpCode } from '../../lib/mfa.js';
@@ -17,6 +18,15 @@ function freePort() {
 }
 
 export const totpNow = (secret) => computeTotpCode(secret, Math.floor(Date.now() / 30_000));
+
+// Serves `handler` on a free local port; scans may reach it with ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE=1.
+export async function startTarget(t, handler = (_req, res) => res.end('ok')) {
+  const target = http.createServer(handler);
+  await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve));
+  t.after(() => { target.close(); target.closeAllConnections(); });
+  const { port } = target.address();
+  return { url: `http://127.0.0.1:${port}/`, port };
+}
 
 // Boots server.js with local .env settings neutralized. api() sends JSON as the platform admin by default.
 export async function bootServer(extraEnv = {}) {
@@ -76,10 +86,10 @@ export async function bootServer(extraEnv = {}) {
       assert.equal(created.status, 201);
       return { key: created.json.api_key, id: created.json.id };
     },
-    stop: () => new Promise((resolve) => {
-      if (child.exitCode !== null) return resolve();
-      child.once('exit', resolve);
+    exited: new Promise((resolve) => child.once('exit', resolve)), // resolves to the exit code
+    stop() {
       child.kill('SIGTERM');
-    }),
+      return this.exited;
+    },
   };
 }

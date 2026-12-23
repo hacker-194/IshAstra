@@ -4,9 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
+import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { Client } from 'pg';
-import { bootServer, totpNow } from './helpers/server.js';
+import { bootServer, startTarget, totpNow } from './helpers/server.js';
 
 const databaseUrl = process.env.ISHASTRA_TEST_DATABASE_URL;
 
@@ -184,6 +185,83 @@ test('PostgreSQL persistence', { skip: databaseUrl ? false : 'ISHASTRA_TEST_DATA
     for (const server of [b, a, b, a, b]) reused.push(await createKey(server, first));
     assert.deepEqual(reused, [403, 403, 403, 403, 429]);
     assert.equal(await createKey(a, second), 429);
+  });
+
+  await t.test('two instances run a due schedule once', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    let hits = 0;
+    const target = await startTarget(t, (_req, res) => { hits += 1; setTimeout(() => res.end('ok'), 200); });
+    const save = (key, value) => db.query('INSERT INTO workspace_state (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2', [key, JSON.stringify(value)]);
+    await save('active_scope', { source: 'test', doc: { include: ['127.0.0.1'], allowed_ports: [target.port] } });
+    await save('schedule_settings', { enabled: true, frequency: 'daily', profile: 'quick-evidence', last_run_at: null, next_run_at: 1, last_summary: null });
+    const asset = { asset_key: 'a1', tenant_id: 'admin', asset: target.url };
+    await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('assets', 'a1', 'admin', $1)", [asset]);
+
+    const fastTimer = 'const real = setInterval; globalThis.setInterval = (fn, ms, ...rest) => real(fn, ms === 60000 ? 250 : ms, ...rest)';
+    const instance = { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(fastTimer)}` };
+    await Promise.all([boot(t, instance), boot(t, instance)]);
+    await new Promise((resolve) => setTimeout(resolve, 4000)); // nobody sends a request: the timers alone must do it
+    const { rows } = await db.query("SELECT count(*)::int AS jobs FROM workspace_records WHERE collection = 'jobs'");
+    assert.ok(hits > 0, 'the scheduled scan reached the target');
+    assert.equal(rows[0].jobs, 1);
+  });
+
+  await t.test('jobs left over from a crash resume once the database is back, but not forever', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const target = await startTarget(t);
+    const scope = { include: ['127.0.0.1'], allowed_ports: [target.port] };
+    const leftOver = (id, attempt) => ({ id, attempt, tenant_id: 'admin', target: target.url, profile: 'quick-evidence', state: 'running', findings: [], scope_snapshot: scope });
+    await db.query("INSERT INTO workspace_state (key, value) VALUES ('active_scope', $1)", [{ source: 'test', doc: scope }]);
+    for (const job of [leftOver('job_once', 1), leftOver('job_crasher', 3)]) {
+      await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('jobs', $1, 'admin', $2)", [job.id, job]);
+    }
+
+    // The database only starts answering two seconds after the application, as after a host reboot
+    const gateway = net.createServer((client) => {
+      const upstream = net.connect(Number(env.SQL_PORT), env.SQL_HOST);
+      client.pipe(upstream).pipe(client);
+      for (const socket of [client, upstream]) socket.on('error', () => { client.destroy(); upstream.destroy(); });
+    });
+    await new Promise((resolve) => gateway.listen(0, '127.0.0.1', resolve));
+    const { port } = gateway.address();
+    await new Promise((resolve) => gateway.close(resolve));
+    await boot(t, { ...env, SQL_HOST: '127.0.0.1', SQL_PORT: String(port), ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await new Promise((resolve) => gateway.listen(port, '127.0.0.1', resolve));
+    t.after(() => gateway.close());
+
+    let states = {};
+    for (let i = 0; i < 60 && states.job_once !== 'completed'; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const { rows } = await db.query("SELECT record_id, data->>'state' AS state FROM workspace_records WHERE collection = 'jobs'");
+      states = Object.fromEntries(rows.map((row) => [row.record_id, row.state]));
+    }
+    assert.deepEqual(states, { job_once: 'completed', job_crasher: 'failed' });
+  });
+
+  await t.test('an assessment that breaks is marked failed, not left running', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const target = await startTarget(t);
+    const { api } = await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+    await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+    await db.query(`
+      CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by test'; END $$;
+      CREATE TRIGGER refuse BEFORE INSERT ON audit_entries FOR EACH ROW WHEN (NEW.event = 'assessment_job') EXECUTE FUNCTION refuse();`);
+    assert.equal((await api('POST', '/api/assess', { target: target.url })).status, 503);
+    assert.deepEqual((await api('GET', '/api/assess')).json.jobs.map((job) => job.state), ['failed']);
+  });
+
+  await t.test('readiness does not read the whole audit log on every poll', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const { api } = await boot(t, env);
+    assert.equal((await api('GET', '/api/ready')).status, 200);
+    await db.query('BEGIN; LOCK TABLE audit_entries IN ACCESS EXCLUSIVE MODE');
+    const answer = await Promise.race([
+      api('GET', '/api/ready').then((res) => res.status),
+      new Promise((resolve) => setTimeout(resolve, 2000, 'waited for the audit log')),
+    ]);
+    await db.query('ROLLBACK');
+    assert.equal(answer, 200);
   });
 
   await t.test('a restart restores records, settings, MFA enrollment and the audit log', async (t) => {

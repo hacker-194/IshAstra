@@ -1,4 +1,9 @@
-# IshAstra
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
+    <img src="docs/brand/logo.svg" alt="IshAstra" height="64">
+  </picture>
+</h1>
 
 IshAstra runs security assessments against systems you are authorized to test, and proves which problems are really fixed.
 

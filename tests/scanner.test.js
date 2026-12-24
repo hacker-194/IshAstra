@@ -463,8 +463,8 @@ test('Real problems are still reported', async () => {
 });
 
 test('External scanners: a result is only what the program really found', async () => {
-  const run = (id, stdout, { error = null, stderr = '' } = {}) => runAdapterScan('web-full', 'https://example.com/', [id], ADAPTER_LIST, {
-    dnsLookup: PUBLIC_DNS, isBinaryAvailable: async () => true, runBinary: async () => ({ error, stdout, stderr, timedOut: false }),
+  const run = (id, stdout, { error = null, stderr = '', fetch = mockFetch({}).fetchFn } = {}) => runAdapterScan('web-full', 'https://example.com/', [id], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS, fetch, isBinaryAvailable: async () => true, runBinary: async () => ({ error, stdout, stderr, timedOut: false }),
   }).then(({ runs, findings }) => ({ ...runs[id], titles: findings.map((f) => f.title) }));
   const port = (service) => `<port protocol="tcp" portid="443"><state state="open" reason="syn-ack"/><service ${service}/></port>`;
 
@@ -486,6 +486,15 @@ test('External scanners: a result is only what the program really found', async 
 + 1 host(s) tested
 `);
   assert.deepEqual([nikto.state, nikto.titles], ['ok', ['Nikto: /.git/HEAD: Git HEAD file found. Full repo details may be present.']]);
+  const everywhere = async (url) => new Response(url.endsWith('/real.sql') ? 'CREATE TABLE a' : '<html>start page</html>');
+  const answersAll = await run('nikto', `- Nikto v2.6.1
++ /: Suggested security header missing: content-security-policy.
++ /.htpasswd: Contains authorization information.
++ /real.sql: Database SQL.
++ /a/../../etc/passwd: The file is readable.
+`, { fetch: everywhere });
+  assert.deepEqual(answersAll.titles, ['/: Suggested security header missing: content-security-policy.', '/real.sql: Database SQL.', '/a/../../etc/passwd: The file is readable.']
+    .map((text) => `Nikto: ${text}`), 'a file is not found when the site answers every address with the same page');
   const refused = await run('nikto', '- Nikto v2.6.1\n+ [FAIL] Unable to connect to example.com:443.\n');
   assert.deepEqual([refused.state, refused.titles], ['error', []]);
   assert.match(refused.detail, /Unable to connect/);

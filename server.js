@@ -26,7 +26,7 @@ import {
   readTarget,
 } from './lib/scope_gate.js';
 import { canonicalTarget, isOpenFinding, recordFinding } from './lib/findings.js';
-import { runSafeHeaderProbe, validateExternalUrl, validateWebhookDestination } from './lib/ssrf_guard.js';
+import { runSafeHeaderProbe, validateExternalUrl } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -321,13 +321,6 @@ const findings = new DbMap('findings');
 const evidenceBundles = new DbMap('evidence_bundles');
 const incidents = new DbMap('incidents');
 const ptaasReviews = new DbMap('ptaas_reviews');
-const integrations = new DbMap('integrations', [
-  ['jira', { id: 'jira', name: 'Jira', enabled: false, url: '', project_key: '', secret_configured: false, secret: '', last_test: null }],
-  ['github', { id: 'github', name: 'GitHub Issues', enabled: false, url: '', repository: '', secret_configured: false, secret: '', last_test: null }],
-  ['gitlab', { id: 'gitlab', name: 'GitLab Issues', enabled: false, url: '', project_id: '', secret_configured: false, secret: '', last_test: null }],
-  ['slack', { id: 'slack', name: 'Slack', enabled: false, url: '', channel: '#security-alerts', secret_configured: false, secret: '', last_test: null }],
-  ['webhook', { id: 'webhook', name: 'HMAC Webhook', enabled: false, url: '', secret_configured: false, secret: '', last_test: null }],
-]);
 const auditLogs = [];
 
 const passports = new DbMap('passports');
@@ -508,12 +501,6 @@ async function hydrateWorkspaceSnapshot() {
         for (const k of Array.from(col.keys())) {
           if (k !== DEFAULT_TENANT_ID) Map.prototype.delete.call(col, k);
         }
-      } else if (name === 'integrations') {
-        for (const k of Array.from(col.keys())) {
-          if (!['jira', 'github', 'gitlab', 'slack', 'webhook'].includes(k)) {
-            Map.prototype.delete.call(col, k);
-          }
-        }
       } else {
         Map.prototype.clear.call(col);
       }
@@ -657,11 +644,6 @@ function sha256Hex(content) {
 
 function signManifest(manifestObj) {
   return crypto.createHmac('sha256', BUNDLE_SIGNING_KEY).update(canonicalJson(manifestObj)).digest('hex');
-}
-
-function sanitizeIntegration(rec) {
-  const { secret: _s, ...rest } = rec;
-  return { ...rest, secret_configured: Boolean(rec.secret) };
 }
 
 if (!dbActive) {
@@ -2437,55 +2419,6 @@ registerOpsRoutes(app, {
   requireAuth,
   requireAdmin,
   errorMonitor,
-});
-
-app.get('/api/integrations', requireAuth, requireAdmin, (_req, res) => {
-  res.json({ items: Array.from(integrations.values()).map(sanitizeIntegration) });
-});
-
-app.put('/api/integrations/:id', requireAuth, requireAdmin, requirePlanTier('standard'), async (req, res) => {
-  const rec = integrations.get(req.params.id);
-  if (!rec) return res.status(404).json({ detail: 'Unknown integration' });
-  const b = req.body || {};
-  if (typeof b.url === 'string' && b.url.trim()) {
-    const check = await validateWebhookDestination(b.url);
-    if (!check.ok) return res.status(400).json({ detail: check.reason });
-    rec.url = check.url;
-  } else if (b.url === '') {
-    rec.url = '';
-  }
-  if (typeof b.enabled === 'boolean') rec.enabled = b.enabled;
-  if (typeof b.project_key === 'string') rec.project_key = b.project_key.trim();
-  if (typeof b.repository === 'string') rec.repository = b.repository.trim();
-  if (typeof b.project_id === 'string') rec.project_id = b.project_id.trim();
-  if (typeof b.channel === 'string') rec.channel = b.channel.trim();
-  if (typeof b.secret === 'string' && b.secret.trim()) rec.secret = b.secret.trim();
-  integrations.set(rec.id, rec);
-  await appendAudit({ event: 'integration_configured', target: rec.id, enabled: rec.enabled });
-  await commitWorkspaceChanges();
-  res.json(sanitizeIntegration(rec));
-});
-
-app.post('/api/integrations/:id/test', requireAuth, requireAdmin, requirePlanTier('standard'), async (req, res) => {
-  const rec = integrations.get(req.params.id);
-  if (!rec) return res.status(404).json({ detail: 'Unknown integration' });
-  if (!rec.url) return res.status(400).json({ detail: `Configure a valid ${rec.name} URL first.` });
-  const check = await validateWebhookDestination(rec.url);
-  if (!check.ok) return res.status(400).json({ detail: check.reason });
-  const samplePayload = JSON.stringify({ event: 'ishastra.test', integration: rec.id, timestamp: new Date().toISOString() });
-  const hmacSig = rec.secret ? crypto.createHmac('sha256', rec.secret).update(samplePayload).digest('hex') : null;
-  rec.last_test = { at: nowEpoch(), status: 'validated_dry_run', target_host: check.hostname };
-  integrations.set(rec.id, rec);
-  await appendAudit({ event: 'integration_test_validated', target: rec.id, host: check.hostname });
-  await commitWorkspaceChanges();
-  res.json({
-    ok: true,
-    integration: rec.id,
-    mode: 'dry_run_preview',
-    target_host: check.hostname,
-    signature_header: hmacSig ? `sha256=${hmacSig}` : null,
-    detail: 'URL passed SSRF, DNS & allowlist validation and payload signature verified (outbound delivery disabled in sandbox preview).',
-  });
 });
 
 registerTrustNetworkRoutes(app, {

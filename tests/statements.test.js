@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { canonicalJson } from '../lib/audit_chain.js';
 import { COMPLIANCE_FRAMEWORKS, evaluateFrameworkCoverage } from '../lib/compliance.js';
 import { buildExecutiveReportData, renderExecutiveReportHtml } from '../lib/executive_report.js';
+import { ALL_CONTROLS, controlNeeds, evaluateControl } from '../lib/regulatory_controls.js';
 import { boot, startTarget } from './helpers/server.js';
 
 const DAY = 86400;
@@ -39,6 +40,14 @@ test('a control passes only with evidence that is current and complete', () => {
 
   for (const f of evaluate({ jobs: [scan(1)], findings: open })) {
     assert.equal(f.passing + f.failing + f.pending + f.not_assessed, f.controls, f.id);
+  }
+});
+
+test('an unproven control always says what it still needs', () => {
+  const workspaces = [{}, { jobs: [scan(1)] }, { jobs: [scan(1)], mfaEnabled: true, scopeAuthorized: true }];
+  for (const auditValid of [true, false]) for (const records of workspaces) for (const control of ALL_CONTROLS) {
+    const result = evaluateControl(control, records, auditValid);
+    assert.equal(controlNeeds(result).length > 0, result.status === 'Unproven', control.id);
   }
 });
 

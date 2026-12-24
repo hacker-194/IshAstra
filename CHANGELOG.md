@@ -19,11 +19,11 @@
 - Import of Nuclei, ZAP and SARIF results.
 - Regulatory controls for NRB CRG 2023 and NTA Byelaw 2077 with signed bundles, a time-limited link for auditors, drift alerts and incident report drafts.
 - A signed executive report.
-- The command line tool `ishastra`, `npm run preflight` and `npm run demo`.
+- The command line tool `ishastra` and `npm run preflight`.
 - Dialog for the second factor. A workspace that has set it up is asked for a code, also when the platform does not require it.
 - `PATCH /api/tenants/:id` to change the plan of a workspace or suspend it.
 - Customer approvals tied to the exact scope, and an independent approver, enforced when switched on.
-- `ishastra verify-bundle` checks evidence bundles and control bundles offline.
+- `ishastra verify-bundle` checks a proof of fix, an evidence bundle and a control bundle offline.
 - `SQL_SSL` for databases on another host, and separate database users for migrations and for the application.
 - A CI gate result `inconclusive` (exit code 2) when the target could not be checked.
 
@@ -31,6 +31,7 @@
 
 - The dashboard was rebuilt. It shows only what the server knows, works on phones and with the keyboard, and has a dark theme.
 - Reports, controls and passports use only current evidence of the own workspace. An unproven control says what it still needs.
+- A Trust Passport separates the controls IshAstra checks itself (scope and a recent assessment) from the controls the organization reports.
 - Withdrawing a scope, a policy or an approval stops running scans.
 - A scope file that names no usable host, has expired or cannot be read authorizes nothing. An exclusion that cannot be read stops all scans of the workspace until it is corrected.
 - Viewer keys cannot change anything. A person who is removed from the allowlist loses access with the next request, and so do the keys of their workspace.
@@ -56,6 +57,8 @@
 - With several servers, a key revoked on one could still be used on another.
 - Audit entries and records could be lost when the database was briefly unreachable or two servers wrote at the same time.
 - Resolved findings that appear again are opened again.
+- Bikram Sambat dates follow the published Nepali calendar from 2070 to 2083 BS instead of an approximation. Dates outside that range show no Nepali date.
+- The compliance self-check endpoint `/api/compliance/verify` and the local pilot-flow demo script were removed.
 - The public HTTPS stack published port 443 twice and did not start.
 
 ## 4.0.2 (2026-12-18)

@@ -259,6 +259,11 @@ test('a passport probe needs authorization, the vendor\'s own host and an answer
   const probed = await read();
   assert.equal(probed.signals.recent_assessment, true);
   assert.equal(probed.expires_at, passport.expires_at, 'a probe does not extend the validity');
+
+  await api('POST', '/api/assess', { target: target.url });
+  const second = (await api('POST', '/api/passports', { org_name: 'Vendor', domain: '127.0.0.1' })).json;
+  assert.equal(second.signals.recent_assessment, true, 'an assessment of the domain counts too');
+  assert.equal((await api('POST', '/api/passports', { org_name: 'Other', domain: 'localhost' })).json.signals.recent_assessment, false);
 });
 
 test('scheduled runs scan what the scope names, on the ports it allows', async (t) => {

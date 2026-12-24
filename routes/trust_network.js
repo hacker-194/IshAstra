@@ -8,6 +8,7 @@ import {
   verifyPermitToken,
 } from '../lib/trust_network.js';
 import { isHostAllowedInScope, isLoopbackAllowed, readHostPatterns, readTarget } from '../lib/scope_gate.js';
+import { isUsableAssessment } from '../lib/compliance.js';
 import { normalizeDomainHost, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
 import { PERMISSIONS } from '../lib/permissions.js';
 
@@ -18,6 +19,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
     requirePermission,
     visibleValues,
     getVisibleRecord,
+    jobs,
     passports,
     permits,
     revokedPermits,
@@ -34,6 +36,17 @@ export function registerTrustNetworkRoutes(app, ctx) {
     saveRevokedPermit,
     nowEpoch,
   } = ctx;
+
+  /** The controls that IshAstra can see itself. Nobody can tick them. */
+  function observedSignals(tenantId, domain, lastProbe) {
+    const since = nowEpoch() - 90 * 86400;
+    const isAbout = (host) => host === domain || host.endsWith(`.${domain}`);
+    return {
+      scope_authorized: isHostAllowedInScope(domain, getTenantScope({ tenant: { tenant_id: tenantId } }).doc).allowed,
+      recent_assessment: (lastProbe?.mode === 'live_checked' && lastProbe.checked_at >= since)
+        || Array.from(jobs.values()).some((j) => j.tenant_id === tenantId && isUsableAssessment(j) && j.finished_at >= since && isAbout(new URL(j.target).hostname)),
+    };
+  }
 
   app.get('/api/passports', requireAuth, (req, res) => {
     const items = visibleValues(passports, req).map((p) => ({ ...p, tier: passportTier(p.score) })).sort((a, b) => b.issued_at - a.issued_at);
@@ -66,14 +79,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
       country: String(b.country || 'Nepal').trim().slice(0, 64),
       residencyRegion: validResidencyRegions.has(b.residency_region) ? b.residency_region : platformSettings.residency_region,
       frameworks: Array.isArray(b.frameworks) && b.frameworks.length ? b.frameworks : ['nta-2077', 'nrb-crg-2023'],
-      signals: {
-        scope_authorized: Boolean(incomingSignals.scope_authorized),
-        recent_assessment: Boolean(incomingSignals.recent_assessment),
-        backup_dr_tested: Boolean(incomingSignals.backup_dr_tested),
-        patch_sla_ready: Boolean(incomingSignals.patch_sla_ready),
-        mfa_enabled: Boolean(incomingSignals.mfa_enabled),
-        independent_review: Boolean(incomingSignals.independent_review),
-      },
+      signals: { ...incomingSignals, ...observedSignals(req.tenant.tenant_id, domain) },
       validDays: Number(b.valid_days) || 90,
       ownerNote: String(b.owner_note || '').slice(0, 500),
     });
@@ -112,7 +118,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
       country: existing.country,
       residencyRegion: existing.residency_region,
       frameworks: existing.frameworks,
-      signals: nextSignals,
+      signals: { ...nextSignals, ...observedSignals(existing.tenant_id, existing.domain, existing.last_probe) },
       lastProbe: existing.last_probe,
       validDays: 90,
       ownerNote: existing.owner_note,
@@ -166,7 +172,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
           country: existing.country,
           residencyRegion: existing.residency_region,
           frameworks: existing.frameworks,
-          signals: { ...existing.signals, recent_assessment: true },
+          signals: { ...existing.signals, ...observedSignals(existing.tenant_id, existing.domain, probeResult) },
           lastProbe: probeResult,
           expiresAt: existing.expires_at,
           ownerNote: existing.owner_note,

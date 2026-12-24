@@ -513,15 +513,14 @@
                 </div>
               </div>
               <fieldset class="form-fieldset">
-                <legend class="fieldset-legend">Self-reported controls (100 points total)</legend>
+                <legend class="fieldset-legend">Controls that the organization reports itself (65 of 100 points)</legend>
                 <div class="form-grid-wide">
-                  <label class="check-label"><input type="checkbox" id="passport-scope"> Written scope for security tests (15)</label>
-                  <label class="check-label"><input type="checkbox" id="passport-assessment"> Security check in the last 90 days (20)</label>
                   <label class="check-label"><input type="checkbox" id="passport-backup"> Backup and recovery tested (20)</label>
                   <label class="check-label"><input type="checkbox" id="passport-patching"> Critical patches within 24 hours (15)</label>
                   <label class="check-label"><input type="checkbox" id="passport-mfa"> Second factor for administrators (15)</label>
                   <label class="check-label"><input type="checkbox" id="passport-review"> Review by an independent person (15)</label>
                 </div>
+                <p class="form-hint">IshAstra adds the other points itself: 15 when the domain is in your authorized scope, 20 when it checked the domain in the last 90 days.</p>
               </fieldset>
               <div class="form-actions"><button class="btn btn-primary" type="submit">Issue passport</button></div>
             </form>

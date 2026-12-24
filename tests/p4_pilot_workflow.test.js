@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
-import { boot } from './helpers/server.js';
+import { boot, startTarget } from './helpers/server.js';
 
 function startLocalFixture() {
   return new Promise((resolve) => {
@@ -19,6 +19,27 @@ function startLocalFixture() {
     });
   });
 }
+
+test('approve a scope, scan it, refuse what is outside, export signed records that show a change', async (t) => {
+  const { api } = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+  const hits = { inside: 0, outside: 0 };
+  const count = (place) => (_req, res) => { hits[place] += 1; res.end('ok'); };
+  const inside = await startTarget(t, count('inside'));
+  const outside = await startTarget(t, count('outside'));
+  assert.equal((await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [inside.port] })).status, 200);
+  const { status, json: job } = await api('POST', '/api/assess', { target: inside.url });
+  assert.deepEqual([status, job.state], [201, 'completed']);
+  assert.equal((await api('POST', '/api/assess', { target: outside.url })).status, 403);
+  assert.ok(hits.inside > 0);
+  assert.equal(hits.outside, 0, 'nothing outside the scope is contacted');
+
+  const { json: report } = await api('GET', '/api/reports/executive?format=json');
+  const verify = async (value) => (await api('POST', '/api/reports/executive/verify', { report: value })).json.valid;
+  assert.deepEqual([await verify(report), await verify({ ...report, posture_score: 100 })], [true, false]);
+  const { json: bundle } = await api('POST', '/api/evidence/generate', { job_id: job.id });
+  assert.equal((await api('POST', '/api/evidence/verify', { bundle })).json.valid, true);
+  assert.equal((await api('GET', '/api/audit/verify')).json.valid, true);
+});
 
 test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invalidation -> import -> retest -> signed report', async (t) => {
   const fixture = await startLocalFixture();

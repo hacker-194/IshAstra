@@ -10,7 +10,6 @@ import express from 'express';
 import {
   COMPLIANCE_FRAMEWORKS,
   evaluateFrameworkCoverage,
-  formatBikramSambat,
 } from './lib/compliance.js';
 import { verifyMfaCode } from './lib/mfa.js';
 import {
@@ -35,6 +34,7 @@ import { registerImportRoutes } from './routes/imports.js';
 import { registerOpsRoutes } from './routes/ops.js';
 import { registerRegulatoryRoutes } from './routes/regulatory_controls.js';
 import { runAdapterScan } from './lib/scanner.js';
+import { formatBikramSambat } from './public/js/bikram_sambat.js';
 import {
   canonicalJson,
   computeChainHash,
@@ -2418,6 +2418,7 @@ registerTrustNetworkRoutes(app, {
   requirePermission,
   visibleValues,
   getVisibleRecord,
+  jobs,
   passports,
   permits,
   revokedPermits,

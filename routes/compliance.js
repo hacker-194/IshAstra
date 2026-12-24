@@ -2,9 +2,7 @@ import crypto from 'node:crypto';
 import {
   COMPLIANCE_FRAMEWORKS,
   evaluateFrameworkCoverage,
-  formatBikramSambat,
   getFrameworkById,
-  verifyComplianceAccuracy,
 } from '../lib/compliance.js';
 import { checkEvidenceBundle } from '../lib/control_bundle.js';
 import {
@@ -12,6 +10,7 @@ import {
   evidenceMetadataForPack,
   loadCompliancePack,
 } from '../lib/compliance_packs.js';
+import { formatBikramSambat } from '../public/js/bikram_sambat.js';
 
 const SIGNED_OFF = new Set(['verified', 'false_positive', 'risk_accepted']);
 
@@ -78,10 +77,6 @@ export function registerComplianceRoutes(app, ctx) {
     });
   });
 
-  app.get('/api/compliance/verify', requireAuth, (_req, res) => {
-    res.json(verifyComplianceAccuracy());
-  });
-
   app.get('/api/compliance/evidence-pack/:id', requireAuth, requirePlanTier('standard'), async (req, res) => {
     const fw = getFrameworkById(req.params.id);
     if (!fw) return res.status(404).json({ detail: 'Framework not found' });
@@ -96,7 +91,7 @@ export function registerComplianceRoutes(app, ctx) {
       version: appVersion,
       locale,
       generated_at: generatedIso,
-      generated_bs: formatBikramSambat(generatedIso, locale),
+      generated_bs: formatBikramSambat(new Date(generatedIso), locale),
       residency_region: platformSettings.residency_region,
       disclaimer: locale === 'ne'
         ? 'यो नियन्त्रण नक्साङ्कन सूचनाको लागि मात्र हो; औपचारिक नियामकीय प्रमाणीकरणको लागि अधिकृत लेखापरीक्षकको हस्ताक्षर आवश्यक हुन्छ।'

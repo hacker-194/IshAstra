@@ -9,7 +9,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 | An evidence bundle or report is the one this installation signed | That a regulator accepts it: NRB, NTA, NCSC, MAS, BNM, OJK, BSP, BOT, RBI, CERT-In or the Vietnamese ministry |
 | Which evidence exists for a clause of a framework | Compliance with that framework. A qualified person must confirm the clauses and the evidence. |
 | What the checks found on the day of the scan | That there are no other weaknesses. It does not replace a penetration test or a statutory audit. |
-| What an organization said about itself in a Trust Passport, and that the text was not changed | That the statements are true. They are self-reported. |
+| Which Trust Passport controls IshAstra checked itself (that the domain is in scope and was checked in the last 90 days), what the organization reported about the rest, and that the text was not changed | That the statements of the organization are true. They are self-reported. |
 | Who was named as reviewer, and the result that was recorded | The reviewer's identity. A user of the workspace records it. |
 
 ## Status
@@ -24,7 +24,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 | Google sign-in, API keys, second factor, separate workspaces | Working. The Google sign-in itself needs your own Firebase project and must be tested there. |
 | Mapping to NTA Byelaw 2077, NRB CRG 2023, NCSP 2023, MAS TRM, BNM RMiT, OJK, BSP, BOT, RBI, CERT-In, SEBI, DPDP and Vietnamese law | For information. Not reviewed by the authorities or by a lawyer. |
 | Nepali texts | Menus and headings only, not reviewed by a professional translator |
-| Bikram Sambat dates | Approximate, and marked so |
+| Bikram Sambat dates | Exact from 2070 to 2083 BS (14 April 2013 to 13 April 2027), from the published calendar. Dates outside that range show no Nepali date. |
 
 ## Not done yet
 

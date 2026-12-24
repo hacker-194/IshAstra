@@ -1,5 +1,6 @@
 import { getCurrentUser, getFreshIdToken, initAuth, isAuthRequired, isGoogleAvailable, signInWithGoogle, signOutUser } from '/static/auth.js';
 import { createApiClient } from '/static/js/api.js';
+import { formatBikramSambat } from '/static/js/bikram_sambat.js';
 import { renderTrendsSvg } from '/static/js/charts.js';
 import { debounce, downloadFile, downloadJsonFile, formatDate, html, showToast } from '/static/js/dom.js';
 import { I18N } from '/static/js/i18n.js';
@@ -36,7 +37,9 @@ const badge = (label, style = 'tag-neutral') => html`<span class="badge ${style}
 const severityBadge = (severity) => badge(text(severity), `severity-${severity}`);
 const rowButton = (action, id, label, style = 'btn-ghost') =>
   html`<button class="btn btn-sm ${style}" type="button" data-action="${action}" data-id="${id}">${label}</button>`;
-const dayAndBs = (epoch, bs) => html`${formatDate(epoch)}<div class="cell-note">${bs} (approx.)</div>`;
+const nepaliDate = (epoch) => (epoch && formatBikramSambat(new Date(epoch * 1000), lang)) || '';
+const withNepaliDate = (epoch) => [formatDate(epoch), nepaliDate(epoch)].filter(Boolean).join(' · ');
+const dayAndBs = (epoch) => html`${formatDate(epoch)}<div class="cell-note">${nepaliDate(epoch)}</div>`;
 
 /** Runs what a control starts, once at a time, and shows why it failed: in its dialog, because the rest of the page is inert then. */
 async function run(action, control) {
@@ -142,7 +145,7 @@ const VIEWS = {
     const words = I18N[lang];
     return () => {
       setText('kpi-assessments', data.total_jobs);
-      setText('kpi-date', `${lang === 'ne' ? data.bs_date_ne : data.bs_date_en} (${words.approx})`);
+      setText('kpi-date', nepaliDate(Date.now() / 1000));
       setText('kpi-findings', data.total_findings);
       setText('kpi-findings-note', words.openFindings);
       setText('kpi-targets', data.total_targets);
@@ -256,7 +259,7 @@ const VIEWS = {
           <td>${p.program}<div class="cell-note"><code>${p.id}</code></div></td>
           <td>${p.tester_name}<div class="cell-note">${p.tester_org}</div></td>
           <td class="cell-wrap">${p.hosts.join(', ')}</td>
-          <td>${dayAndBs(p.valid_until, p.valid_until_bs)}</td>
+          <td>${dayAndBs(p.valid_until)}</td>
           <td>${badge(text(p.status), p.status === 'active' ? 'severity-low' : 'tag-neutral')}</td>
           <td class="cell-actions">
             ${rowButton('copy', p.id, 'Copy token', 'btn-secondary')}
@@ -276,7 +279,7 @@ const VIEWS = {
           <td>${p.category}</td>
           <td>${scoreBadge(p)}</td>
           <td>${p.last_probe ? `${p.last_probe.headers_score}/100` : 'Not checked'}</td>
-          <td>${dayAndBs(p.expires_at, p.expires_bs)}</td>
+          <td>${dayAndBs(p.expires_at)}</td>
           <td class="cell-actions">
             ${rowButton('open', p.id, 'Open', 'btn-secondary')}
             ${rowButton('probe', p.id, 'Check headers')}
@@ -299,7 +302,7 @@ const VIEWS = {
         <td class="cell-wrap">${b.target}</td>
         <td>${b.framework_id}</td>
         <td>${b.residency_region}</td>
-        <td>${dayAndBs(Date.parse(b.generated_at) / 1000, b.generated_bs)}</td>
+        <td>${dayAndBs(Date.parse(b.generated_at) / 1000)}</td>
         <td class="cell-actions">
           ${rowButton('verify', b.bundle_id, 'Verify', 'btn-secondary')}
           ${rowButton('download', b.bundle_id, 'Download')}
@@ -536,7 +539,7 @@ onRowButton('assessments-rows', {
       <dl class="facts">
         <dt>Assessment</dt><dd><code>${job.id}</code></dd>
         <dt>Profile</dt><dd>${job.profile}, up to ${job.time_budget_s} s</dd>
-        <dt>Started</dt><dd>${formatDate(job.created_at)}${job.bs_date ? ` · ${job.bs_date} (approx.)` : ''}</dd>
+        <dt>Started</dt><dd>${withNepaliDate(job.created_at)}</dd>
         <dt>Finished</dt><dd>${formatDate(job.finished_at)}</dd>
         <dt>Data region</dt><dd>${job.residency_region}</dd>
       </dl>
@@ -799,8 +802,6 @@ onSubmit('passport-form', async () => {
     category: fieldValue('passport-category'),
     country: fieldValue('passport-country'),
     signals: {
-      scope_authorized: isChecked('passport-scope'),
-      recent_assessment: isChecked('passport-assessment'),
       backup_dr_tested: isChecked('passport-backup'),
       patch_sla_ready: isChecked('passport-patching'),
       mfa_enabled: isChecked('passport-mfa'),
@@ -821,12 +822,12 @@ onRowButton('passports-rows', {
         <h3>${p.org_name}</h3>
         <p>${p.domain} · ${p.category} · ${p.country}</p>
         <p>${scoreBadge(p)}</p>
-        <ul class="plain-list">${p.breakdown.map((b) => html`<li>${b.met ? badge('Yes', 'severity-low') : badge('No')} ${b.label} (${b.points}/${b.max})</li>`)}</ul>
+        <ul class="plain-list">${p.breakdown.map((b) => html`<li>${b.met ? badge('Yes', 'severity-low') : badge('No')} ${b.label} (${b.points}/${b.max}), ${b.checked_by === 'IshAstra' ? 'checked by IshAstra' : 'reported by the organization'}</li>`)}</ul>
         <dl class="facts">
-          <dt>Issued</dt><dd>${formatDate(p.issued_at)} · ${p.issued_bs} (approx.)</dd>
-          <dt>Valid until</dt><dd>${formatDate(p.expires_at)} · ${p.expires_bs} (approx.)</dd>
+          <dt>Issued</dt><dd>${withNepaliDate(p.issued_at)}</dd>
+          <dt>Valid until</dt><dd>${withNepaliDate(p.expires_at)}</dd>
         </dl>
-        <p class="cell-note">The organization reported these controls itself. This card is not a certification.</p>
+        <p class="cell-note">This card is not a certification.</p>
       </div>`;
     openModal('modal-passport');
   },

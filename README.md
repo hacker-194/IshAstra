@@ -15,16 +15,16 @@ The dashboard is in English, with menus in Nepali as well. Everything it does is
 
 ## Try it
 
-You need Node.js 22 or newer. The demo starts a server and a test target on your computer, scans the target, shows that a second one outside the scope is refused, and verifies the signed evidence. It needs no database or account.
+You need Node.js 22 or newer. You need no database or account.
 
 ```bash
 git clone https://github.com/hacker-194/IshAstra.git
 cd IshAstra
 npm ci
-npm run demo
+npm run dev
 ```
 
-To look at the dashboard, run `npm run dev` and open <http://127.0.0.1:3000>. Data is kept in memory and is gone when you stop it.
+Open <http://127.0.0.1:3000>. Data is kept in memory and is gone when you stop it. Record a scope on the **Scope** page ([`scope.example.json`](scope.example.json) is a template), then start the first assessment.
 
 ## Install
 

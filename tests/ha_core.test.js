@@ -4,7 +4,7 @@ import { checkScopeGate, hostMatchesPattern } from '../lib/scope_gate.js';
 import { isPrivateOrBlockedHost, normalizeDomainHost, runSafeHeaderProbe, validateExternalUrl } from '../lib/ssrf_guard.js';
 import { canonicalJson, computeChainHash, verifyAuditChainEntries } from '../lib/audit_chain.js';
 import { createRateLimiter } from '../lib/rate_limit.js';
-import { verifyComplianceAccuracy } from '../lib/compliance.js';
+import { formatBikramSambat } from '../public/js/bikram_sambat.js';
 import { issuePassport, issueTestingPermit, verifyPassportToken, verifyPermitToken } from '../lib/trust_network.js';
 
 test('Scope Gate enforces default-deny, wildcards, exclusions, and allowed ports', () => {
@@ -141,9 +141,21 @@ test('Sliding-window rate limiter enforces quota and emits standard headers', ()
   }
 });
 
-test('the control list passes its self-test and Trust Network signatures verify end-to-end', () => {
-  assert.equal(verifyComplianceAccuracy().valid, true);
+test('Nepali dates are exact, follow the day in Nepal and end where the calendar is not published yet', () => {
+  const known = {
+    '2015-04-25T12:00:00Z': '2072 Baisakh 12 BS', // Gorkha earthquake
+    '2015-09-20T12:00:00Z': '2072 Ashwin 3 BS', // Constitution Day
+    '2023-04-14T00:00:00Z': '2080 Baisakh 1 BS',
+    '2026-04-13T18:14:00Z': '2082 Chaitra 30 BS',
+    '2026-04-13T18:15:00Z': '2083 Baisakh 1 BS', // midnight in Kathmandu
+    '2013-04-14T00:00:00Z': '2070 Baisakh 1 BS',
+  };
+  for (const [iso, bs] of Object.entries(known)) assert.equal(formatBikramSambat(new Date(iso)), bs, iso);
+  assert.equal(formatBikramSambat(new Date('2015-09-20T12:00:00Z'), 'ne'), '२०७२ असोज ३ वि.सं.');
+  for (const outside of ['2013-04-13T00:00:00Z', '2027-04-14T00:00:00Z', 'nonsense']) assert.equal(formatBikramSambat(new Date(outside)), null, outside);
+});
 
+test('Trust Network signatures verify end-to-end', () => {
   const p = issuePassport({
     orgName: 'Unit Test Bank',
     domain: 'bank.example.com',

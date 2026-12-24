@@ -33,15 +33,12 @@ if (cmd === 'version' || cmd === '--version' || cmd === '-v') {
     '',
     'Usage:',
     '  ishastra start       Start the IshAstra server (PORT defaults to 3000)',
-    '  ishastra demo        Run the self-contained localhost pilot verification workflow',
     '  ishastra preflight   Check secrets, scope config, Firebase config, and Postgres schema',
-    '  ishastra verify-bundle <file-or-token>   Check an evidence or control bundle offline (needs ISHASTRA_BUNDLE_SECRET)',
+    '  ishastra verify-bundle <file-or-token>   Check a proof of fix, an evidence bundle or a control bundle offline',
     '  ishastra version     Print version',
   ].join('\n'));
 } else if (cmd === 'start') {
   runNodeScript(['--import', 'tsx/esm', 'server.js']);
-} else if (cmd === 'demo') {
-  runNodeScript(['examples/scripts/pilot-flow-demo.mjs']);
 } else if (cmd === 'verify-bundle') {
   // Runs in the caller's folder, so that a file name means what the caller sees.
   runNodeScript([path.join(ROOT_DIR, 'scripts/verify-evidence.mjs'), ...rest], process.cwd());

@@ -64,6 +64,8 @@
 - A second factor could be replaced or switched off with only an API key.
 - Redirects and names with several addresses could lead a scan out of its scope.
 - External scanners could send requests such as `PUT` and `DELETE` to HTTPS sites, whatever the customer had approved.
+- Checks of external scanners for path traversal did not reach the target as written, because the proxy tidied their paths.
+- A target that answered an external scanner with a malformed status line could stop the server.
 - External scanners received the server's environment with all of its secrets.
 - With several servers, a key revoked on one could still be used on another.
 - Audit entries and records could be lost when the database was briefly unreachable or two servers wrote at the same time.

@@ -24,17 +24,16 @@ function startLocalServer(handler) {
   });
 }
 
-function sendRawConnect(proxyPort, authority) {
+/** The status of a request that a tool sends through a tunnel, like nuclei does for its raw requests. nuclei waits for ever when the answer has no header. */
+function sendThroughTunnel(proxyPort, authority, requestLine) {
   return new Promise((resolve, reject) => {
     const sock = net.connect({ host: '127.0.0.1', port: proxyPort }, () => {
       sock.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`);
     });
-    let data = '';
-    sock.on('data', (chunk) => {
-      data += chunk.toString('utf8');
-      sock.destroy();
-    });
-    sock.on('close', () => resolve(data));
+    let answers = '';
+    sock.once('data', () => sock.write(`${requestLine} HTTP/1.1\r\nHost: ${authority}\r\nConnection: close\r\n\r\n`));
+    sock.on('data', (chunk) => { answers += chunk; });
+    sock.on('close', () => resolve(Number(/^HTTP\/1\.1 200 Connection Established\r\n[\w-]+: .+\r\n\r\nHTTP\/1\.1 (\d+)/.exec(answers)?.[1])));
     sock.on('error', reject);
   });
 }
@@ -129,10 +128,10 @@ test('Network #3a: Scoped Egress Proxy enforces Scope Gate on HTTP, CONNECT tunn
     assert.equal(redirRes.status, 403);
     assert.match(redirRes.body, /SCOPE_GATE_REDIRECT_BLOCKED/);
 
-    // 4. Nobody could see the requests inside a tunnel, so there are none, not even to an allowed port
-    for (const port of [forbiddenPort, allowedSrv.port]) {
-      assert.match(await sendRawConnect(proxy.port, `127.0.0.1:${port}`), /^HTTP\/1\.1 403 Forbidden/);
-    }
+    // 4. The requests inside a tunnel are held to the same rules
+    assert.equal(await sendThroughTunnel(proxy.port, `127.0.0.1:${forbiddenPort}`, 'GET /secret'), 403);
+    assert.equal(await sendThroughTunnel(proxy.port, `127.0.0.1:${allowedSrv.port}`, 'GET /ok'), 200);
+    assert.equal(await sendThroughTunnel(proxy.port, `127.0.0.1:${allowedSrv.port}`, `GET ${forbiddenSrv.baseUrl}/secret`), 403);
 
     assert.equal(forbiddenHits.length, 0, 'Forbidden server must never receive a single connection');
     assert.ok(blocked.length >= 3);
@@ -257,7 +256,7 @@ test('Network #5: external tools send only approved methods, also to an HTTPS ho
 
   for (const protocol of ['http', 'https']) {
     const seen = [];
-    const answer = (req, res) => { seen.push(`${req.method} ${req.headers.host}`); res.end('ok'); };
+    const answer = (req, res) => { seen.push(`${req.method} ${req.headers.host} ${req.url}`); res.end('ok'); };
     const server = protocol === 'http' ? http.createServer(answer) : https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, answer);
     await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
     t.after(() => { server.close(); server.closeAllConnections(); });
@@ -289,11 +288,48 @@ test('Network #5: external tools send only approved methods, also to an HTTPS ho
     assert.equal((await scan(['GET', 'POST', 'DELETE'], send('DELETE'))).answer, 200, protocol);
     assert.equal((await scan(null, send('OPTIONS'))).answer, 200, protocol);
     for (const method of ['PUT', 'DELETE', 'PATCH']) assert.equal((await scan(null, send(method))).answer, 403, `${protocol} ${method} without an approval`);
-    assert.match((await scan(null, (proxyPort) => sendRawConnect(proxyPort, `app.test:${port}`))).answer, /^HTTP\/1\.1 403/);
-    assert.deepEqual(seen, ['POST', 'DELETE', 'OPTIONS'].map((method) => `${method} app.test:${port}`));
+    const tunnel = (line) => scan(null, (proxyPort) => sendThroughTunnel(proxyPort, `app.test:${port}`, line));
+    assert.equal((await tunnel('DELETE /')).answer, 403, `${protocol} in a tunnel`);
+    assert.equal((await tunnel('HEAD /')).answer, 200, `${protocol} in a tunnel`);
+    assert.deepEqual(seen, ['POST', 'DELETE', 'OPTIONS', 'HEAD'].map((method) => `${method} app.test:${port} /`));
+
+    // Checks for path traversal are worthless when the proxy tidies their paths
+    seen.length = 0;
+    const odd = ['/cgi-bin/.%2e/%2e%2e/etc/passwd?a=../b', '//static../x', '/a/../../b;c'];
+    for (const address of odd) await scan(null, (proxyPort, target) => send('GET')(proxyPort, target.slice(0, -1) + address));
+    for (const address of odd) await tunnel(`GET ${address}`);
+    assert.deepEqual(seen, [...odd, ...odd].map((address) => `GET app.test:${port} ${address}`));
 
     const readOnly = await scan(['GET', 'HEAD'], send('GET'));
     assert.equal(readOnly.run.state, 'blocked');
     assert.equal(readOnly.answer, undefined, 'a program that also sends POST does not start');
   }
+});
+
+test('Network #6: no request of a tool and no answer of a target can stop the server', async (t) => {
+  const answers = {
+    '/status': 'HTTP/1.1 099 Odd\r\nContent-Length: 2\r\n\r\nok',
+    '/trailer': 'HTTP/1.1 200 OK\r\nTrailer: x\r\nContent-Length: 2\r\n\r\nok',
+    '/garbage': '\0\0\0',
+    '/nothing': '',
+    '/fine': 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok',
+  };
+  const target = net.createServer((socket) => {
+    socket.on('error', () => {});
+    socket.once('data', (request) => socket.end(answers[String(request).split(' ')[1]]));
+  });
+  await new Promise((resolve) => { target.listen(0, '127.0.0.1', resolve); });
+  const { port } = target.address();
+  const proxy = await createScopedEgressProxy({ scopeDoc: { include: ['127.0.0.1'], exclude: [], allowed_ports: [port] }, allowLoopback: true });
+  t.after(async () => { await proxy.close(); target.close(); });
+  const ask = (requestPath) => new Promise((resolve, reject) => {
+    let answer = '';
+    const socket = net.connect(proxy.port, '127.0.0.1', () => socket.write(`GET http://127.0.0.1:${port}${requestPath} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`));
+    socket.on('data', (chunk) => { answer += chunk; });
+    socket.on('close', () => resolve(Number(answer.slice(9, 12))));
+    socket.on('error', reject);
+  });
+  for (const odd of ['/status', '/trailer', '/garbage', '/nothing']) assert.equal(await ask(odd), 502, odd);
+  assert.ok([400, 502].includes(await ask('/a\tb')));
+  assert.equal(await ask('/fine'), 200);
 });

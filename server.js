@@ -1469,7 +1469,7 @@ app.use((req, res, next) => {
   const safeReqId = /^[a-zA-Z0-9._:-]{1,64}$/.test(incomingReqId) ? incomingReqId : crypto.randomUUID();
   req.requestId = safeReqId;
   res.setHeader('X-Request-ID', safeReqId);
-  if (req.path.startsWith('/api') || req.path.startsWith('/auth')) {
+  if (/^\/api\//i.test(req.path)) {
     res.setHeader('Cache-Control', 'no-store');
   }
   next();
@@ -1490,16 +1490,15 @@ app.use('/api/assess', burstRateLimiter);
 app.use('/api/auth', burstRateLimiter);
 app.use('/api/workspace/reset', burstRateLimiter);
 
-// Loads the workspace on first use and reloads it when another instance has changed it
-app.use(async (req, res, next) => {
-  if (req.path.startsWith('/api') || req.path.startsWith('/auth')) {
-    if (req.path !== '/api/health' && req.path !== '/api/ready' && req.path !== '/api/auth/client-config') {
-      try {
-        await ensureDbHydrated({ checkRevision: true });
-      } catch (err) {
-        console.error('[DB] Hydration failed:', err?.message || err);
-        return res.status(503).json({ detail: 'Database temporarily unavailable. Please try again shortly.' });
-      }
+// Loads the workspace on first use and reloads it when another instance has changed it.
+// Mounted, because Express also accepts /API/..., and a comparison with the path would miss that.
+app.use('/api', async (req, res, next) => {
+  if (!['/health', '/ready', '/auth/client-config'].includes(req.path)) {
+    try {
+      await ensureDbHydrated({ checkRevision: true });
+    } catch (err) {
+      console.error('[DB] Hydration failed:', err?.message || err);
+      return res.status(503).json({ detail: 'Database temporarily unavailable. Please try again shortly.' });
     }
   }
   return next();

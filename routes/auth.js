@@ -111,6 +111,7 @@ export function registerAuthRoutes(app, ctx) {
 
   app.post('/api/auth/mfa/disable', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
+    const endsRequirement = state.enabled && isAdmin(req); // which holds for the whole platform
     if (state.enabled && !await passesMfaCheck(req, res)) return;
     state.enabled = false;
     state.secret = null;
@@ -119,7 +120,7 @@ export function registerAuthRoutes(app, ctx) {
     state.wrong_codes = {};
     state.enrolled_at = null;
     mfaStates.set(req.tenant.tenant_id, state);
-    if (req.tenant.admin) platformSettings.mfa_required = false;
+    if (endsRequirement) platformSettings.mfa_required = false;
     await appendAudit({ event: 'mfa_disabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
     await commitWorkspaceChanges();
     res.json({ enabled: false });

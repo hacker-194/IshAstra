@@ -323,6 +323,15 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
     assert.equal(await createKey(a, second), 429);
   });
 
+  it('a key revoked on one instance is refused by the others, however the path is written', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const [a, b] = [await boot(t, env), await boot(t, env)];
+    const { id, key } = (await a.api('POST', '/api/auth/api-keys', { name: 'short-lived' })).json;
+    assert.equal((await b.api('GET', '/api/findings', undefined, { key })).status, 200);
+    assert.equal((await a.api('DELETE', `/api/auth/api-keys/${id}`)).status, 200);
+    assert.equal((await b.api('GET', '/API/findings', undefined, { key })).status, 401);
+  });
+
   it('two instances run a due schedule once', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     let hits = 0;

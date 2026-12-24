@@ -31,7 +31,7 @@ Everything in this repository: server, dashboard, command line tool, scripts, co
 - act with more rights than a role has, or without the second factor,
 - change the audit log or a signed document without it being noticed.
 
-Not in scope: denial of service by sheer load, the configuration of your own proxy, DNS or cloud, and the routes that are public on purpose (`/api/health`, `/api/ready`, `/api/trust`, `/api/auth/client-config`, `/api/public/passport/:id` and auditor links).
+Not in scope: denial of service by sheer load, the configuration of your own proxy, DNS or cloud, and the routes that are public on purpose (`/api/health`, `/api/ready`, `/api/auth/client-config`, `/api/public/passport/:id` and auditor links).
 
 ## More
 

@@ -102,6 +102,6 @@ Send `Authorization: Bearer <key>`. If a sensitive action answers 403 with the c
 | `/api/controls`, `/api/posture`, `/api/drift`, `/api/incidents`, `/api/compliance` | Controls, auditor link, incident drafts, frameworks |
 | `/api/passports`, `/api/permits`, `/api/ptaas/reviews` | Passports, permits, independent reviews |
 | `/api/auth/api-keys`, `/api/auth/mfa`, `/api/settings`, `/api/tenants`, `/api/schedules` | Administration |
-| `/api/health`, `/api/ready`, `/api/trust`, `/api/public/passport/:id` | Public |
+| `/api/health`, `/api/ready`, `/api/public/passport/:id` | Public |
 
 Approvals and domain verification have no page in the dashboard.

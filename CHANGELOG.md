@@ -52,6 +52,8 @@
 
 - A second factor could be replaced or switched off with only an API key.
 - Redirects and names with several addresses could lead a scan out of its scope.
+- External scanners received the server's environment with all of its secrets.
+- With several servers, a key revoked on one could still be used on another.
 - Audit entries and records could be lost when the database was briefly unreachable or two servers wrote at the same time.
 - Resolved findings that appear again are opened again.
 - The public HTTPS stack published port 443 twice and did not start.

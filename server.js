@@ -1,7 +1,6 @@
 import './lib/env.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import { STATUS_CODES } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -11,8 +10,6 @@ import {
   COMPLIANCE_FRAMEWORKS,
   evaluateFrameworkCoverage,
   formatBikramSambat,
-  getFrameworkById,
-  verifyComplianceAccuracy,
 } from './lib/compliance.js';
 import { verifyMfaCode } from './lib/mfa.js';
 import {
@@ -273,13 +270,7 @@ const tenants = new DbMap('tenants', [
 
 const platformSettings = {
   org_name: 'IshAstra Workspace',
-  timezone: 'Asia/Kathmandu',
-  date_format: 'BS',
-  language: 'en',
   residency_region: 'nepal-onprem',
-  retention_days: 365,
-  audit_retention_days: 2555,
-  session_timeout_minutes: 60,
   mfa_required: false,
 };
 
@@ -1223,7 +1214,6 @@ async function executeAssessmentCore({
   profile = 'quick-evidence',
   tenant,
   policyId = null,
-  priority = 'normal',
   trigger = 'manual',
   asyncMode = false,
 }) {
@@ -1292,7 +1282,6 @@ async function executeAssessmentCore({
     time_budget_s: PROFILE_TIME_BUDGETS[profile] || 30,
     policy: policyName,
     policy_id: policyId || null,
-    priority: String(priority || 'normal'),
     state: 'queued',
     attempt: 0,
     clean: false,
@@ -1608,19 +1597,7 @@ app.patch('/api/settings', requireAuth, requireAdmin, requireMfaToRelax, async (
     return res.status(400).json({ detail: 'Enroll TOTP MFA before enabling "Require MFA".' });
   }
   if (typeof b.org_name === 'string' && b.org_name.trim()) platformSettings.org_name = b.org_name.trim().slice(0, 120);
-  if (typeof b.timezone === 'string' && b.timezone.trim()) platformSettings.timezone = b.timezone.trim().slice(0, 64);
-  if (['BS', 'ISO', 'US', 'EU'].includes(b.date_format)) platformSettings.date_format = b.date_format;
-  if (['en', 'ne'].includes(b.language)) platformSettings.language = b.language;
   if (VALID_RESIDENCY_REGIONS.has(b.residency_region)) platformSettings.residency_region = b.residency_region;
-  if (Number.isFinite(Number(b.retention_days))) {
-    platformSettings.retention_days = Math.min(2555, Math.max(30, Number(b.retention_days)));
-  }
-  if (Number.isFinite(Number(b.audit_retention_days))) {
-    platformSettings.audit_retention_days = Math.min(3650, Math.max(365, Number(b.audit_retention_days)));
-  }
-  if (Number.isFinite(Number(b.session_timeout_minutes))) {
-    platformSettings.session_timeout_minutes = Math.min(480, Math.max(15, Number(b.session_timeout_minutes)));
-  }
   if (typeof b.mfa_required === 'boolean') platformSettings.mfa_required = b.mfa_required;
   await appendAudit({ event: 'settings_updated', target: 'platform', residency: platformSettings.residency_region, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
@@ -1628,40 +1605,30 @@ app.patch('/api/settings', requireAuth, requireAdmin, requireMfaToRelax, async (
 });
 
 app.get('/api/trust', requireAuth, (_req, res) => {
-  const accuracy = verifyComplianceAccuracy();
   res.json({
     product: 'IshAstra',
     product_ne: 'इशअस्त्र',
     version: APP_VERSION,
-    release_stage: 'beta_pilot_ready',
     residency_region: platformSettings.residency_region,
-    compliance_accuracy_verified: accuracy.valid,
-    brand_clean: accuracy.checks.filter((c) => c.check.startsWith('no_forbidden_term')).every((c) => c.passed),
     proves: [
       'Default-deny written authorization scope check before every assessment job',
       'Tamper-evident hash-chained audit trail with live verification',
       'SHA-256 pinned, HMAC-signed evidence bundle integrity via offline verifier',
       'Built-in RFC 6238 TOTP MFA & hashed recovery codes',
-      'Human validation / PTaaS review queue with reviewer sign-off & retest tracking',
-      'Source-aligned NTA Byelaw 2077 (clauses 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2080 & 7 Asian frameworks',
+      'Human validation / PTaaS review queue with reviewer sign-off',
+      'Informational mapping to NTA Byelaw 2077 (clauses 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2080 & 7 Asian frameworks',
     ],
     does_not_prove: [
-      'Independent third-party penetration test of IshAstra (roadmap)',
+      'Independent third-party penetration test of IshAstra',
       'SOC 2 Type II, ISO/IEC 27001, or PCI DSS certification (none issued yet)',
       'Formal regulator acceptance by NRB, NTA, NCSC, MAS, BNM, OJK, BSP, BOT, RBI, CERT-In, or Vietnam MPS',
       'Local provider licensing (e.g. Singapore CSRO, Malaysia NACSA, India CERT-In empanelment, Vietnam Decree 332/2026)',
       'Zero compromise outside assessed targets or prior to deployment',
     ],
-    roadmap: [
-      { item: 'Independent third-party security audit & pentest', status: 'planned' },
-      { item: 'ISO/IEC 27001 ISMS readiness & certification', status: 'planned' },
-      { item: 'SOC 2 Type II observation period', status: 'planned' },
-      { item: 'Persistent PostgreSQL/RLS deployment profile', status: 'supported_in_docker_compose' },
-    ],
   });
 });
 
-app.get('/api/overview', requireAuth, async (req, res) => {
+app.get('/api/overview', requireAuth, (req, res) => {
   const tenantId = req.tenant.tenant_id;
   const tenantJobs = visibleValues(jobs, req);
   const tenantFindings = visibleValues(findings, req);
@@ -1670,24 +1637,19 @@ app.get('/api/overview', requireAuth, async (req, res) => {
   const tenantPermits = visibleValues(permits, req);
   const targetList = Array.from(new Set(tenantJobs.map((j) => j.target)));
   const totalFindings = tenantFindings.filter(isOpenFinding).length;
-  const ctx = await computeComplianceContext(tenantId);
-  const nta = evaluateFrameworkCoverage(getFrameworkById('nta-2077'), ctx);
-  const nrb = evaluateFrameworkCoverage(getFrameworkById('nrb-crg-2023'), ctx);
-  const avgCoverage = Math.round((nta.coverage + nrb.coverage) / 2);
-
   const activePermits = tenantPermits.filter((p) => p.status === 'active' && !revokedPermits.has(p.id) && p.valid_until >= nowEpoch()).length;
   const verifiedPassports = tenantPassports.filter((p) => p.score >= 70).length;
 
   res.json({
     tenant_id: tenantId,
     tier: req.tenant.tier,
+    is_admin: isAdmin(req),
     total_jobs: tenantJobs.length,
     total_findings: totalFindings,
     targets: targetList.slice(0, 10),
     total_targets: Math.max(targetList.length, tenantAssets.length),
     total_tenants: isAdmin(req) ? tenants.size : 1,
     audit_events: getVisibleAuditLogs(req).length,
-    compliance_score: avgCoverage,
     mfa_enabled: getMfaState(tenantId).enabled,
     residency_region: platformSettings.residency_region,
     bs_date_en: formatBikramSambat(new Date(), 'en'),
@@ -1710,7 +1672,6 @@ app.get('/api/scope', requireAuth, (req, res) => {
     });
   }
   const d = scope.doc;
-  const authUsers = Array.isArray(d.auth?.users) ? d.auth.users.map((u) => u.id).filter(Boolean) : [];
   return res.json({
     configured: true,
     mode: 'workspace',
@@ -1721,12 +1682,9 @@ app.get('/api/scope', requireAuth, (req, res) => {
     authorization_ref: d.authorization_ref || 'N/A',
     include: Array.isArray(d.include) ? d.include : [],
     exclude: Array.isArray(d.exclude) ? d.exclude : [],
-    authorized_networks: Array.isArray(d.authorized_networks) ? d.authorized_networks : [],
     allowed_ports: Array.isArray(d.allowed_ports) ? d.allowed_ports : [80, 443],
-    allow_broad_networks: Boolean(d.allow_broad_networks),
     residency_region: d.residency_region || platformSettings.residency_region,
     expires_at: d.expires_at || null,
-    auth_principals: authUsers,
   });
 });
 
@@ -1763,8 +1721,6 @@ app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), 
     include,
     exclude,
     allowed_ports: allowedPorts,
-    authorized_networks: Array.isArray(b.authorized_networks) ? b.authorized_networks : [],
-    allow_broad_networks: Boolean(b.allow_broad_networks),
     residency_region: VALID_RESIDENCY_REGIONS.has(b.residency_region) ? b.residency_region : platformSettings.residency_region,
     ...(expiresAt ? { expires_at: expiresAt } : {}),
   };
@@ -1785,9 +1741,7 @@ app.get('/api/audit', requireAuth, (req, res) => {
   const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
   const q = String(req.query.q || '').trim().toLowerCase();
   const eventFilter = String(req.query.event || '').trim().toLowerCase();
-  let filtered = isAdmin(req)
-    ? auditLogs
-    : auditLogs.filter((entry) => entry.tenant_id === req.tenant.tenant_id || entry.actor === req.tenant.tenant_id);
+  let filtered = getVisibleAuditLogs(req);
   if (eventFilter && eventFilter !== 'all') {
     filtered = filtered.filter((entry) => String(entry.event || '').toLowerCase() === eventFilter);
   }
@@ -1809,7 +1763,7 @@ app.get('/api/audit/verify', requireAuth, async (req, res) => {
     const visibleEntries = getVisibleAuditLogs(req);
     res.json({
       valid: result.valid,
-      detail: isAdmin(req) ? result.detail : `Verified workspace audit events (${visibleEntries.length}) on unbroken ledger`,
+      detail: isAdmin(req) ? result.detail : `The audit log ${result.valid ? 'is intact' : 'failed its integrity check'}`,
       scope: isAdmin(req) ? 'platform' : 'workspace',
       entries: visibleEntries.length,
       total_seq: isAdmin(req) ? (result.total_seq ?? auditSeq) : visibleEntries.length,
@@ -1825,10 +1779,7 @@ app.get('/api/audit/verify', requireAuth, async (req, res) => {
 app.get('/api/audit/export', requireAuth, (req, res) => {
   const format = String(req.query.format || 'ndjson').trim().toLowerCase();
   const limit = Math.min(2000, Math.max(1, Number(req.query.limit) || 500));
-  const scopedLogs = isAdmin(req)
-    ? auditLogs
-    : auditLogs.filter((entry) => entry.tenant_id === req.tenant.tenant_id || entry.actor === req.tenant.tenant_id);
-  const slice = scopedLogs.slice(-limit);
+  const slice = getVisibleAuditLogs(req).slice(-limit);
   if (format === 'cef') {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="ishastra-audit.cef"');
@@ -1870,7 +1821,6 @@ const runAssessment = async (req, res) => {
     profile: String(req.body?.profile || 'quick-evidence'),
     tenant: req.tenant,
     policyId: req.body?.policy_id,
-    priority: req.body?.priority || 'normal',
     trigger: 'manual',
     asyncMode,
   });
@@ -1894,7 +1844,7 @@ app.get('/api/schedules', requireAuth, (req, res) => {
     next_run_iso: nextRunIso,
     last_run_iso: lastRunIso,
     residency_region: platformSettings.residency_region,
-    storage_engine: dbActive ? 'Cloud SQL (PostgreSQL)' : 'In-Memory Workspace Ledger',
+    storage_engine: dbActive ? 'PostgreSQL' : 'In-memory (development only)',
     cloud_persistence: dbActive,
   });
 });
@@ -1945,7 +1895,6 @@ app.post('/api/ci/gate', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN),
       profile,
       tenant: req.tenant,
       policyId: req.body?.policy_id,
-      priority: 'high',
       trigger: 'ci_gate',
     });
 
@@ -2048,7 +1997,6 @@ app.get('/api/assess/:jobId', requireAuth, (req, res) => {
 });
 
 app.post('/api/assess', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), runAssessment);
-app.post('/api/assessments', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), runAssessment);
 
 app.post('/api/assess/:jobId/cancel', requireAuth, async (req, res) => {
   const job = getVisibleRecord(jobs, req, req.params.jobId);
@@ -2139,9 +2087,6 @@ app.get('/api/findings/trends', requireAuth, (req, res) => {
     buckets.push({
       bucket: d.toISOString().slice(0, 10),
       observations: 0,
-      unique_findings: 0,
-      new_findings: 0,
-      resolved_findings: 0,
       severity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
     });
   }
@@ -2150,7 +2095,6 @@ app.get('/api/findings/trends', requireAuth, (req, res) => {
     const b = buckets.find((x) => x.bucket === dayKey);
     if (b) {
       b.observations += 1;
-      b.unique_findings += 1;
       b.severity[f.severity] = (b.severity[f.severity] || 0) + 1;
     }
   }
@@ -2203,32 +2147,26 @@ app.get('/api/findings/:fingerprint', requireAuth, (req, res) => {
 app.patch('/api/findings/:fingerprint', requireAuth, async (req, res) => {
   const f = getVisibleRecord(findings, req, req.params.fingerprint);
   if (!f) return res.status(404).json({ detail: 'Unknown finding' });
-  if (typeof req.body?.status === 'string' && VALID_FINDING_STATUSES.has(req.body.status)) {
-    f.status = req.body.status;
-  }
-  if (typeof req.body?.owner === 'string') f.owner = req.body.owner.trim();
+  const { status, owner, due_at: dueAt } = req.body ?? {};
+  if (status !== undefined && !VALID_FINDING_STATUSES.has(status)) return res.status(400).json({ detail: `Invalid status '${status}'` });
+  if (status !== undefined) f.status = status;
+  if (typeof owner === 'string') f.owner = owner.trim();
+  if (Number.isInteger(dueAt)) f.due_at = dueAt;
   findings.set(f.fingerprint, f);
   await appendAudit({ event: 'finding_updated', target: f.fingerprint, status: f.status, tenant_id: f.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json(f);
 });
 
-app.patch('/api/findings/:fingerprint/remediation', requireAuth, async (req, res) => {
-  const f = getVisibleRecord(findings, req, req.params.fingerprint);
-  if (!f) return res.status(404).json({ detail: 'Unknown finding' });
-  if (typeof req.body?.owner === 'string') f.owner = req.body.owner.trim();
-  if (typeof req.body?.due_at === 'number') f.due_at = req.body.due_at;
-  if (typeof req.body?.status === 'string' && VALID_FINDING_STATUSES.has(req.body.status)) f.status = req.body.status;
-  findings.set(f.fingerprint, f);
-  await appendAudit({ event: 'finding_record_remediation_updated', target: req.params.fingerprint, tenant_id: f.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.json(f);
-});
-
 app.get('/api/policies', requireAuth, (req, res) => {
   const items = visibleValues(policies, req);
-  res.json({ count: items.length, mode: 'global', items, policies: items });
+  res.json({ count: items.length, items, policies: items });
 });
+
+// Rules inside "config" were stored but not applied by a change, so they are refused.
+function refuseConfig(body) {
+  if (body.config !== undefined) throw httpError(400, 'config is not supported; send include, exclude and allowed_ports as fields of the policy');
+}
 
 app.post('/api/policies', requireAuth, requirePermission(PERMISSIONS.POLICY_WRITE), async (req, res) => {
   const body = req.body || {};
@@ -2240,22 +2178,20 @@ app.post('/api/policies', requireAuth, requirePermission(PERMISSIONS.POLICY_WRIT
     return res.status(409).json({ detail: 'Policy ID collision; please retry' });
   }
   const expiresAt = readExpiry(body.expires_at);
-  const cfg = body.config && typeof body.config === 'object' ? body.config : {};
-  const allowedPorts = readPorts(body.allowed_ports ?? cfg.allowed_ports, [80, 443]);
+  refuseConfig(body);
+  const allowedPorts = readPorts(body.allowed_ports, [80, 443]);
   const policy = {
     policy_id: id,
     tenant_id: isAdmin(req) && body.tenant ? String(body.tenant) : req.tenant.tenant_id,
     name: String(body.name || body.program || id).trim(),
     program: String(body.program || body.name || id).trim(),
-    tier: String(body.tier || 'standard'),
     description: String(body.description || ''),
     authorized_by: String(body.authorized_by || req.tenant.tenant_id),
     authorization_ref: String(body.authorization_ref || `POL-${id.toUpperCase()}`),
-    include: readHostPatterns(body.include ?? cfg.include, 'include'),
-    exclude: readHostPatterns(body.exclude ?? cfg.exclude, 'exclude'),
+    include: readHostPatterns(body.include, 'include'),
+    exclude: readHostPatterns(body.exclude, 'exclude'),
     allowed_ports: allowedPorts,
     ...(expiresAt ? { expires_at: expiresAt } : {}),
-    config: cfg,
     status: 'active',
     version: 1,
     created_at: nowEpoch(),
@@ -2278,6 +2214,7 @@ app.patch('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS.
   const policy = getVisibleRecord(policies, req, req.params.policyId);
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   const b = req.body || {};
+  refuseConfig(b);
   Object.assign(policy, { // reads everything before it changes anything
     allowed_ports: readPorts(b.allowed_ports, policy.allowed_ports),
     expires_at: b.expires_at === undefined ? policy.expires_at : readExpiry(b.expires_at) ?? undefined,
@@ -2285,9 +2222,7 @@ app.patch('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS.
     exclude: b.exclude == null ? policy.exclude : readHostPatterns(b.exclude, 'exclude'),
   });
   if (typeof b.name === 'string') policy.name = b.name.trim();
-  if (typeof b.tier === 'string') policy.tier = b.tier.trim();
   if (typeof b.description === 'string') policy.description = b.description;
-  if (b.config && typeof b.config === 'object') policy.config = b.config;
   policy.version += 1;
   policy.updated_at = nowEpoch();
   policies.set(policy.policy_id, policy);
@@ -2325,7 +2260,6 @@ app.get('/api/tenants', requireAuth, (req, res) => {
     ...t,
     assessment_count: Array.from(jobs.values()).filter((j) => j.tenant_id === t.tenant_id).length,
     asset_count: visibleAssets.filter((a) => a.tenant_id === t.tenant_id).length,
-    user_count: 1,
   }));
   const map = Object.fromEntries(items.map((t) => [t.tenant_id, {
     tier: t.tier, active: t.active, admin: t.admin, scope: t.scope,
@@ -2334,13 +2268,15 @@ app.get('/api/tenants', requireAuth, (req, res) => {
 });
 
 app.post('/api/tenants', requireAuth, requireAdmin, async (req, res) => {
+  const { tier = 'standard' } = req.body ?? {};
+  if (!TIER_ORDER.includes(tier)) return res.status(400).json({ detail: `tier must be one of: ${TIER_ORDER.join(', ')}` });
   const tenantId = slugify(req.body?.tenant_id || req.body?.name);
   if (tenants.has(tenantId)) return res.status(409).json({ detail: `Tenant '${tenantId}' already exists` });
   const rec = {
     tenant_id: tenantId,
     name: String(req.body?.display_name || req.body?.name || tenantId).trim(),
     email: String(req.body?.email || '').trim(),
-    tier: TIER_ORDER.includes(req.body?.tier) ? req.body.tier : 'standard',
+    tier,
     status: 'active',
     active: true,
     admin: false,
@@ -2489,43 +2425,14 @@ app.use('/api', (_req, res) => {
   res.status(404).json({ detail: 'API endpoint not found' });
 });
 
-const INDEX_HTML_TEMPLATE = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
-
-function getPublicOrigin(req) {
-  const rawHost = req.get('host') || `localhost:${PORT}`;
-  const host = /^[a-zA-Z0-9.\-:[\]]+$/.test(rawHost) ? rawHost : `localhost:${PORT}`;
-  const protocol = req.protocol === 'https' ? 'https' : 'http';
-  return `${protocol}://${host}`;
-}
-
 app.get('/index.html', (_req, res) => res.redirect(301, '/'));
 app.get('/static/index.html', (_req, res) => res.redirect(301, '/'));
-
-app.get('/robots.txt', (req, res) => {
-  res.type('text/plain').send([
-    'User-agent: *',
-    'Allow: /',
-    'Disallow: /api/',
-    'Disallow: /auth/',
-    '',
-    `Sitemap: ${getPublicOrigin(req)}/sitemap.xml`,
-    '',
-  ].join('\n'));
-});
-
-app.get('/sitemap.xml', (req, res) => {
-  const origin = getPublicOrigin(req);
-  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${origin}/</loc>\n    <changefreq>weekly</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`);
-});
 
 app.get('/favicon.ico', (_req, res) => res.sendFile('favicon.ico', { root: PUBLIC_DIR }));
 
 app.use('/static', express.static(PUBLIC_DIR, { etag: true, maxAge: '1h', index: false }));
 
-app.get('/', (req, res) => {
-  const origin = getPublicOrigin(req);
-  res.type('html').send(INDEX_HTML_TEMPLATE.replaceAll('__PUBLIC_ORIGIN__', origin));
-});
+app.get('/', (_req, res) => res.sendFile('index.html', { root: PUBLIC_DIR }));
 
 app.use((req, res) => {
   if (req.method === 'GET' || req.method === 'HEAD') {
@@ -2561,12 +2468,6 @@ let server = null;
 if (!process.env.ISHASTRA_NO_LISTEN) {
   server = app.listen(PORT, HOST, () => {
     console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${server.address().port}`);
-    const ephemeral = [];
-    if (!process.env.ISHASTRA_BUNDLE_SECRET) ephemeral.push('ISHASTRA_BUNDLE_SECRET');
-    if (!process.env.ISHASTRA_PASSPORT_SECRET) ephemeral.push('ISHASTRA_PASSPORT_SECRET');
-    if (ephemeral.length && process.env.NODE_ENV === 'production') {
-      console.warn(`[IshAstra] Ephemeral runtime signing keys active (set ${ephemeral.join(', ')} for restart-safe verification).`);
-    }
     resumeDurableJobsOnStartup().catch((err) => {
       console.error('[JobQueue] Startup job recovery error:', err?.message || err);
     });

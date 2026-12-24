@@ -127,7 +127,7 @@ test('reports and schedules do not reveal another workspace', async (t) => {
 test('a refused settings change leaves every setting as it was', async (t) => {
   const { api } = await boot(t);
   const before = (await api('GET', '/api/settings')).json;
-  assert.equal((await api('PATCH', '/api/settings', { org_name: 'Half saved', retention_days: 90, mfa_required: true })).status, 400);
+  assert.equal((await api('PATCH', '/api/settings', { org_name: 'Half saved', mfa_required: true })).status, 400);
   assert.deepEqual((await api('GET', '/api/settings')).json, before);
 });
 
@@ -245,4 +245,22 @@ test('the schedule is off until someone saves it, and a run is recorded when it 
   await requested;
   assert.ok((await api('GET', '/api/schedules')).json.last_run_at, 'a run longer than the timer interval must not start twice');
   assert.equal((await run).status, 200);
+});
+
+test('what a request asks for is applied or refused, never dropped silently', async (t) => {
+  const { api } = await boot(t);
+  const policy = (await api('POST', '/api/policies', { name: 'P', include: ['app.example.test'] })).json;
+  const config = { exclude: ['admin.example.test'] };
+  for (const [method, path] of [['POST', '/api/policies'], ['PATCH', `/api/policies/${policy.policy_id}`]]) {
+    const { status, json } = await api(method, path, { name: 'P', config });
+    assert.equal(status, 400, method);
+    assert.match(json.detail, /include, exclude and allowed_ports/);
+  }
+  assert.equal((await api('POST', '/api/tenants', { tenant_id: 'acme', tier: 'gold' })).status, 400);
+
+  await api('POST', '/api/imports/findings', { format: 'nuclei', content: JSON.stringify({ 'template-id': 't', info: { name: 'n', severity: 'low' }, host: 'https://app.example.test', 'matched-at': 'https://app.example.test/' }) });
+  const [finding] = (await api('GET', '/api/findings')).json.items;
+  const change = (body) => api('PATCH', `/api/findings/${finding.fingerprint}`, body);
+  assert.equal((await change({ status: 'gone' })).status, 400);
+  assert.equal((await change({ due_at: 1900000000, owner: 'Asha' })).json.due_at, 1900000000);
 });

@@ -8,6 +8,8 @@
 - Docker Compose 2.24.4 or newer is needed. The container now applies migrations itself at every start.
 - Run `npm run preflight`: it checks settings that earlier versions accepted silently, such as an expired scope file.
 - Review the API keys under **Settings**. Keys never expired, and earlier versions did not say so.
+- Scripts that change a scope (`POST /api/scope`) or decide an approval must send the header `X-MFA-Code` when the workspace has a second factor. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until it has one.
+- The first start encrypts the secrets of the second factor. 4.0.2 cannot read them any more, so update all servers of one database together, and go back only with the backup.
 - `ISHASTRA_AUDIT_HMAC_KEY` must stay the same. With another key the server refuses to work on an existing audit log.
 - Control bundles signed before still verify, with a note that the wording of the controls has changed since. Trust Passports keep the old tier name in their token until they are refreshed.
 - Findings imported from Nuclei, ZAP or SARIF files get a more precise identity. The first import of the same file creates new entries once.
@@ -15,6 +17,8 @@
 
 ### Added
 
+- The page **Customer Approvals**: request, give, refuse and revoke an approval, and prove with a DNS record who controls a domain.
+- `scripts/load-test.mjs` measures how fast an installation answers when many people work at once.
 - Proof of fix: IshAstra repeats the check that found a problem and signs the result. Anybody can check the proof on `/verify` or offline with the public key.
 - A logo: a shield for the written scope, an arrowhead (*astra*) inside it, and a check mark for the proven fix. It is on the dashboard, the page `/verify` and the report. The files are in `docs/brand/`.
 - NRB CRG 2023 §§140 and 143 (validation after a fix) as a regulatory control.
@@ -62,6 +66,9 @@
 
 ### Fixed
 
+- The secret of the second factor was stored without encryption, and a code could be used again for up to 90 seconds.
+- The scope could be changed and an approval given without the second factor.
+- A DNS record that had expired still proved a domain, and a failed check did not say why.
 - A second factor could be replaced or switched off with only an API key.
 - Redirects and names with several addresses could lead a scan out of its scope.
 - External scanners could send requests such as `PUT` and `DELETE` to HTTPS sites, whatever the customer had approved.

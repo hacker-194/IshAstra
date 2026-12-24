@@ -15,6 +15,7 @@
 </head>
 <body data-access="unknown">
   <svg hidden>
+    <symbol id="icon-approval" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/></symbol>
     <symbol id="icon-assessment" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
     <symbol id="icon-audit" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></symbol>
     <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol>
@@ -72,6 +73,7 @@
           <li><a class="nav-item" href="#findings" data-view="findings"><svg class="icon" aria-hidden="true"><use href="#icon-finding"/></svg><span>Findings</span></a></li>
           <li class="nav-section" data-i18n="navSecConfiguration">Configuration</li>
           <li><a class="nav-item" href="#scopes" data-view="scopes"><svg class="icon" aria-hidden="true"><use href="#icon-scope"/></svg><span>Scope</span></a></li>
+          <li><a class="nav-item" href="#approvals" data-view="approvals"><svg class="icon" aria-hidden="true"><use href="#icon-approval"/></svg><span>Customer Approvals</span></a></li>
           <li><a class="nav-item" href="#policies" data-view="policies"><svg class="icon" aria-hidden="true"><use href="#icon-policy"/></svg><span>Policies</span></a></li>
           <li><a class="nav-item" href="#permits" data-view="permits"><svg class="icon" aria-hidden="true"><use href="#icon-permit"/></svg><span>Testing Permits</span></a></li>
           <li><a class="nav-item" href="#passports" data-view="passports"><svg class="icon" aria-hidden="true"><use href="#icon-passport"/></svg><span>Trust Passports</span></a></li>
@@ -327,7 +329,7 @@
           <div class="card" id="scope-editor" hidden>
             <header class="card-header"><h2 class="card-title">Edit scope</h2></header>
             <form class="card-body" id="scope-form">
-              <p class="form-hint">Permits and approvals already issued are not changed. Running scans outside the new scope stop at once.</p>
+              <p class="form-hint">Running scans outside the new scope stop at once. Customer approvals end with every change of hosts, ports or end date and must be requested again. Permits already issued are not changed.</p>
               <div class="form-row">
                 <div class="form-group">
                   <label for="scope-program" class="form-label required">Program name</label>
@@ -381,6 +383,84 @@
               </div>
               <p class="check-result" id="scope-check-result" role="status"></p>
             </form>
+          </div>
+        </div>
+      </section>
+
+      <section class="view-panel" id="view-approvals" aria-labelledby="page-title" hidden>
+        <div class="dashboard-grid">
+          <div class="card">
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">Approvals</h2>
+                <p class="card-subtitle" id="approvals-rule"></p>
+              </div>
+            </header>
+            <div class="table-wrapper" role="region" aria-label="Approvals" tabindex="0">
+              <table class="data-table">
+                <thead><tr><th scope="col">Approver</th><th scope="col">Hosts</th><th scope="col">Valid until</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                <tbody id="approvals-rows"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">Request an approval</h2>
+                <p class="card-subtitle">Ports and excluded hosts come from the scope. Tell the approver yourself: IshAstra sends no e-mail.</p>
+              </div>
+            </header>
+            <form class="card-body" id="approval-form">
+              <div class="form-grid-auto">
+                <div class="form-group">
+                  <label for="approval-email" class="form-label required">E-mail of the approver</label>
+                  <input type="email" class="input" id="approval-email" placeholder="ciso@example.com" required>
+                </div>
+                <div class="form-group">
+                  <label for="approval-name" class="form-label">Name of the approver</label>
+                  <input type="text" class="input" id="approval-name">
+                </div>
+                <div class="form-group">
+                  <label for="approval-expires" class="form-label required">Valid until</label>
+                  <input type="datetime-local" class="input" id="approval-expires" required>
+                </div>
+              </div>
+              <div class="form-grid-wide">
+                <div class="form-group">
+                  <label for="approval-hosts" class="form-label">Hosts, one per line</label>
+                  <textarea class="textarea textarea-mono" id="approval-hosts" rows="3" aria-describedby="approval-hosts-hint"></textarea>
+                  <p class="form-hint" id="approval-hosts-hint">Empty: all hosts of the scope</p>
+                </div>
+                <div class="form-group">
+                  <label for="approval-reason" class="form-label">Reason</label>
+                  <textarea class="textarea" id="approval-reason" rows="3"></textarea>
+                </div>
+              </div>
+              <label class="check-label"><input type="checkbox" id="approval-post"> Also allow requests that send data (POST). nuclei, nikto and sqlmap need this.</label>
+              <div class="form-actions"><button class="btn btn-primary" type="submit">Request approval</button></div>
+            </form>
+          </div>
+
+          <div class="card">
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">Domain ownership</h2>
+                <p class="card-subtitle">Whoever can add the DNS record controls the domain. This supports the written approval and does not replace it.</p>
+              </div>
+            </header>
+            <form class="card-body" id="domain-form">
+              <div class="inline-actions">
+                <input type="text" class="input inline-field-grow" id="domain-name" placeholder="example.com" aria-label="Domain" autocapitalize="none" spellcheck="false" required>
+                <button class="btn btn-secondary" type="submit">Create DNS record</button>
+              </div>
+            </form>
+            <div class="table-wrapper" role="region" aria-label="Domains" tabindex="0">
+              <table class="data-table">
+                <thead><tr><th scope="col">Domain</th><th scope="col">TXT record to add</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                <tbody id="domains-rows"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>
@@ -1126,6 +1206,23 @@
       <footer class="modal-footer">
         <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
         <button class="btn btn-primary" type="submit" value="ok">Save result</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="modal-decision" aria-labelledby="decision-title">
+    <form class="modal-form" method="dialog">
+      <header class="modal-header"><h2 id="decision-title">Approve</h2></header>
+      <div class="modal-body">
+        <dl class="facts" id="decision-facts"></dl>
+        <div class="form-group">
+          <label for="decision-note" class="form-label">Note, for example the number of the signed letter</label>
+          <textarea class="textarea" id="decision-note" rows="3"></textarea>
+        </div>
+      </div>
+      <footer class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+        <button class="btn btn-primary" id="decision-ok" type="submit" value="ok">Approve</button>
       </footer>
     </form>
   </dialog>

@@ -114,7 +114,7 @@ Signing in with an API key always works. For Google sign-in:
 
 **Tenants.** Administrators create workspaces, change their plan and suspend them on the **Tenants** page. The plan limits how many targets a workspace may have; permits need `standard`, independent reviews need `pro`.
 
-**Second factor.** Each workspace has one authenticator secret and eight recovery codes, set up under **Settings**. From then on the workspace is asked for a code when it creates or revokes keys, or for other sensitive actions. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until the workspace has set it up. Five wrong codes lock that person or key out for five minutes; others can still work. If the authenticator and all recovery codes are lost, see [Lost second factor](#lost-second-factor).
+**Second factor.** Each workspace has one authenticator secret and eight recovery codes, set up under **Settings**. From then on the workspace is asked for a code when it creates or revokes keys, changes the scope, gives an approval, or for other sensitive actions. Every code works once. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until the workspace has set it up. Five wrong codes lock that person or key out for five minutes; others can still work. If the authenticator and all recovery codes are lost, see [Lost second factor](#lost-second-factor).
 
 ## Scope and approvals
 
@@ -126,7 +126,9 @@ A scope file is optional. Copy [`scope.example.json`](scope.example.json), repla
 - A policy can only narrow the scope.
 - A permit can only name hosts of the scope and ends with it at the latest. Permits that were already issued stay valid until you revoke them.
 
-**Customer approval.** With `ISHASTRA_REQUIRE_APPROVAL=1` a scan needs an approval of exactly the current scope. Request it with `POST /api/approvals` (`approver_email`, optionally `methods` and `expires_at`) and decide it with `POST /api/approvals/<id>/decide` (`{"decision": "approve"}`). With `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1` another person or key must decide. An approval without the method `POST` also stops `nuclei`, `nikto` and `sqlmap`.
+**Customer approval.** With `ISHASTRA_REQUIRE_APPROVAL=1` a scan needs an approval of exactly the current scope. Request, give and revoke it on the page **Customer Approvals**, or with `POST /api/approvals` (`approver_email`, optionally `methods` and `expires_at`) and `POST /api/approvals/<id>/decide` (`{"decision": "approve"}`). IshAstra sends no e-mail: tell the approver yourself. Every change of the hosts, ports or end date of the scope ends its approvals. With `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1` another person or key must decide. An approval without the method `POST` also stops `nuclei`, `nikto` and `sqlmap`.
+
+**Domain ownership.** On the same page you get a DNS `TXT` record for a domain. When IshAstra finds it, whoever asked controls the domain. This supports the written approval and does not replace it.
 
 **Scheduled scans** of all targets are off until an administrator switches them on under **Assessments → Scheduled Scans**.
 
@@ -225,7 +227,7 @@ CREATE TABLE audit_entries_archive AS TABLE audit_entries;
 TRUNCATE audit_entries;
 ```
 
-The archived entries stay readable, but they can no longer be verified.
+The archived entries stay readable, but they can no longer be verified. The secrets of the second factor were encrypted with the old key: switch the second factor off with a recovery code, or as below, and set it up again.
 
 ## Lost second factor
 

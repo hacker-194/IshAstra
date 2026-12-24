@@ -184,6 +184,6 @@ export function registerApprovalRoutes(app, ctx) {
       actor: req.tenant.tenant_id,
     });
     await commitWorkspaceChanges();
-    res.status(result.verified ? 200 : 400).json({ ...result, record });
+    res.status(result.verified ? 200 : 400).json({ ...result, detail: result.reason, record });
   });
 }

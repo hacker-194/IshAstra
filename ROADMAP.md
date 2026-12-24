@@ -9,8 +9,7 @@ What is planned next. Finished work is in [CHANGELOG.md](CHANGELOG.md).
 
 Also wanted, without a date:
 
-- Encryption of second factor secrets in the database, and one second factor per person
-- Pages in the dashboard for approvals and domain verification
+- One second factor per person
 - Reviewed Nepali translation of the complete dashboard
 
-Tell us what you need in a [discussion](https://github.com/hacker-194/IshAstra/discussions) or an [issue](https://github.com/hacker-194/IshAstra/issues).
+Tell us what you need in an [issue](https://github.com/hacker-194/IshAstra/issues).

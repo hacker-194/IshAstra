@@ -71,6 +71,9 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.equal(domRes.status, 201);
     assert.ok(domRes.json.txt_value.startsWith('ishastra-verify='));
     assert.ok(domRes.json.note.includes('does not replace'));
+    const domCheck = await api('POST', `/api/domains/${domRes.json.id}/verify`);
+    assert.equal(domCheck.status, 400);
+    assert.match(domCheck.json.detail, /_ishastra\.app\.example\.test/, 'says where the record was expected');
 
     // 4. Create customer approval request and approve it
     const aprCreate = await api('POST', '/api/approvals', {

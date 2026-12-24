@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { REQUIRED_SECRETS, REQUIRED_SQL_VARS, validateProductionConfig } from '../lib/config.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { REQUIRED_SECRETS, REQUIRED_SQL_VARS, sqlSslOptions, validateProductionConfig } from '../lib/config.js';
 
 function strongEnv() {
   const env = { ...process.env, NODE_ENV: 'production', ISHASTRA_ALLOWED_DOMAINS: 'pilot.example.com' };
@@ -71,4 +74,31 @@ test('Server refuses to start in production when required config is missing', as
   assert.notEqual(result.code, 0);
   assert.notEqual(result.code, 'timeout', 'server should fail fast, not hang');
   assert.match(stderr, /Refusing to start in production/);
+});
+
+test('test switches stop a production start, and TLS to the database is on unless it is switched off', () => {
+  const fault = validateProductionConfig({ ...strongEnv(), ISHASTRA_AUDIT_FAILURE_MODE: 'drop' });
+  assert.ok(fault.errors.some((e) => e.includes('ISHASTRA_AUDIT_FAILURE_MODE')));
+
+  for (const SQL_SSL of ['', '0', 'false', 'off', 'disable']) assert.equal(sqlSslOptions({ SQL_SSL }), undefined);
+  for (const SQL_SSL of ['1', 'true', 'require', 'verify-full']) assert.deepEqual(sqlSslOptions({ SQL_SSL }), { rejectUnauthorized: true });
+  for (const flag of ['0', 'false']) assert.deepEqual(sqlSslOptions({ SQL_SSL: '1', SQL_SSL_REJECT_UNAUTHORIZED: flag }), { rejectUnauthorized: false });
+});
+
+test('.env is read from the project folder, not from the folder a command starts in', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ishastra-env-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  fs.mkdirSync(path.join(dir, 'app/lib'), { recursive: true });
+  fs.copyFileSync('lib/env.js', path.join(dir, 'app/lib/env.mjs'));
+  fs.writeFileSync(path.join(dir, 'app/.env'), 'ISHASTRA_PROBE=project');
+  fs.writeFileSync(path.join(dir, '.env'), 'ISHASTRA_PROBE=elsewhere');
+  const load = () => spawnSync(process.execPath, [
+    '--input-type=module', '-e', "await import('./app/lib/env.mjs'); console.log(process.env.ISHASTRA_PROBE);",
+  ], { cwd: dir, encoding: 'utf8' });
+  assert.equal(load().stdout, 'project\n');
+
+  fs.rmSync(path.join(dir, 'app/.env'));
+  assert.equal(load().stderr, '', 'a missing .env is fine');
+  fs.mkdirSync(path.join(dir, 'app/.env')); // unreadable for every user, root included
+  assert.match(load().stderr, /\.env exists but cannot be read/);
 });

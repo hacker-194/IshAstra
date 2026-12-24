@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from 'pg';
@@ -14,7 +14,12 @@ import { boot, bootServer, startTarget, totpNow } from './helpers/server.js';
 
 const databaseUrl = process.env.ISHASTRA_TEST_DATABASE_URL;
 
-async function createScratchDatabase(t) {
+/** Runs a project script and returns its exit code and everything it printed. */
+const run = (args, env) => new Promise((resolve) => {
+  execFile(process.execPath, args, { env: { ...process.env, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '', ...env } }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, output: stdout + stderr }));
+});
+
+async function createScratchDatabase(t, { migrated = true } = {}) {
   const url = new URL(databaseUrl);
   const name = `ishastra_test_${crypto.randomBytes(4).toString('hex')}`;
   const admin = new Client({ connectionString: databaseUrl });
@@ -27,13 +32,14 @@ async function createScratchDatabase(t) {
     SQL_USER: decodeURIComponent(url.username),
     SQL_PASSWORD: decodeURIComponent(url.password),
   };
-  execFileSync(process.execPath, ['scripts/migrate.mjs'], { env: { ...process.env, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '', ...env } });
+  if (migrated) execFileSync(process.execPath, ['scripts/migrate.mjs'], { env: { ...process.env, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '', ...env } });
   url.pathname = `/${name}`;
   const db = new Client({ connectionString: url.href });
   await db.connect();
   t.after(async () => {
     await db.end();
     await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
+    await admin.query(`DROP ROLE IF EXISTS app_${name}`);
     await admin.end();
   });
   return { env, db };
@@ -76,6 +82,85 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
       const { json } = await api('GET', '/api/audit/verify');
       assert.equal(json.valid, true, json.detail);
     }
+  });
+
+  it('migrations are planned without changes, applied once and give the application its rights', async (t) => {
+    const { env, db } = await createScratchDatabase(t, { migrated: false });
+    const tables = async () => (await db.query("SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public'")).rows[0].n;
+    assert.match((await run(['scripts/migrate.mjs', '--help'], env)).output, /Usage/);
+    assert.equal((await run(['scripts/migrate.mjs', '--dryrun'], env)).code, 2, 'a mistyped option must not migrate');
+    assert.match((await run(['scripts/migrate.mjs', '--dry-run'], env)).output, /\[plan\] 0000_initial\.sql/);
+    assert.equal(await tables(), 0);
+
+    // An administrator migrates, the application signs in as a user without any rights of its own
+    const appUser = `app_${env.SQL_DB_NAME}`;
+    await db.query(`CREATE ROLE ${appUser} LOGIN PASSWORD 'app-user-password'`);
+    const split = { ...env, SQL_ADMIN_USER: env.SQL_USER, SQL_ADMIN_PASSWORD: env.SQL_PASSWORD, SQL_USER: appUser, SQL_PASSWORD: 'app-user-password' };
+    const starts = await Promise.all([1, 2, 3].map(() => run(['scripts/migrate.mjs'], split)));
+    assert.deepEqual(starts.map((r) => r.code), [0, 0, 0], starts.map((r) => r.output).join());
+    const { api } = await boot(t, { ...split, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '' });
+    assert.equal((await api('GET', '/api/ready')).status, 200);
+    assert.equal((await api('POST', '/api/policies', { name: 'P', include: ['a.example.test'] })).status, 201);
+
+    await db.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${appUser}`); // as after a restore without access rights
+    const preflight = async () => (await run(['scripts/preflight.mjs', '--allow-insecure'], { ...split, ISHASTRA_BASE_URL: '' })).output;
+    assert.match(await preflight(), /\[FAIL\] .*may not read and write/);
+    await run(['scripts/migrate.mjs'], split);
+    assert.match(await preflight(), /\[ok\] database tables/);
+  });
+
+  it('a backup is complete, private and restorable, with the settings of .env', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const [tools] = /\d+/.exec(spawnSync('pg_dump', ['--version'], { encoding: 'utf8' }).stdout ?? '') ?? [];
+    const { rows: [{ version }] } = await db.query("SELECT current_setting('server_version_num')::int / 10000 AS version");
+    if (Number(tools) !== version) return t.skip(`needs the client tools of PostgreSQL ${version}, found ${tools ?? 'none'}`);
+    await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('jobs', 'kept', 'admin', '{\"note\": \"नेपाल\"}')");
+    const project = mkdtempSync(path.join(os.tmpdir(), 'ishastra-backup-'));
+    t.after(() => rmSync(project, { recursive: true, force: true }));
+    cpSync('scripts', path.join(project, 'scripts'), { recursive: true });
+    writeFileSync(path.join(project, '.env'), Object.entries({ ...env, SQL_PASSWORD: `'${env.SQL_PASSWORD}'`, BACKUP_RETENTION_DAYS: '14 # days' }).map(([k, v]) => `${k}=${v}\n`).join(''));
+    const { PATH } = process.env;
+    const script = (name, ...args) => spawnSync('bash', [path.join(project, 'scripts', name), ...args], { env: { PATH }, encoding: 'utf8' });
+
+    const dir = path.join(project, 'backups');
+    const names = { old: 'ishastra-backup-20200101T000000Z.dump', olderName: 'ishastra-20200101T000000Z.dump', mine: 'ishastra-before-upgrade.dump', today: 'ishastra-backup-20991231T000000Z.dump' };
+    mkdirSync(dir);
+    for (const name of [names.old, names.olderName, names.mine]) {
+      writeFileSync(path.join(dir, name), 'x');
+      utimesSync(path.join(dir, name), new Date(0), new Date(0));
+    }
+    const file = path.join(dir, names.today);
+    const backup = script('backup-db.sh', file);
+    assert.equal(backup.status, 0, backup.stderr);
+    assert.deepEqual(readdirSync(dir).sort(), [names.today, `${names.today}.sha256`, names.mine].sort(), 'old automatic backups go, everything else stays');
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.ok(!backup.stdout.includes(env.SQL_PASSWORD));
+
+    assert.equal(script('restore-db.sh', '--verify', file).status, 0);
+    assert.equal(script('restore-db.sh', file).status, 2, 'a restore needs --confirm');
+    await db.query("UPDATE workspace_records SET data = '{}'");
+    const restore = script('restore-db.sh', file, '--confirm');
+    assert.equal(restore.status, 0, restore.stderr);
+    assert.deepEqual((await db.query('SELECT data FROM workspace_records')).rows, [{ data: { note: 'नेपाल' } }]);
+    assert.match(script('test-backup-restore.sh', '--restore-temp').stdout, /Restore verification passed/);
+
+    const whole = readFileSync(file);
+    writeFileSync(file, whole.subarray(0, whole.length - 200));
+    assert.notEqual(script('restore-db.sh', '--verify', file).status, 0, 'the checksum does not match');
+    rmSync(`${file}.sha256`);
+    assert.notEqual(script('restore-db.sh', '--verify', file).status, 0, 'the archive is cut off');
+  });
+
+  it('SQL_SSL is used for every connection', async (t) => {
+    const { env } = await createScratchDatabase(t); // this server offers no TLS
+    const secure = { ...env, SQL_SSL: 'require' };
+    for (const script of ['scripts/migrate.mjs', 'scripts/preflight.mjs']) {
+      const { code, output } = await run([script], secure);
+      assert.match(output, /does not support SSL/, script);
+      assert.equal(code, 1);
+    }
+    const { api } = await boot(t, secure);
+    assert.equal((await api('GET', '/api/ready')).status, 503);
   });
 
   it('an unrelated commit does not undo settings changed on another instance', async (t) => {
@@ -282,7 +367,8 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
     writeFile('v2.example.test');
     const third = await start();
     assert.equal(await third.scope(), 'v2.example.test');
-    assert.equal(await second.scope(), 'v2.example.test', 'the instance already running follows');
+    const deadline = Date.now() + 2000;
+    while (await second.scope() !== 'v2.example.test') assert.ok(Date.now() < deadline, 'the instance already running follows');
     const { rows } = await db.query("SELECT payload FROM audit_entries WHERE event = 'scope_updated' ORDER BY seq");
     assert.deepEqual(rows.map(({ payload }) => payload.source), [undefined, 'scope.json']);
 

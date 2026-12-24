@@ -1,95 +1,100 @@
 #!/usr/bin/env node
+// Applies the SQL files in drizzle/ that the database does not have yet. Safe to run at every start.
 import '../lib/env.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { Client } from 'pg';
+import { sqlSslOptions } from '../lib/config.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const MIGRATIONS_DIR = path.resolve(__dirname, '../drizzle');
+const USAGE = `Usage: node scripts/migrate.mjs [--dry-run]
 
-async function main() {
-  const host = String(process.env.SQL_HOST || '').trim();
-  const database = String(process.env.SQL_DB_NAME || '').trim();
-  const user = String(process.env.SQL_ADMIN_USER || process.env.SQL_USER || '').trim();
-  const password = String(process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD || '').trim();
+Connects as SQL_ADMIN_USER, or as SQL_USER if no administrator is set. If the two
+differ, SQL_USER is given the rights the application needs on all tables.`;
 
-  if (!host || !database || !user || !password) {
-    throw new Error('SQL_HOST, SQL_DB_NAME, and SQL_ADMIN_USER/SQL_USER + password are required.');
-  }
+const MIGRATIONS_DIR = new URL('../drizzle/', import.meta.url);
+const MIGRATION_LOCK = 4_741_002; // any number that all instances share
 
-  const dryRun = process.argv.includes('--dry-run');
-  const files = fs.readdirSync(MIGRATIONS_DIR)
-    .filter((name) => name.endsWith('.sql'))
-    .sort();
-
-  if (files.length === 0) {
-    console.log('No SQL migration files found in drizzle/.');
-    return;
-  }
-
-  const client = new Client({
-    host,
-    port: Number(process.env.SQL_PORT) || 5432,
-    database,
-    user,
-    password,
-    ssl: process.env.SQL_SSL === 'true' || process.env.SQL_SSL === '1'
-      ? { rejectUnauthorized: process.env.SQL_SSL_REJECT_UNAUTHORIZED !== '0' }
-      : undefined,
-    connectionTimeoutMillis: 8000,
-  });
-
-  await client.connect();
+function readOptions() {
   try {
+    return parseArgs({ options: { 'dry-run': { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } }).values;
+  } catch (err) {
+    console.error(`${err.message}\n\n${USAGE}`);
+    return process.exit(2);
+  }
+}
+
+async function applyMigrations(client, dryRun) {
+  // Instances that start together wait here for each other. The lock ends with the connection.
+  await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK]);
+  const { rows: [{ ledger }] } = await client.query("SELECT to_regclass('schema_migrations') IS NOT NULL AS ledger");
+  if (!ledger && !dryRun) {
     await client.query(`
-      CREATE TABLE IF NOT EXISTS "schema_migrations" (
+      CREATE TABLE "schema_migrations" (
         "name" text PRIMARY KEY NOT NULL,
         "checksum" text NOT NULL,
         "applied_at" timestamp DEFAULT now() NOT NULL
       )
     `);
+  }
+  const { rows } = ledger ? await client.query('SELECT "name", "checksum" FROM "schema_migrations"') : { rows: [] };
+  const applied = new Map(rows.map((row) => [row.name, row.checksum]));
 
-    const appliedRes = await client.query('SELECT "name", "checksum" FROM "schema_migrations"');
-    const applied = new Map(appliedRes.rows.map((r) => [r.name, r.checksum]));
-
-    let appliedCount = 0;
-    for (const file of files) {
-      const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
-      const checksum = crypto.createHash('sha256').update(sql).digest('hex');
-
-      if (applied.has(file)) {
-        const recorded = applied.get(file);
-        if (recorded !== checksum) {
-          throw new Error(`Migration checksum mismatch for ${file}: recorded ${recorded}, got ${checksum}`);
-        }
-        console.log(`[skip] ${file} (already applied)`);
-        continue;
-      }
-
-      if (dryRun) {
-        console.log(`[plan] ${file} (${checksum.slice(0, 12)})`);
-        continue;
-      }
-
-      await client.query('BEGIN');
-      try {
-        await client.query(sql);
-        await client.query(
-          'INSERT INTO "schema_migrations" ("name", "checksum") VALUES ($1, $2)',
-          [file, checksum],
-        );
-        await client.query('COMMIT');
-        appliedCount += 1;
-        console.log(`[applied] ${file}`);
-      } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-      }
+  const files = fs.readdirSync(MIGRATIONS_DIR).filter((name) => name.endsWith('.sql')).sort();
+  let count = 0;
+  for (const file of files) {
+    const sql = fs.readFileSync(new URL(file, MIGRATIONS_DIR), 'utf8');
+    const checksum = crypto.createHash('sha256').update(sql).digest('hex');
+    if (applied.has(file)) {
+      if (applied.get(file) !== checksum) throw new Error(`${file} was changed after it had been applied to this database`);
+      console.log(`[skip] ${file} (already applied)`);
+      continue;
     }
+    count += 1;
+    if (dryRun) {
+      console.log(`[plan] ${file}`);
+      continue;
+    }
+    await client.query('BEGIN'); // an error ends the connection, which undoes the open transaction
+    await client.query(sql);
+    await client.query('INSERT INTO "schema_migrations" ("name", "checksum") VALUES ($1, $2)', [file, checksum]);
+    await client.query('COMMIT');
+    console.log(`[applied] ${file}`);
+  }
+  console.log(dryRun ? `Dry run complete: ${count} migration(s) to apply.` : `Migrations complete (${count} applied, ${files.length} total).`);
+}
 
-    console.log(dryRun ? 'Dry run complete.' : `Migrations complete (${appliedCount} applied, ${files.length} total).`);
+async function grantRights(client, appUser) {
+  const role = client.escapeIdentifier(appUser);
+  await client.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
+  await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`);
+  await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
+  console.log(`The application user ${appUser} may read and write all tables.`);
+}
+
+async function main() {
+  const options = readOptions();
+  if (options.help) return console.log(USAGE);
+
+  const env = (name) => String(process.env[name] || '').trim();
+  const user = env('SQL_ADMIN_USER') || env('SQL_USER');
+  const password = env('SQL_ADMIN_PASSWORD') || env('SQL_PASSWORD');
+  if (!env('SQL_HOST') || !env('SQL_DB_NAME') || !user || !password) {
+    throw new Error('SQL_HOST, SQL_DB_NAME, and SQL_ADMIN_USER/SQL_USER + password are required.');
+  }
+  const client = new Client({
+    host: env('SQL_HOST'),
+    port: Number(env('SQL_PORT')) || 5432,
+    database: env('SQL_DB_NAME'),
+    user,
+    password,
+    ssl: sqlSslOptions(),
+    connectionTimeoutMillis: 8000,
+  });
+  await client.connect();
+  try {
+    await applyMigrations(client, options['dry-run']);
+    if (!options['dry-run'] && env('SQL_USER') && env('SQL_USER') !== user) await grantRights(client, env('SQL_USER'));
   } finally {
     await client.end().catch(() => {});
   }

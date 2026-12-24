@@ -19,6 +19,8 @@ jobs:
     name: Verify & Publish GitHub Release
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
@@ -30,7 +32,6 @@ jobs:
       - name: Verify tag matches package.json version
         run: |
           set -euo pipefail
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
           TAG_VER="${TAG#v}"
           PKG_VER="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
           echo "Tag version: $TAG_VER | package.json version: $PKG_VER"
@@ -48,7 +49,6 @@ jobs:
       - name: Package release archive & SHA-256 checksums
         run: |
           set -euo pipefail
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
           mkdir -p dist-release
           git archive --format=tar.gz --prefix="ishastra-${TAG#v}/" -o "dist-release/ishastra-${TAG}.tar.gz" HEAD
           npm pack --pack-destination dist-release
@@ -60,7 +60,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
           PRERELEASE_FLAG=""
           if echo "$TAG" | grep -Eq '(alpha|beta|rc)'; then
             PRERELEASE_FLAG="--prerelease"

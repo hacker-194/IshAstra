@@ -1,43 +1,32 @@
 # Dependencies
 node_modules/
-npm-debug.log*
 
 # Environments and local secrets
 .env
 .env.*
 !.env.example
 secrets/
-certs/
-config/scope.json
-scope.json
-scope-signing-key.pem
-scope-jwks.json
 prod-secrets/
+scope.json
+scope-jwks.json
+*.pem
+*.key
 
-# Local runtime state & databases
+# Local runtime state
+.ishastra-jobs*.json
+backups/
+*.dump
+*.dump.sha256
 *.db
 *.db-*
-*.db.bak
 *.sqlite
 *.sqlite3
-*.db-wal
-*.db-shm
-*.worker-lock
-.ishastra-jobs*.json
-evidence/
-backups/
-artifacts/
 
-# Build / test / editor outputs
-build/
-dist/
+# Build, test and editor output
 dist-release/
 coverage/
-licenses.json
+*.log
+*.tgz
 .idea/
 .vscode/
 .DS_Store
-Thumbs.db
-*.log
-*.tmp
-*.tgz

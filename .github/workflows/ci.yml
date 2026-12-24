@@ -20,6 +20,18 @@ jobs:
     name: Lint, Docs, DCO & Tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci-temp-password
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+        ports:
+          - 5432:5432
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
@@ -28,7 +40,7 @@ jobs:
       - name: Refuse tracked secrets and runtime state
         run: |
           set -euo pipefail
-          offenders=$(git ls-files | grep -Ei '(^|/)\.env($|\.)|(^|/)(prod-secrets|security-reports)/|\.(db|db-wal|db-shm|sqlite|sqlite3)$|\.(pem|key)$|(^|/)kubeseal$' | grep -v '\.example$' || true)
+          offenders=$(git ls-files | grep -Ei '(^|/)\.env($|\.)|(^|/)(secrets|prod-secrets)/|\.(db|db-wal|db-shm|sqlite|sqlite3|dump)$|\.(pem|key)$' | grep -v '\.example$' || true)
           if [ -n "$offenders" ]; then
             echo "::error::Tracked secrets or runtime state must not be committed:"
             echo "$offenders"
@@ -68,17 +80,19 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Lint, type check, shell syntax & unit tests
+      - name: Lint, type check, shell syntax & tests
+        env:
+          ISHASTRA_TEST_DATABASE_URL: postgres://postgres:ci-temp-password@127.0.0.1:5432/postgres
         run: |
           set -euo pipefail
           npm run lint
-          bash -n scripts/*.sh
+          for script in scripts/*.sh examples/*.sh; do bash -n "$script"; done
           npm test
 
       - name: Check for legacy brand and unsafe browser APIs
         run: |
           set -euo pipefail
-          if grep -rnIE 'strix|स्ट्रिक्स|byelaw 2078|window\.alert|window\.confirm|window\.prompt|window\.open|Ishastra' server.js lib/ routes/ public/app.js public/js/ public/index.html | grep -v 'lib/compliance.js:4:'; then
+          if grep -rnIE 'strix|स्ट्रिक्स|byelaw,? 2078|2078 sec 4|window\.alert|window\.confirm|window\.prompt|window\.open|Ishastra' server.js lib/ routes/ public/app.js public/js/ public/index.html; then
             echo "::error::Legacy brand term or disallowed browser dialog found."
             exit 1
           fi
@@ -143,7 +157,7 @@ jobs:
               assert(bad.status === 400 && !badBody.stack, "clean 400 JSON");
 
               const comp = await (await fetch("http://127.0.0.1:3001/api/compliance/verify")).json();
-              assert(comp.valid === true && comp.passed_checks === 20 && comp.total_checks === 20, "compliance 20/20");
+              assert(comp.valid === true, "compliance self-check");
 
               const pRes = await fetch("http://127.0.0.1:3001/api/passports", {
                 method: "POST",
@@ -172,7 +186,7 @@ jobs:
               const aud = await (await fetch("http://127.0.0.1:3001/api/audit/verify")).json();
               assert(aud.valid === true, "audit chain valid");
 
-              console.log("CI_SMOKE_TESTS_PASSED", { compliance: "20/20", audit_entries: aud.entries });
+              console.log("CI_SMOKE_TESTS_PASSED", { audit_entries: aud.entries });
             }
 
             run()

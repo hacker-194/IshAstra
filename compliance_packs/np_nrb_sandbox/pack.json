@@ -32,7 +32,7 @@
   },
   "evidence_format": "Signed evidence bundle manifest v2 with compliance_pack_id np_nrb_sandbox, jurisdiction Nepal, and regulator NRB",
   "verification": "Offline: check HMAC-SHA256 signature and SHA-256 member digests, then recompute the manifest digest. An auditor or regulator can verify without trusting IshAstra's runtime.",
-  "verification_command": "ishastra evidence verify --bundle <file>",
+  "verification_command": "ishastra verify-bundle <file>",
   "verification_endpoint": "POST /api/evidence/verify",
   "source_references": [
     {

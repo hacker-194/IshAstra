@@ -11,7 +11,7 @@
   "status_reason": "Clause-to-control mapping is derived from public summary provisions. No legal reviewer or NRB-designated counsel has confirmed each clause. Every mapping below is draft until reviewed.",
   "evidence_format": "IshAstra control bundle (ISHASTRA-CONTROL-BUNDLE-V1) plus signed evidence bundle manifest v2",
   "verification": "Offline: check HMAC-SHA256 signature and SHA-256 digests, then recompute bundle digest from the canonical payload. No IshAstra account or network access needed.",
-  "verification_command": "ishastra evidence verify --bundle <file>",
+  "verification_command": "ishastra verify-bundle <file>",
   "verification_endpoint": "POST /api/evidence/verify",
   "source_references": [
     {

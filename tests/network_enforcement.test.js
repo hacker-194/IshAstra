@@ -352,6 +352,18 @@ test('Network #5: external tools send only approved methods, also to an HTTPS ho
   }
 });
 
+test('A request that names no host is refused, and the audit log shows it as it was', async (t) => {
+  const events = [];
+  const proxy = await createScopedEgressProxy({ scopeDoc: { include: ['127.0.0.1'], exclude: [], allowed_ports: [80] }, allowLoopback: true, onBlocked: (event) => events.push(event) });
+  t.after(() => proxy.close());
+  const answer = await new Promise((resolve, reject) => {
+    const socket = net.connect(proxy.port, '127.0.0.1', () => socket.write('GET /page HTTP/1.0\r\n\r\n'));
+    socket.once('data', (chunk) => resolve(String(chunk))).on('error', reject);
+  });
+  assert.match(answer, /^HTTP\/1\.1 400/);
+  assert.deepEqual(events, [{ kind: 'http', target: '/page', reason: 'Invalid target URL' }]);
+});
+
 test('Network #6: no request of a tool and no answer of a target can stop the server', async (t) => {
   const answers = {
     '/status': 'HTTP/1.1 099 Odd\r\nContent-Length: 2\r\n\r\nok',

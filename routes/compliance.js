@@ -130,7 +130,8 @@ export function registerComplianceRoutes(app, ctx) {
     }
 
     const tenantId = job.tenant_id; // the administrator may name an assessment of another workspace
-    const fw = getFrameworkById(frameworkId) || getFrameworkById('nta-2077');
+    const fw = getFrameworkById(frameworkId);
+    if (!fw) return res.status(404).json({ detail: `Unknown framework_id '${frameworkId}'` });
     const packId = String(req.body?.compliance_pack_id || '').trim() || null;
     const metadata = packId ? evidenceMetadataForPack(loadCompliancePack(packId).pack) : null;
     if (packId && !metadata) {
@@ -156,10 +157,10 @@ export function registerComplianceRoutes(app, ctx) {
       residency_region: platformSettings.residency_region,
       generated_at: new Date().toISOString(),
       compliance_pack_id: metadata?.compliance_pack_id || null,
-      jurisdiction: metadata?.jurisdiction || 'Nepal',
-      regulator: metadata?.regulator || 'Nepal Rastra Bank / NTA (as applicable)',
-      framework: metadata?.framework || null,
-      framework_version: metadata?.framework_version || null,
+      jurisdiction: metadata?.jurisdiction || fw.jurisdiction,
+      regulator: metadata?.regulator || null,
+      framework: metadata?.framework || fw.name,
+      framework_version: metadata?.framework_version || fw.version,
       pack_status: metadata?.pack_status || null,
       legally_reviewed: metadata?.legally_reviewed || false,
       generated_bs: formatBikramSambat(new Date(), locale),

@@ -30,7 +30,7 @@ test('Executive report scoring and HTML XSS escaping', () => {
     dbActive: false,
     auditCheck: { valid: true, length: 4 },
     lastAuditHash: 'abc123',
-    evaluatedFrameworks: [{ id: 'nta-2077', name: 'NTA Byelaw', jurisdiction: 'Reg<script>', controls: 10, passing: 8, failing: 1, pending: 1, not_assessed: 0 }],
+    evaluatedFrameworks: [{ id: 'nta-2077', name: 'NTA Byelaw', jurisdiction: 'Reg<script>', sources: [{ title: 'Law <img src=x>', url: 'https://law.example/"onclick="x' }], controls: 10, passing: 8, failing: 1, pending: 1, not_assessed: 0 }],
     mfaEnabled: true,
     version: '4.0.2',
     signFn: () => 'deadbeef'.repeat(8),

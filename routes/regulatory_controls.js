@@ -59,16 +59,6 @@ function verifyAuditorToken(token, secret) {
   return { valid: true, payload };
 }
 
-const EVIDENCE_FRAMEWORKS = {
-  live_scanner: ['nrb-crg-2023', 'nta-2077'],
-  sarif: ['nrb-crg-2023', 'nta-2077'],
-  retest: ['nrb-crg-2023', 'nta-2077'],
-  reviewer_attestation: ['nrb-crg-2023', 'nta-2077'],
-  audit_chain: ['nta-2077'],
-  mfa_status: ['nrb-crg-2023'],
-  scope_policy: ['nta-2077'],
-};
-
 export function registerRegulatoryRoutes(app, ctx) {
   const {
     requireAuth,
@@ -123,8 +113,8 @@ export function registerRegulatoryRoutes(app, ctx) {
       registry_version: CONTROL_REGISTRY_VERSION,
       total: controls.length,
       frameworks: {
-        'nrb-crg-2023': ALL_CONTROLS.filter((c) => c.id.startsWith('NRB')).length,
-        'nta-2077': ALL_CONTROLS.filter((c) => c.id.startsWith('NTA')).length,
+        'nrb-crg-2023': listControls('nrb-crg-2023').length,
+        'nta-2077': listControls('nta-2077').length,
       },
       items: controls,
     });
@@ -236,11 +226,7 @@ export function registerRegulatoryRoutes(app, ctx) {
     );
     const frameworks = new Set();
     const crosswalk = relevant.map((c) => {
-      const base = c.id.startsWith('NRB') ? 'nrb-crg-2023' : 'nta-2077';
-      const linked = new Set([base]);
-      for (const e of c.evidence) {
-        for (const f of EVIDENCE_FRAMEWORKS[e] || []) linked.add(f);
-      }
+      const linked = new Set([c, ...ALL_CONTROLS.filter((other) => other.evidence.some((e) => c.evidence.includes(e)))].map((x) => x.framework));
       for (const f of linked) frameworks.add(f);
       return {
         control_id: c.id,
@@ -305,7 +291,7 @@ export function registerRegulatoryRoutes(app, ctx) {
     const { payload } = verified;
     const tenantId = payload.tenant_id;
 
-    if (!tenants.has(tenantId)) return res.status(403).json({ valid: false, detail: 'This workspace no longer exists' });
+    if (tenants.get(tenantId)?.status !== 'active') return res.status(403).json({ valid: false, detail: 'This workspace is no longer active' });
 
     // The state of now, not of the time when the link was issued
     const requested = payload.control_ids?.length ? payload.control_ids.map(getControlById).filter(Boolean) : ALL_CONTROLS;
@@ -338,6 +324,8 @@ export function registerRegulatoryRoutes(app, ctx) {
     if (!token) return res.status(400).json({ valid: false, detail: 'token is required' });
     const verified = verifyBundle(token);
     if (!verified.valid) return res.status(400).json({ valid: false, detail: verified.reason });
+    const { registry_version: version } = verified.payload;
+    const sameRegistry = version === CONTROL_REGISTRY_VERSION; // another version may word its controls differently
     // Independently recompute each control digest from the stored evaluation input.
     const recomputed = verified.payload.controls.map((c) => {
       const control = getControlById(c.control_id);
@@ -349,7 +337,7 @@ export function registerRegulatoryRoutes(app, ctx) {
         control_id: c.control_id,
         status: c.status,
         digest_matches: expected === c.digest,
-        definition_hash_matches: control ? hashControlDefinition(control) === c.control_hash : null,
+        definition_hash_matches: control && sameRegistry ? hashControlDefinition(control) === c.control_hash : null,
       };
     });
     const allMatch = recomputed.every((r) => r.digest_matches && (r.definition_hash_matches === null || r.definition_hash_matches));
@@ -360,20 +348,20 @@ export function registerRegulatoryRoutes(app, ctx) {
       recomputed_digest: bundleDigest(verified.payload),
       control_count: recomputed.length,
       controls: recomputed,
-      detail: allMatch
-        ? 'Bundle verified: control digests and registry definitions match.'
-        : 'Verification failed: a control digest or definition does not match.',
+      detail: !allMatch
+        ? 'Verification failed: a control digest or definition does not match.'
+        : sameRegistry
+          ? 'Bundle verified: control digests and registry definitions match.'
+          : `Bundle verified: the signature and all control digests match. It uses the control registry ${version}, whose wording has changed since.`,
     });
   });
 
   // ---- Posture score -----------------------------------------------------
   app.get('/api/posture', requireAuth, async (req, res) => {
     const { auditValid, summary } = await evaluateTenant(req.tenant.tenant_id);
-    const score = summary.posture_score;
     res.json({
       registry_version: CONTROL_REGISTRY_VERSION,
-      posture_score: score,
-      rating: score >= 90 ? 'Strong' : score >= 70 ? 'Developing' : score >= 40 ? 'At Risk' : 'Evidence missing',
+      posture_score: summary.posture_score,
       summary,
       audit_chain_valid: auditValid,
       generated_at: new Date().toISOString(),
@@ -393,7 +381,7 @@ export function registerRegulatoryRoutes(app, ctx) {
       const prevAttested = new Set(previous.controls.filter((c) => c.status === 'Attested').map((c) => c.control_id));
       const nowAttested = new Set(results.filter((r) => r.status === 'Attested').map((r) => r.control_id));
       for (const id of prevAttested) {
-        if (!nowAttested.has(id)) alerts.push({ control_id: id, type: 'drift_regressed', detail: 'Control was Attested and is now Unproven.' });
+        if (getControlById(id) && !nowAttested.has(id)) alerts.push({ control_id: id, type: 'drift_regressed', detail: 'Control was Attested and is now Unproven.' });
       }
       for (const id of nowAttested) {
         if (!prevAttested.has(id)) alerts.push({ control_id: id, type: 'drift_improved', detail: 'Control transitioned to Attested.' });
@@ -515,7 +503,7 @@ export function registerRegulatoryRoutes(app, ctx) {
       .digest('hex');
 
     const report = {
-      report_id: `NRB-INC-${rec.id}`,
+      report_id: `DRAFT-${rec.id}`,
       generated_at: new Date().toISOString(),
       regulator: rec.regulator,
       routing: rec.routing,

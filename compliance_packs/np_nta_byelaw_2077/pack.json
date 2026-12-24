@@ -1,132 +1,112 @@
 {
   "pack_id": "np_nta_byelaw_2077",
   "name": "NTA Cyber Security Byelaw 2077 (2020)",
-  "name_ne": "नेपाल दूरसञ्चार प्राधिकरण साइबर सुरक्षा विनियमावली २०७७",
+  "name_ne": "नेपाल दूरसञ्चार प्राधिकरण साइबर सुरक्षा विनियमावली",
   "jurisdiction": "Nepal",
   "region": "nepal",
-  "regulator": "Nepal Telecommunication Authority (NTA)",
+  "regulator": "Nepal Telecommunications Authority (NTA)",
   "framework": "NTA Cyber Security Byelaw",
   "framework_version": "2077 (2020)",
-  "applicability_note": "Applies to telecom/ISP licensees and service providers covered by the Byelaw. This pack is a crosswalk for regulated telecom operators; it does not establish that a given company is licensed or covered.",
+  "applicability_note": "For licensees of the Nepal Telecommunications Authority. The pack does not establish that a company is a licensee.",
   "status": "needs legal review",
-  "status_reason": "Clause numbers 31, 49, 53, 54, 55, and 56 are carried from the platform's existing registry. They need legal review against the current official text.",
-  "evidence_format": "IshAstra control bundle (ISHASTRA-CONTROL-BUNDLE-V1) plus signed evidence bundle manifest v2",
-  "verification": "Offline: check HMAC-SHA256 signature and SHA-256 digests, then recompute bundle digest from the canonical payload. No IshAstra account or network access needed.",
-  "verification_command": "ishastra verify-bundle <file>",
-  "verification_endpoint": "POST /api/evidence/verify",
+  "status_reason": "The clauses were read in the original text and are quoted below. No lawyer or regulator has reviewed which records satisfy them.",
+  "evidence_format": "IshAstra control bundle (ISHASTRA-CONTROL-BUNDLE-V2) and signed evidence bundle",
+  "verification": "With the bundle secret of the installation: ishastra verify-bundle <file> or POST /api/evidence/verify. Proofs of fix need only the public key.",
   "source_references": [
     {
-      "name": "NTA Cyber Security Byelaw 2077 (2020)",
-      "url": "https://www.nta.org.np",
-      "accessed": "2026-12-23",
-      "note": "Public regulator website. Clause text was not read line by line for this mapping."
+      "name": "NTA Cyber Security Byelaw, 2077 (2020)",
+      "url": "https://database.cyberpolicyportal.org/api/files/1664278722828uzjbq7hmnsg.pdf",
+      "accessed": "2026-12-24"
     }
   ],
   "clause_mapping": [
     {
       "id": "NTA-2077-C31",
-      "clause": "Clause 31",
-      "clause_text_summary": "Security policy, access control, and network defense baseline.",
-      "clause_number_confidence": "medium",
-      "control_id": "NTA-2077-C31",
-      "control_title": "Security policy, access control & network defense baseline",
-      "mapped_capability": "automated_evidence",
-      "required_artifacts": ["scope_policy", "access_matrix"],
-      "verification_format": "control bundle entry plus scope policy",
+      "clause": "Clause 31 (i)–(ii)",
+      "clause_text": "Licensee shall: (i) Perform Penetration testing of Critical infrastructure regularly. (ii) Identify status of equipment performing vulnerability assessment. [...]",
+      "required_artifacts": [
+        "assessment_job",
+        "reviewer_attestation"
+      ],
       "is_legal_reviewed": false,
       "review_status": "needs legal review"
     },
     {
       "id": "NTA-2077-C49",
       "clause": "Clause 49",
-      "clause_text_summary": "Regular technical vulnerability assessment and hardening checks.",
-      "clause_number_confidence": "medium",
-      "control_id": "NTA-2077-C49",
-      "control_title": "Regular technical vulnerability assessment & hardening",
-      "mapped_capability": "automated_evidence",
-      "required_artifacts": ["assessment_job", "sarif"],
-      "verification_format": "control bundle entry plus SARIF report",
+      "clause_text": "Licensee shall ensure that the applications (web/mobile applications) are thoroughly tested for security vulnerabilities before its deployments.",
+      "required_artifacts": [
+        "assessment_job"
+      ],
       "is_legal_reviewed": false,
       "review_status": "needs legal review"
     },
     {
       "id": "NTA-2077-C53",
       "clause": "Clause 53",
-      "clause_text_summary": "Six-monthly security audit report submission to NTA.",
-      "clause_number_confidence": "medium",
-      "control_id": "NTA-2077-C53",
-      "control_title": "Six-monthly security audit report submission",
-      "mapped_capability": "bundle_export",
-      "required_artifacts": ["signed_evidence_bundle", "audit_chain"],
-      "verification_format": "control bundle entry plus hash-chained audit export",
+      "clause_text": "Licensee shall have internal security audit team for regular network / System / Critical infrastructure audit and submit the security audit report to the authority in every six (6) months.",
+      "required_artifacts": [
+        "reviewer_attestation",
+        "signed_evidence_bundle",
+        "report_to_regulator"
+      ],
       "is_legal_reviewed": false,
       "review_status": "needs legal review"
     },
     {
       "id": "NTA-2077-C54",
       "clause": "Clause 54",
-      "clause_text_summary": "Penetration testing and vulnerability assessment every three months with required rectifications.",
-      "clause_number_confidence": "medium",
-      "control_id": "NTA-2077-C54",
-      "control_title": "Quarterly penetration testing and vulnerability assessment",
-      "mapped_capability": "automated_plus_ptaas",
-      "required_artifacts": ["assessment_job", "findings_remediation", "retest"],
-      "verification_format": "control bundle entry plus retest record",
+      "clause_text": "Licensee shall perform penetration testing and vulnerability assessment in every three (3) months and perform required rectifications.",
+      "required_artifacts": [
+        "assessment_job",
+        "reviewer_attestation",
+        "findings_remediation",
+        "retest"
+      ],
       "is_legal_reviewed": false,
       "review_status": "needs legal review"
     },
     {
       "id": "NTA-2077-C55",
       "clause": "Clause 55",
-      "clause_text_summary": "Annual Information Systems audit by NTA or Government of Nepal designated auditor.",
-      "clause_number_confidence": "medium",
-      "control_id": "NTA-2077-C55",
-      "control_title": "Annual IS audit by designated auditor",
-      "mapped_capability": "ptaas_handoff",
-      "required_artifacts": ["reviewer_attestation", "signed_evidence_bundle"],
-      "verification_format": "control bundle entry plus reviewer attestation",
+      "clause_text": "Licensee shall perform Information System (IS) audit annually to verify compliance as per the clauses of this Byelaw from NTA or the Government of Nepal designated IS Auditor(s). [...]",
+      "required_artifacts": [
+        "reviewer_attestation",
+        "signed_evidence_bundle",
+        "designated_auditor_report"
+      ],
       "is_legal_reviewed": false,
       "review_status": "needs legal review"
     },
     {
       "id": "NTA-2077-C56",
       "clause": "Clause 56",
-      "clause_text_summary": "Remediation tracking and audit evidence retention for telecom/ISP licensees.",
-      "clause_number_confidence": "medium",
-      "control_id": "NTA-2077-C56",
-      "control_title": "Remediation tracking and evidence retention",
-      "mapped_capability": "automated_evidence",
-      "required_artifacts": ["sla_log", "audit_chain_verify"],
-      "verification_format": "control bundle entry plus audit verification result",
+      "clause_text": "Licensee shall rectify the vulnerabilities and gaps identified by the IS Auditors in their audit reports at the soonest.",
+      "required_artifacts": [
+        "findings_remediation",
+        "retest"
+      ],
       "is_legal_reviewed": false,
       "review_status": "needs legal review"
     }
   ],
   "required_evidence_artifacts": [
-    "Signed scope document for the authorized assessment",
-    "Assessment job with coverage counts and scope snapshot",
-    "Findings with remediation and retest closure records",
-    "Control attestation bundle with per-control digests",
-    "Hash-chained audit ledger export or signed audit checkpoint",
-    "Reviewer attestation for the Clause 55 designated-audit handoff",
-    "Operator attestation of license, scope, and residency"
+    "Scope with the written authorization for every target",
+    "Assessments with their coverage: which checks reached the target",
+    "Findings with severity, status and deadline",
+    "Proof of fix for every finding that is closed as fixed",
+    "Review by an independent person, with a result",
+    "Export of the audit log"
   ],
-  "what_is_implemented": [
-    "NTA 2077 clause registry in lib/compliance.js (clauses 31, 49, 53-56)",
-    "Signed control bundles and auditor verification",
-    "Signed evidence bundles with jurisdiction/regulator/compliance_pack_id metadata",
-    "Hash-chained audit ledger verification"
-  ],
-  "what_is_not_implemented": [
-    "No NTA portal submission or filing automation",
-    "No confirmation of licensed status or NTA coverage",
-    "No legal review of clause numbers or clause text"
+  "not_covered": [
+    "Clause 31 (iii)–(iv): secure configuration of switches and routers, and segregated networks",
+    "All other clauses of the byelaw",
+    "Sending the six-monthly report to the authority"
   ],
   "legal_review": {
     "required": true,
     "status": "not reviewed",
     "reviewer": null,
-    "reviewed_at": null,
-    "notes": "Confirm each clause number against the official 2077 text and the current applicability for the licensee. Filing remains manual."
+    "reviewed_at": null
   }
 }

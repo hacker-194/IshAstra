@@ -36,6 +36,8 @@ body {
   letter-spacing: 0.008em;
 }
 
+a { color: inherit; }
+
 h1,
 h2,
 h3,

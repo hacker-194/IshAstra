@@ -30,3 +30,6 @@ coverage/
 .idea/
 .vscode/
 .DS_Store
+
+# Local agent worktrees
+.claude/

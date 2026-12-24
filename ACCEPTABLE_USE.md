@@ -14,7 +14,7 @@ IshAstra is a security assessment and audit-evidence platform built exclusively 
 - Modifying code or configuration to disable or bypass `checkScopeGate()`, `validateExternalUrl()`, SSRF blocks, authentication checks, or the tamper-evident audit chain.
 - Exploiting vulnerabilities or exfiltrating sensitive personal, financial, or customer data beyond minimal non-destructive proof-of-concept evidence permitted by your engagement rules.
 - Any use violating applicable cybercrime, data-protection, export-control, or regulatory laws.
-- Misrepresenting IshAstra control crosswalks or `20/20` compliance verifier results as a statutory regulator certification, SOC 2 Type II report, or ISO/IEC 27001 certificate.
+- Presenting a control mapping, report or Trust Passport of IshAstra as a certification by a regulator, a SOC 2 report or an ISO/IEC 27001 certificate.
 
 ## Operator Responsibilities
 

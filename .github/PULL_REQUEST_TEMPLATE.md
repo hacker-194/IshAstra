@@ -24,7 +24,7 @@
 - [ ] Bilingual SPA Frontend (`public/`)
 - [ ] Runnable Examples (`examples/`)
 - [ ] Automated Tests (`tests/`)
-- [ ] Documentation (`docs/`, root `*.md`)
+- [ ] Documentation (`*.md`)
 - [ ] Containers & Workflows (`Dockerfile`, `docker-compose.yml`, `.github/`)
 
 ## Verification
@@ -39,7 +39,7 @@
 - [ ] No secrets, `.env` files, or credentials committed
 - [ ] Dynamic HTML in `public/app.js` is written with the `html` template, which escapes it
 - [ ] Zero disallowed browser dialog calls (`window.alert`, `window.confirm`, `window.prompt`, `window.open`)
-- [ ] `CHANGELOG.md` and `CLAIMS.md` / `docs/` updated if user-facing behavior changed
+- [ ] `CHANGELOG.md` and the affected documents updated if behavior changed
 - [ ] Security review considered (Scope Gate default-deny, SSRF guard, RBAC bounds, redaction)
 
 ## Related Issues

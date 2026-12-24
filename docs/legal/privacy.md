@@ -1,25 +1,23 @@
-# Privacy Policy
+# Privacy
 
-**Last updated:** 2026-12-23
+Whoever runs an IshAstra server decides which data it holds and is responsible for it. This page describes what the software does. It is not legal advice, and it does not replace the privacy notice you owe the people who use your server.
 
-This notice covers the open-source IshAstra platform codebase.
+## What the server stores
 
-## No Maintainer Telemetry
+- People who sign in with Google: user ID, e-mail address, name, and the first and last sign-in.
+- What they do: the audit log contains the action, the time, the target and who did it.
+- The names and contact details that users enter for approvers, testers, reviewers and vendors.
+- Scan targets, findings, evidence and reports. Findings can contain excerpts of what a target answered.
 
-IshAstra contains no hidden telemetry and does not phone home to maintainers. Outbound network calls occur only for operator-configured capabilities:
-- **PostgreSQL / Cloud SQL** persistence when `SQL_*` environment variables are configured
-- **Firebase Google Sign-In** ID-token verification when enabled via `firebase-config.json`
-- **Explicit operator actions** such as Safe Header Probes (`/api/passports/:id/probe`), authorized assessment targets, or optional external scanner binaries, protected by the Scope Gate, SSRF destination guard, scoped egress proxy, and runtime network policy hooks
-- **Operator-configured error alerts** sent to the HTTPS endpoint in `ISHASTRA_ERROR_WEBHOOK_URL` when set (redacted error records only)
+Records stay until they are deleted. The audit log cannot be shortened without breaking its chain.
 
-## Data You Process
+## Connections to others
 
-Operators control their PostgreSQL database (`users`, `workspace_state`, `workspace_records`, `audit_entries`, `revoked_permit_ids`), assessment records, Trust Passports, permits, and backups. In browser sessions, authentication tokens are requested on demand in memory and never stored in `localStorage` or `sessionStorage`.
+IshAstra sends no usage data to its developers. It connects only to
 
-## Public Community Channels
+- targets that a user scans or checks, and DNS servers,
+- your PostgreSQL server,
+- Google, to verify sign-ins,
+- the address in `ISHASTRA_ERROR_WEBHOOK_URL`, if you set one; secrets are removed from error messages.
 
-Never paste secrets, API keys, private scope files, or confidential vulnerability data into public GitHub Issues or Discussions. Report security vulnerabilities privately per [SECURITY.md](../../SECURITY.md).
-
----
-
-*Plain-language summary, not legal advice. Operators deploying commercial hosted instances must maintain their own privacy notices and DPAs.*
+The browser loads fonts from Google Fonts and the sign-in code from Google, which therefore see the address of the visitor. It stores the language, the theme and the Google sign-in. An API key is kept in memory only.

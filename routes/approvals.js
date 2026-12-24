@@ -14,6 +14,7 @@ export function registerApprovalRoutes(app, ctx) {
   const {
     requireAuth,
     requirePermission,
+    requireMfaIfEnforced,
     approvals,
     domainVerifications,
     visibleValues,
@@ -84,7 +85,7 @@ export function registerApprovalRoutes(app, ctx) {
     res.status(201).json(created.approval);
   });
 
-  app.post('/api/approvals/:id/decide', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), async (req, res) => {
+  app.post('/api/approvals/:id/decide', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), requireMfaIfEnforced, async (req, res) => {
     const existing = getVisibleRecord(approvals, req, req.params.id);
     if (!existing) return res.status(404).json({ detail: 'Approval request not found' });
     const b = req.body || {};

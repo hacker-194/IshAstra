@@ -7,6 +7,8 @@ import { computeTotpCode } from '../../lib/mfa.js';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const totpNow = (secret) => computeTotpCode(secret, Math.floor(Date.now() / 30_000));
+// Every code works once. The next one is accepted already, for clocks that are a little ahead.
+export const totpNext = (secret) => computeTotpCode(secret, Math.floor(Date.now() / 30_000) + 1);
 
 // A port of this test process, below the kernel's ephemeral range, so that test files that start at the same time do not pick the same port.
 let nextPort = 10_000 + (process.pid % 18_000);

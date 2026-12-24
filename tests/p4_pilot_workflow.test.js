@@ -1,19 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import http from 'node:http';
-import net from 'node:net';
 import test from 'node:test';
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      srv.close(() => resolve(addr.port));
-    });
-    srv.on('error', reject);
-  });
-}
+import { boot } from './helpers/server.js';
 
 function startLocalFixture() {
   return new Promise((resolve) => {
@@ -32,60 +20,12 @@ function startLocalFixture() {
   });
 }
 
-async function waitForHealth(baseUrl) {
-  for (let i = 0; i < 40; i++) {
-    try {
-      const r = await fetch(`${baseUrl}/api/health`);
-      if (r.ok) return;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  throw new Error('Server did not become healthy in time');
-}
-
-test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invalidation -> import -> retest -> signed report', async () => {
+test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invalidation -> import -> retest -> signed report', async (t) => {
   const fixture = await startLocalFixture();
-  const port = await getFreePort();
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const adminKey = 'pilot-e2e-admin-key-1234567890';
-
-  const child = spawn('node', ['--import', 'tsx/esm', 'server.js'], {
-    env: {
-      ...process.env,
-      PORT: String(port),
-      NODE_ENV: 'test',
-      ISHASTRA_API_KEY: adminKey,
-      ISHASTRA_AUDIT_HMAC_KEY: 'pilot-e2e-hmac-key-123456789012',
-      ISHASTRA_BUNDLE_SECRET: 'pilot-e2e-bundle-key-1234567890',
-      ISHASTRA_PASSPORT_SECRET: 'pilot-e2e-passport-1234567890',
-      ISHASTRA_SCOPE_FILE: '',
-      ISHASTRA_REQUIRE_APPROVAL: '1',
-      ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1',
-      ISHASTRA_JOB_QUEUE_FILE: 'off',
-      SQL_HOST: '',
-      SQL_DB_NAME: '',
-      SQL_USER: '',
-      SQL_PASSWORD: '',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  const api = async (method, route, body, token = adminKey) => {
-    const res = await fetch(`${baseUrl}${route}`, {
-      method,
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    const json = await res.json().catch(() => ({}));
-    return { status: res.status, json };
-  };
+  const server = await boot(t, { ISHASTRA_REQUIRE_APPROVAL: '1', ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+  const api = (method, route, body, key) => server.api(method, route, body, { key });
 
   try {
-    await waitForHealth(baseUrl);
-
     // 1. Set explicit scope for local fixture only
     const future = new Date(Date.now() + 86400_000).toISOString();
     const scopeRes = await api('POST', '/api/scope', {
@@ -196,7 +136,6 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.equal(adminOps.status, 200);
     assert.equal(typeof adminOps.json.buffered, 'number');
   } finally {
-    child.kill('SIGTERM');
     await fixture.close();
   }
 });

@@ -29,6 +29,10 @@ const createPool = (): Pool => {
       connectionTimeoutMillis: 15000,
     });
 
+    // Without a listener, a connection that breaks while it is in use would end the process. Its query fails anyway.
+    global._postgresPool.on('connect', (client) => client.on('error', (err) => {
+      console.error('[DB] Connection lost:', err?.message || err);
+    }));
     global._postgresPool.on('error', (err) => {
       if (err.message?.includes('Connection terminated unexpectedly')) {
         console.warn('[DB] Idle connection terminated by upstream server; pool will re-establish.');

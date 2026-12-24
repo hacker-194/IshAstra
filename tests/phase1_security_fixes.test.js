@@ -42,7 +42,7 @@ async function bootServer(extraEnv = {}) {
   child.stderr.on('data', (d) => { stderr += String(d); });
 
   let healthy = false;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 200; i++) {
     if (child.exitCode !== null) break;
     try {
       const res = await fetch(`${baseUrl}/api/health`);

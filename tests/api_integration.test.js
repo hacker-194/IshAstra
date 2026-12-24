@@ -25,7 +25,7 @@ test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI sum
 
   try {
     let healthy = false;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 200; i++) {
       try {
         const res = await fetch(`${baseUrl}/api/health`);
         if (res.ok) {

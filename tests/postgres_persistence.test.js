@@ -9,8 +9,9 @@ import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { Client } from 'pg';
-import { boot, bootServer, startTarget, totpNow } from './helpers/server.js';
+import { boot, bootServer, startTarget, totpNow, startSignIn } from './helpers/server.js';
 
 const databaseUrl = process.env.ISHASTRA_TEST_DATABASE_URL;
 
@@ -149,6 +150,55 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
     assert.notEqual(script('restore-db.sh', '--verify', file).status, 0, 'the checksum does not match');
     rmSync(`${file}.sha256`);
     assert.notEqual(script('restore-db.sh', '--verify', file).status, 0, 'the archive is cut off');
+  });
+
+  it('a person removed from the allowlist loses access, a new administrator gets it', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const { env: google, signIn } = await startSignIn(t);
+    const people = ['asha@corp.test', 'bikash@corp.test'].map((email) => signIn(email));
+    const [asha, bikash] = people;
+    const first = await boot(t, { ...env, ...google, ISHASTRA_ALLOWED_EMAILS: 'asha@corp.test,bikash@corp.test' });
+    const read = async (server, as) => { const { status, json } = await server.api('GET', '/api/overview', undefined, as); return [status, json.tenant_id]; };
+    for (const person of people) assert.match((await read(first, person)).join(' '), /^200 user_/);
+    const ashasKey = { key: (await first.api('POST', '/api/auth/api-keys', { name: 'ci' }, asha)).json.api_key };
+    assert.equal((await read(first, ashasKey))[0], 200);
+    await first.stop();
+
+    const second = await boot(t, { ...env, ...google, ISHASTRA_ALLOWED_EMAILS: 'chandra@corp.test', ISHASTRA_ADMIN_EMAILS: 'bikash@corp.test' });
+    assert.equal((await read(second, asha))[0], 403);
+    assert.equal((await read(second, ashasKey))[0], 403, 'the keys of a personal workspace go with the person');
+    assert.deepEqual(await read(second, bikash), [200, 'admin']);
+  });
+
+  it('a server with another audit key serves nothing, so that it cannot break the log', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const first = await boot(t, { ...env, ISHASTRA_AUDIT_HMAC_KEY: 'the-first-audit-key-0123' });
+    await first.api('POST', '/api/scope', { include: ['app.example.test'] });
+    await first.stop();
+    const otherKey = { ...env, ISHASTRA_AUDIT_HMAC_KEY: 'another-audit-key-012345' };
+    const second = await boot(t, otherKey);
+    assert.equal((await second.api('POST', '/api/scope', { include: ['other.example.test'] })).status, 503);
+    assert.match(second.getOutput(), /ISHASTRA_AUDIT_HMAC_KEY/);
+    await second.stop();
+
+    // The way out that DEPLOYMENT.md gives when the old key is lost.
+    await db.query('CREATE TABLE audit_entries_archive AS TABLE audit_entries; TRUNCATE audit_entries');
+    const { api } = await boot(t, otherKey);
+    await api('POST', '/api/scope', { include: ['app.example.test'] });
+    assert.equal((await api('GET', '/api/audit/verify')).json.valid, true);
+  });
+
+  it('a lost database connection does not end the server', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+      const { pool } = await import('./src/db/index.ts');
+      const client = await pool.connect();
+      await pool.query('SELECT pg_terminate_backend($1)', [client.processID]);
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      client.release();
+      console.log((await pool.query('SELECT 1 AS up')).rows[0].up === 1 ? 'still running' : 'broken');
+      await pool.end();`], { env: { ...process.env, ...env } });
+    assert.match(stdout, /still running/);
   });
 
   it('an auditor link shows when somebody changed the audit log', async (t) => {

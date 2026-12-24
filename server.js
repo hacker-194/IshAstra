@@ -102,7 +102,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.PORT || 3000); // 0 lets the system choose one
 const HOST = '0.0.0.0';
 const APP_VERSION = '4.0.2';
 const STARTED_AT = Date.now();
@@ -465,6 +465,12 @@ async function reloadAuditLog() {
   auditLogs.length = 0;
   for (const row of rows) auditLogs.push({ ...row.payload, prev_hash: row.prevHash, chain_hash: row.chainHash });
   const newest = rows.at(-1);
+  // One changed entry is for the audit check to report. When both ends fail, this is not the key of the log, and
+  // entries sealed with it would break the log for good.
+  const isSealed = (row) => safeEqual(row.chainHash, computeChainHash(row.prevHash, row.payload, AUDIT_HMAC_KEY));
+  if (newest && !isSealed(newest) && !isSealed(rows[0])) {
+    throw new Error('ISHASTRA_AUDIT_HMAC_KEY is not the key that sealed the audit log. Put the previous value back; if it is lost, see "Lost audit key" in DEPLOYMENT.md.');
+  }
   auditSeq = Number(newest?.seq || 0);
   lastAuditHash = newest?.chainHash || '0'.repeat(64);
 }
@@ -668,6 +674,24 @@ if (!dbActive) {
   appendAudit({ event: 'server_started', target: 'ishastra', version: APP_VERSION });
 }
 
+const isActiveTenant = (tenant) => Boolean(tenant?.active) && tenant.status === 'active';
+
+/** Why this person, or a key of this workspace, gets no access; null when it does. */
+function accessRefusal(tenant, email = tenant?.owner_email) {
+  if (email && !ADMIN_FIREBASE_EMAILS.has(email) && !isEmailAllowedByPolicy(email, process.env).allowed) {
+    return `${email} has no access to this server. Ask its administrator for access.`;
+  }
+  return !tenant || isActiveTenant(tenant) ? null : 'This workspace is suspended. Ask the platform administrator.';
+}
+
+const lastRefusals = new Map(); // one audit entry per person and hour, so that refused requests cannot fill the log
+function recordRefusedSignIn(who, reason) {
+  if (nowEpoch() - (lastRefusals.get(who) ?? 0) < 3600) return;
+  if (lastRefusals.size >= 10_000) lastRefusals.clear();
+  lastRefusals.set(who, nowEpoch());
+  appendAudit({ event: 'sign_in_refused', target: who, reason, actor: who });
+}
+
 async function resolveTenantAsync(req) {
   const authHeader = req.get('authorization') || '';
   if (authHeader.startsWith('Bearer ')) {
@@ -689,7 +713,9 @@ async function resolveTenantAsync(req) {
       const legacyMatch = !rec.secret_hash && Boolean(rec.secret) && safeEqual(rec.secret, token);
       if (!rec.active || (!hashMatch && !legacyMatch)) continue;
       const tenant = tenants.get(rec.tenant_id);
-      if (!tenant || !tenant.active || tenant.status !== 'active') return null;
+      if (!tenant) return null;
+      const refused = accessRefusal(tenant);
+      if (refused) return { refused, who: rec.id };
       if (legacyMatch) {
         // Migrate legacy plaintext keys on first successful use; remove once no old rows remain.
         rec.secret_hash = tokenHash;
@@ -709,57 +735,51 @@ async function resolveTenantAsync(req) {
         user: null,
       };
     }
+    let decoded;
     try {
-      const decoded = await adminAuth.verifyIdToken(token);
-      if (decoded?.email_verified !== true) return null;
-      const email = String(decoded.email || '').trim().toLowerCase();
-      if (!email) return null;
-      let tenant = Array.from(tenants.values()).find(
-        (t) => t.active && t.status === 'active' && String(t.owner_email || '').toLowerCase() === email,
-      );
-      if (!tenant && ADMIN_FIREBASE_EMAILS.has(email)) {
-        tenant = tenants.get(DEFAULT_TENANT_ID);
-      }
-      if (!tenant) {
-        if (!isEmailAllowedByPolicy(email, process.env).allowed) return null;
-        const tid = `user_${sha256Hex(email).slice(0, 12)}`;
-        tenant = tenants.get(tid);
-        if (!tenant) {
-          tenant = {
-            tenant_id: tid,
-            name: decoded.name || email,
-            email,
-            owner_email: email,
-            tier: 'free',
-            status: 'active',
-            active: true,
-            admin: false,
-            scope: 'write',
-            residency_region: platformSettings.residency_region,
-            created_at: nowEpoch(),
-          };
-          tenants.set(tid, tenant);
-        }
-      }
-      if (dbActive) {
-        await upsertUser(decoded.uid, decoded.email || '', decoded.name || '');
-      }
-      const fbRole = tenant.admin ? 'admin' : 'approver';
-      return {
-        tenant,
-        method: 'firebase',
-        role: fbRole,
-        permissions: getPermissionsForRole(fbRole),
-        user: {
-          uid: decoded.uid,
-          email: decoded.email || '',
-          name: decoded.name || decoded.email || 'User',
-          picture: decoded.picture || '',
-        },
-      };
-    } catch {
+      decoded = await adminAuth.verifyIdToken(token);
+    } catch (err) {
+      if (/fetching public keys/i.test(err?.message)) throw err; // this server cannot reach Google: not the person's fault
       return null;
     }
+    const email = decoded.email_verified === true ? String(decoded.email || '').trim().toLowerCase() : '';
+    if (!email) return { refused: 'Your account has no verified e-mail address.', who: decoded.uid };
+    const tid = ADMIN_FIREBASE_EMAILS.has(email) ? DEFAULT_TENANT_ID : `user_${sha256Hex(email).slice(0, 12)}`;
+    let tenant = tenants.get(tid);
+    const refused = accessRefusal(tenant, email);
+    if (refused) return { refused, who: email };
+    if (!tenant) {
+      tenant = {
+        tenant_id: tid,
+        name: decoded.name || email,
+        email,
+        owner_email: email,
+        tier: 'free',
+        status: 'active',
+        active: true,
+        admin: false,
+        scope: 'write',
+        residency_region: platformSettings.residency_region,
+        created_at: nowEpoch(),
+      };
+      tenants.set(tid, tenant);
+    }
+    if (dbActive) {
+      await upsertUser(decoded.uid, decoded.email || '', decoded.name || '');
+    }
+    const fbRole = tenant.admin ? 'admin' : 'approver';
+    return {
+      tenant,
+      method: 'firebase',
+      role: fbRole,
+      permissions: getPermissionsForRole(fbRole),
+      user: {
+        uid: decoded.uid,
+        email: decoded.email || '',
+        name: decoded.name || decoded.email || 'User',
+        picture: decoded.picture || '',
+      },
+    };
   }
   if (CONFIGURED_API_KEY || dbActive) return null;
   return {
@@ -774,6 +794,10 @@ async function resolveTenantAsync(req) {
 async function requireAuth(req, res, next) {
   try {
     const resolved = await resolveTenantAsync(req);
+    if (resolved?.refused) {
+      recordRefusedSignIn(resolved.who, resolved.refused);
+      return res.status(403).json({ detail: resolved.refused });
+    }
     if (!resolved || !resolved.tenant) {
       return res.status(401).json({ detail: 'Sign in with Google or provide a valid API key.' });
     }
@@ -858,7 +882,7 @@ function requirePlanTier(minimumTier) {
   return (req, res, next) => {
     if (meetsPlanTier(req.tenant?.tier, minimumTier)) return next();
     return res.status(402).json({
-      detail: `This feature requires the '${minimumTier}' plan tier or higher (current tier: ${req.tenant?.tier || 'free'}).`,
+      detail: `This workspace has the tier '${req.tenant?.tier || 'free'}'; this feature needs '${minimumTier}' or higher. Ask the platform administrator to change it.`,
     });
   };
 }
@@ -980,6 +1004,7 @@ function getVisibleAssets(req) {
 
 /** What the workspace scope, the policy and, where required, the customer's approval allow for this target right now. */
 function authorizeTarget(tenantId, target, policyId = null) {
+  if (!isActiveTenant(tenants.get(tenantId))) return { allowed: false, reason: 'The workspace is suspended.' };
   const workspaceScope = getTenantScope({ tenant: { tenant_id: tenantId } }).doc;
   const narrowed = policyId
     ? narrowScopeWithPolicy(workspaceScope, policies.get(String(policyId)))
@@ -1258,7 +1283,7 @@ async function executeAssessmentCore({
       actor: tenantId,
     });
     await commitWorkspaceChanges();
-    throw httpError(402, `Plan target limit reached (${entitlements.max_targets}). Upgrade to add more targets.`);
+    throw httpError(402, `Target limit reached (${entitlements.max_targets}) for this workspace. Ask the platform administrator to raise its tier.`);
   }
 
   const policyName = policyId || getTenantScope({ tenant: { tenant_id: tenantId } }).source;
@@ -2363,6 +2388,20 @@ app.post('/api/tenants', requireAuth, requireAdmin, async (req, res) => {
 });
 
 
+app.patch('/api/tenants/:tenantId', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
+  const tenant = tenants.get(req.params.tenantId);
+  if (!tenant) return res.status(404).json({ detail: 'Workspace not found' });
+  if (tenant.admin) return res.status(400).json({ detail: 'The workspace of the platform administrator cannot be changed.' });
+  const { tier = tenant.tier, status = tenant.status } = req.body ?? {};
+  if (!TIER_ORDER.includes(tier)) return res.status(400).json({ detail: `tier must be one of: ${TIER_ORDER.join(', ')}` });
+  if (!['active', 'suspended'].includes(status)) return res.status(400).json({ detail: 'status must be active or suspended' });
+  Object.assign(tenant, { tier, status, active: status === 'active' });
+  tenants.set(tenant.tenant_id, tenant);
+  await appendAudit({ event: 'tenant_updated', target: tenant.tenant_id, tier, status, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  await commitWorkspaceChanges(); // also stops the scans of a suspended workspace
+  res.json(tenant);
+});
+
 function getOrgRoleForUser(userId, orgId) {
   return resolveOrgRole(memberships.values(), tenants, userId, orgId);
 }
@@ -2545,6 +2584,7 @@ registerRegulatoryRoutes(app, {
 });
 
 app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
+  const own = (record) => (record.tenant_id || DEFAULT_TENANT_ID) === req.tenant.tenant_id;
   const resetCollections = [
     jobs,
     assets,
@@ -2560,11 +2600,14 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
     approvals,
     domainVerifications,
   ];
-  for (const id of permits.keys()) { // a signed permit outlives its record, so it has to be revoked as well
+  for (const [id, permit] of permits) { // a signed permit outlives its record, so it has to be revoked as well
+    if (!own(permit)) continue;
     revokedPermits.add(id);
     if (dbActive) trackDbWrite(saveRevokedPermit(id));
   }
-  for (const col of resetCollections) col.clear();
+  for (const col of resetCollections) {
+    for (const [id, record] of col) if (own(record)) col.delete(id);
+  }
   await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ reset: true, cleared: true });
@@ -2646,7 +2689,7 @@ export { app };
 let server = null;
 if (!process.env.ISHASTRA_NO_LISTEN) {
   server = app.listen(PORT, HOST, () => {
-    console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${PORT}`);
+    console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${server.address().port}`);
     const ephemeral = [];
     if (!process.env.ISHASTRA_BUNDLE_SECRET) ephemeral.push('ISHASTRA_BUNDLE_SECRET');
     if (!process.env.ISHASTRA_PASSPORT_SECRET) ephemeral.push('ISHASTRA_PASSPORT_SECRET');

@@ -66,7 +66,7 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
 
   try {
     let healthy = false;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 200; i++) {
       try {
         const res = await fetch(`${baseUrl}/api/health`);
         if (res.ok) {

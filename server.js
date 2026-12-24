@@ -1917,7 +1917,7 @@ app.post('/api/schedules', requireAuth, async (req, res) => {
   res.json({ success: true, schedule: scheduleSettings });
 });
 
-app.post('/api/schedules/run', requireAuth, requireAdmin, async (req, res) => {
+app.post('/api/schedules/run', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
   const summary = await runScheduledScanJob();
   await appendAudit({
     event: 'schedule_manual_trigger',
@@ -2317,7 +2317,7 @@ app.get('/api/tenants', requireAuth, (req, res) => {
   res.json({ requesting_tenant: req.tenant.tenant_id, tiers: TIER_ORDER, tenants: map, items });
 });
 
-app.post('/api/tenants', requireAuth, requireAdmin, async (req, res) => {
+app.post('/api/tenants', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
   const { tier = 'standard' } = req.body ?? {};
   if (!TIER_ORDER.includes(tier)) return res.status(400).json({ detail: `tier must be one of: ${TIER_ORDER.join(', ')}` });
   const tenantId = slugify(req.body?.tenant_id || req.body?.name);

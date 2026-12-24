@@ -91,6 +91,14 @@ test('MFA-required mode blocks privileged actions until enrollment and accepts a
     assert.equal(denied.status, 403);
     assert.match((await denied.json()).detail, /enrollment/i);
 
+    for (const [path, body] of [
+      ['/api/tenants', { tenant_id: 'blocked-tenant', tier: 'free' }],
+      ['/api/schedules/run', {}],
+    ]) {
+      const res = await fetch(`${baseUrl}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+      assert.equal(res.status, 403, `${path} must require MFA enrollment`);
+    }
+
     const setupRes = await fetch(`${baseUrl}/api/auth/mfa/setup`, { method: 'POST', headers });
     assert.equal(setupRes.status, 200);
     const setup = await setupRes.json();

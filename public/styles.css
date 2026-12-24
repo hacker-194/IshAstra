@@ -269,8 +269,14 @@ code {
   margin-bottom: var(--space-4);
 }
 
-.form-group:last-child {
+.form-group:last-child,
+:is(.form-row, .form-grid-auto, .form-grid-wide) > .form-group {
   margin-bottom: 0;
+}
+
+.card-body > .form-hint:first-child,
+:is(.form-row, .form-grid-auto, .form-grid-wide):not(:last-child) {
+  margin-bottom: var(--space-4);
 }
 
 .form-label {
@@ -629,7 +635,7 @@ code {
 .report-frame { width: 100%; height: 72vh; border: 0; background: #FFFFFF; }
 
 .modal-body h3 { margin: var(--space-5) 0 var(--space-2); font-size: var(--text-base); }
-.modal-body > * + .facts, .passport-cert > * + * { margin-top: var(--space-3); }
+.modal-body > * + .facts, .modal-body > .facts + *, .passport-cert > * + * { margin-top: var(--space-3); }
 
 .modal::backdrop {
   background: rgba(15, 23, 42, 0.45);

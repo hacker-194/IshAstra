@@ -22,7 +22,8 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 | Proof of fix | Working, covered by automated tests with the built-in checks. Imported findings cannot get a proof: IshAstra did not find them itself. |
 | `nmap`, `nuclei`, `nikto`, `sqlmap` | Optional. The versions in `scripts/install-scanners.sh` were run in the container against a local test server and stayed inside the scope. Other versions are not tested. |
 | PostgreSQL storage, backup, restore | Working, covered by automated tests with PostgreSQL 16 |
-| Several servers on one database | Working for replacing a server. High load and several regions are untested. |
+| Load | Measured on 25 December 2026 with `scripts/load-test.mjs` on a laptop (Intel i5-11400H, PostgreSQL 16 on the same machine, 5,000 findings, 100 requests at the same time, one in ten a change). No request failed and the audit log stayed intact. One server: 760 requests per second, 95% of the pages within 0.06 s, half of the changes within 1.1 s and 95% within 3 s. |
+| Several servers on one database | Working for replacing a server without downtime. Two servers in the same test: 650 requests per second, 95% of the pages within 0.2 s and of the changes within 0.3 s, no request failed. More servers do not make it faster, because each one reloads its data after a change on another. Several regions are untested. |
 | Google sign-in, API keys, second factor, separate workspaces | Working. The Google sign-in itself needs your own Firebase project and must be tested there. |
 | Mapping to NTA Byelaw 2077, NRB CRG 2023, MAS TRM, BNM RMiT, OJK, BSP, BOT, RBI, CERT-In, SEBI, PCI DSS and NIST CSF | For information. The clauses were read in the texts linked in the report, in December 2026. Not reviewed by the authorities or by a lawyer. Check for newer versions. |
 | Mapping to ISO/IEC 27001 and SOC 2 | For information. Their texts are sold, and were not read for this mapping. |
@@ -37,8 +38,8 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 
 ## Known limits
 
-- The secret of the second factor is stored unencrypted in the database. Protect the database and its backups.
-- A workspace has one second factor for all of its people, and a code can be used again as long as it is valid (up to 90 seconds).
+- The secret of the second factor is encrypted with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`. Whoever has the database and this key can read it.
+- A workspace has one second factor for all of its people.
 - Whoever may manage API keys can create a second key. An independent approver is therefore only as independent as the people who hold this right.
 - Rate limits are counted by each server separately.
 - The declared data region is a label in reports. It does not move data.

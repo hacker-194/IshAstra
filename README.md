@@ -1,12 +1,15 @@
 # IshAstra
 
-IshAstra runs security assessments against systems you are authorized to test, and keeps the evidence.
+IshAstra runs security assessments against systems you are authorized to test, and proves which problems are really fixed.
+
+Regulators ask for more than a report. Nepal Rastra Bank wants a validation after the fix (Cyber Resilience Guidelines 2023, §§140 and 143), and the Nepal Telecommunications Authority wants vulnerabilities rectified (Byelaw 2077, clauses 54 and 56). Often a vendor runs the system and only writes "fixed" in an e-mail. IshAstra runs the same check again and issues a signed proof that the bank, the vendor, the auditor and the regulator can each check alone.
 
 - **Scope first.** Every target must be inside a written scope: hosts, ports, exclusions and an end date. Without a scope nothing is scanned.
-- **Safe checks.** Ten built-in checks look at headers, exposed files, API descriptions, access control, cookies, open ports and more. They do not change data on the target. `nmap`, `nuclei`, `nikto` and `sqlmap` can be added.
+- **Safe checks.** Ten built-in checks look at headers, exposed files, API descriptions, access control, cookies, open ports and more. They do not change data on the target. `nmap`, `nuclei`, `nikto` and `sqlmap` can be [built in](DEPLOYMENT.md#external-scanners).
+- **Proof of fix.** A finding counts as fixed only when a new check no longer finds it. Anybody can check the signed proof on the page `/verify` or offline with the public key, without an account.
 - **Findings.** Results are deduplicated, tracked until they are fixed, and exported as SARIF. Results of Nuclei, ZAP and SARIF tools can be imported.
 - **Evidence.** Signed evidence bundles and reports, and an audit log in which every entry seals the one before it.
-- **Compliance mapping.** Shows which evidence you have for clauses of NRB Cyber Resilience Guidelines 2023, NTA Byelaw 2077 and other Asian frameworks. This is information for your compliance officer, not a certificate.
+- **Compliance mapping.** Shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate.
 - **Trust Passports and testing permits.** Signed summaries of a vendor's security practice, and time-limited permits for testers.
 
 The dashboard is in English, with menus in Nepali as well. Everything it does is also available through the HTTP API.
@@ -24,7 +27,12 @@ npm ci
 npm run dev
 ```
 
-Open <http://127.0.0.1:3000>. Data is kept in memory and is gone when you stop it. Record a scope on the **Scope** page ([`scope.example.json`](scope.example.json) is a template), then start the first assessment.
+Open <http://127.0.0.1:3000>. Data is kept in memory and is gone when you stop it.
+
+1. **Scope**: enter a public website that you own or may test. [`scope.example.json`](scope.example.json) is a template.
+2. **Assessments**: start one. It takes a few seconds.
+3. **Findings**: fix one of the problems on your website, then select **Check the fix**. When it is gone, download the proof.
+4. Open <http://127.0.0.1:3000/verify> and check the file.
 
 ## Install
 

@@ -4,10 +4,12 @@
 - [Docker Compose](#docker-compose)
 - [Public server](#public-server)
 - [Without Docker](#without-docker)
+- [External scanners](#external-scanners)
 - [Google sign-in](#google-sign-in)
 - [People and access](#people-and-access)
 - [Scope and approvals](#scope-and-approvals)
 - [Scans from a CI pipeline](#scans-from-a-ci-pipeline)
+- [Proof of fix](#proof-of-fix)
 - [Backups](#backups)
 - [Upgrades](#upgrades)
 - [Monitoring](#monitoring)
@@ -22,7 +24,7 @@ All settings are in `.env` in the project folder. [`.env.example`](.env.example)
 Keep a copy of the four `ISHASTRA_*` secrets in a password manager:
 
 - `ISHASTRA_AUDIT_HMAC_KEY` cannot be changed on an existing database, see [Lost audit key](#lost-audit-key).
-- When `ISHASTRA_BUNDLE_SECRET` or `ISHASTRA_PASSPORT_SECRET` changes, bundles, reports, passports and permits signed before no longer verify.
+- When `ISHASTRA_BUNDLE_SECRET` or `ISHASTRA_PASSPORT_SECRET` changes, bundles, reports, proofs of fix, passports and permits signed before no longer verify.
 
 Check the settings and the database at any time:
 
@@ -81,7 +83,14 @@ Run `npm start` under a service manager that restarts it. After an unexpected er
 
 **Private networks.** Private, loopback and cloud metadata addresses are always refused as targets.
 
-**External scanners.** `nmap`, `nuclei`, `nikto` and `sqlmap` run only when they are installed and `ISHASTRA_EXTERNAL_SCANNERS=1`. The container image does not include them. IshAstra gives them only targets inside the scope and sends their web traffic through its own filtering proxy, but it cannot control every connection such a program opens. Run them on a host whose firewall allows only what you need.
+## External scanners
+
+`nmap`, `nuclei`, `nikto` and `sqlmap` are off by default. With Docker, set `ISHASTRA_EXTERNAL_SCANNERS=1` in `.env` and build again with `docker compose up -d --build`. That installs fixed versions and makes the image about 450 MB larger. Without Docker, install the programs yourself.
+
+- They send thousands of requests. On a small test website `nikto` sent about 4,000, and `nuclei` about 10,000 in four minutes, using about 430 MB of memory. Agree on a time with the owner of the target.
+- `nuclei`, `nikto` and `sqlmap` need an approval that includes the method `POST`.
+- IshAstra gives them only targets inside the scope and sends their web traffic through its own filtering proxy, but it cannot control every connection such a program opens. Run them on a host whose firewall allows only what you need.
+- Read their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before you pass the image on or offer it as a service.
 
 ## Google sign-in
 
@@ -141,6 +150,21 @@ exit "$(jq -r .exit_code gate.json)"
 | 2 | No answer: the target was not reached, is out of scope, or the request was wrong |
 
 `fail_on` is `critical`, `high`, `medium` or `any`. The answer also contains the findings as SARIF. [`.github/workflows/security-gate.yml`](.github/workflows/security-gate.yml) is a complete example.
+
+## Proof of fix
+
+1. On the **Findings** page select **Check the fix** after the fix. IshAstra repeats the check that found the problem.
+2. When the problem is gone, the finding is marked as fixed. **Proof of fix** downloads a signed JSON file.
+3. Send the file to whoever needs it. They check it at `https://<your server>/verify`, without an account. The page also says when the problem has come back since.
+
+To check it without your server, they need your public key. Publish it, or hand it over with the contract:
+
+```bash
+curl -fsS https://security.example.com/api/public/signing-key
+node bin/ishastra.mjs verify-bundle proof-of-fix.json --public-key=<key>
+```
+
+The key belongs to `ISHASTRA_BUNDLE_SECRET`. When the secret changes, keep the old public key so that old proofs can still be checked offline.
 
 ## Backups
 
@@ -226,5 +250,5 @@ docker compose up -d
 - [ ] Old API keys reviewed and revoked
 - [ ] Daily backup copied to another host, and a restore tried
 - [ ] Alerts for `/api/ready`, disk space, backups and the certificate
-- [ ] One complete run on the real system: sign in, assessment, finding, evidence bundle, verification
+- [ ] One complete run on the real system: sign in, assessment, finding, fix, **Check the fix**, proof checked on `/verify`
 - [ ] For regulated data: an independent penetration test

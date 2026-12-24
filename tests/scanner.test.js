@@ -6,7 +6,7 @@ import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns, synthesizeRawFindings } from '../lib/adapters.js';
+import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns, findingsFromProbe } from '../lib/adapters.js';
 import { runAdapterScan } from '../lib/scanner.js';
 import { runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
 
@@ -313,7 +313,7 @@ test('An untrusted certificate is a finding and the other checks still run', asy
   const probe = await runSafeHeaderProbe(target, LOCAL);
   assert.equal(probe.mode, 'live_checked', probe.reason);
   assert.equal(probe.https_ok, false);
-  const titles = synthesizeRawFindings({ target, profile: 'web', probeResult: probe }).map((f) => `${f.title}: ${f.evidence}`);
+  const titles = findingsFromProbe(probe).map((f) => `${f.title}: ${f.evidence}`);
   assert.equal(titles.length, 1, titles.join('\n'));
   assert.match(titles[0], /^Untrusted TLS Certificate: .*self-signed/);
 
@@ -325,8 +325,8 @@ test('A server error is neither a result nor a successful check', async () => {
   const probe = await runSafeHeaderProbe('https://example.com/', { dnsLookup: PUBLIC_DNS, fetch: async () => new Response('down', { status: 503, headers: HARDENED }) });
   assert.equal(probe.headers_score, null);
   assert.match(probe.reason, /HTTP 503.*No headers were checked/);
-  const findings = synthesizeRawFindings({ target: 'https://example.com/', profile: 'web', probeResult: probe });
-  assert.deepEqual(findings.map((f) => f.title), ['HTTP Security Header Baseline Not Verified']);
+  const findings = findingsFromProbe(probe);
+  assert.deepEqual(findings, []);
   assert.equal(evaluateAdapterRuns('web', probe).runs[0].state, 'unreachable');
   assert.doesNotMatch(JSON.stringify([findings, evaluateAdapterRuns('web', probe)]), /sandbox|fabricated/);
 
@@ -348,17 +348,16 @@ test('The header check judges what a browser would enforce', async () => {
     return runSafeHeaderProbe('https://example.com/', { dnsLookup: PUBLIC_DNS, fetch: async () => new Response(body, { status, headers: all }) });
   };
   const csp = (...policies) => ({ 'content-security-policy': policies });
-  const NONE = 'HTTP Transport & Security Header Baseline Verified';
   const cases = [
-    [{}, NONE],
-    [{ 'x-frame-options': '', ...csp("default-src 'self'; frame-ancestors 'none'") }, NONE],
+    [{}],
+    [{ 'x-frame-options': '', ...csp("default-src 'self'; frame-ancestors 'none'") }],
     [{ 'x-frame-options': 'ALLOWALL' }, 'Missing X-Frame-Options Clickjacking Protection'],
     [{ 'x-frame-options': '', ...csp("default-src 'self'; frame-ancestors *") }, 'Missing X-Frame-Options Clickjacking Protection'],
-    [csp("script-src 'nonce-abc' 'strict-dynamic' https: 'unsafe-inline'"), NONE],
-    [csp("script-src 'sha256-abc=' 'unsafe-inline'"), NONE],
-    [csp("default-src 'self' 'unsafe-inline'; script-src 'self'"), NONE],
-    [csp("frame-ancestors 'none'", "script-src 'self'"), NONE],
-    [csp("script-src 'self'", "script-src 'self' 'unsafe-inline'"), NONE],
+    [csp("script-src 'nonce-abc' 'strict-dynamic' https: 'unsafe-inline'")],
+    [csp("script-src 'sha256-abc=' 'unsafe-inline'")],
+    [csp("default-src 'self' 'unsafe-inline'; script-src 'self'")],
+    [csp("frame-ancestors 'none'", "script-src 'self'")],
+    [csp("script-src 'self'", "script-src 'self' 'unsafe-inline'")],
     [csp("img-src 'self'"), 'CSP Has No Script-Source Restriction'],
     [csp("script-src 'self' 'unsafe-inline'"), 'CSP Allows Unsafe Inline Scripts'],
     [csp("default-src 'self' 'unsafe-eval'"), 'CSP Allows Unsafe Eval'],
@@ -367,9 +366,9 @@ test('The header check judges what a browser would enforce', async () => {
   ];
   for (const [headers, expected] of cases) {
     const result = await probe(headers);
-    const titles = synthesizeRawFindings({ target: 'https://example.com/', profile: 'web', probeResult: result }).map((f) => f.title);
-    assert.deepEqual(titles, [expected], JSON.stringify(headers));
-    assert.equal(result.headers_score, expected.startsWith('Missing') ? 83 : 100, JSON.stringify(headers));
+    const titles = findingsFromProbe(result).map((f) => f.title);
+    assert.deepEqual(titles, expected ? [expected] : [], JSON.stringify(headers));
+    assert.equal(result.headers_score, expected?.startsWith('Missing') ? 83 : 100, JSON.stringify(headers));
   }
 
   const behindCloudflare = '<title>Shop</title><script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>';
@@ -461,4 +460,39 @@ test('Real problems are still reported', async () => {
   const crawl = await check('ishastra-crawl', ({ pathname }) => listing(pathname.slice(1)));
   assert.deepEqual(crawl.titles, ['Directory Listing Enabled'], 'one finding for the whole target');
   assert.match(crawl.findings[0].evidence, /example\.com\/, .*\/a\/, .*\/b\//);
+});
+
+test('External scanners: a result is only what the program really found', async () => {
+  const run = (id, stdout, { error = null, stderr = '' } = {}) => runAdapterScan('web-full', 'https://example.com/', [id], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS, isBinaryAvailable: async () => true, runBinary: async () => ({ error, stdout, stderr, timedOut: false }),
+  }).then(({ runs, findings }) => ({ ...runs[id], titles: findings.map((f) => f.title) }));
+  const port = (service) => `<port protocol="tcp" portid="443"><state state="open" reason="syn-ack"/><service ${service}/></port>`;
+
+  const guessed = await run('nmap', port('name="http-proxy" method="table" conf="3"'));
+  assert.deepEqual([guessed.state, guessed.titles], ['ok', []], 'a name from the port table is not a disclosed version');
+  assert.deepEqual((await run('nmap', port('name="http" product="Apache httpd" version="2.4.49" method="probed" conf="10"'))).titles, ['Service Version Disclosure (nmap)']);
+
+  const nikto = await run('nikto', `- Nikto v2.6.1
++ Target IP:          127.0.0.1
++ Proxy:              127.0.0.1:44615
++ SSL Info:           Subject:  /CN=localhost
+                      Ciphers:  TLS_AES_256_GCM_SHA384
++ Platform:           Linux/Unix
++ Server: Apache/2.4.49 (Unix)
++ [999100] /: Uncommon header(s) 'x-ishastra-scope-block' found, with contents: true.
++ No CGI Directories found (use '-C all' to force check all possible dirs). CGI tests skipped.
++ [006609] /.git/HEAD: Git HEAD file found. Full repo details may be present.
++ 4213 requests: 0 errors and 10 items reported on the remote host
++ 1 host(s) tested
+`);
+  assert.deepEqual([nikto.state, nikto.titles], ['ok', ['Nikto: /.git/HEAD: Git HEAD file found. Full repo details may be present.']]);
+  const refused = await run('nikto', '- Nikto v2.6.1\n+ [FAIL] Unable to connect to example.com:443.\n');
+  assert.deepEqual([refused.state, refused.titles], ['error', []]);
+  assert.match(refused.detail, /Unable to connect/);
+  const cut = await run('nikto', '- Nikto v2.6.1\n+ Server: nginx\n+ ERROR: Host maximum execution time of 600 seconds reached\n');
+  assert.deepEqual([cut.state, cut.titles], ['timeout', []]);
+
+  const failed = await run('nuclei', '', { error: { code: 1 }, stderr: '[INF] Current version\n[FTL] Could not run nuclei: \x1b[31mno templates provided for scan\n' });
+  assert.equal(failed.state, 'error');
+  assert.match(failed.detail, /\(1\): \[FTL\] Could not run nuclei: \[31mno templates provided for scan$/);
 });

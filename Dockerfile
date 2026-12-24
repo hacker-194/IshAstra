@@ -1,10 +1,18 @@
 # Production container image for IshAstra (Node.js 22 / Express 5)
 FROM node:22-alpine AS runtime
 
+# The container's file system is read-only except /tmp, where nuclei keeps its settings
 ENV NODE_ENV=production \
-    PORT=3000
+    PORT=3000 \
+    HOME=/tmp \
+    NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates
 
 WORKDIR /app
+
+# Build with ISHASTRA_EXTERNAL_SCANNERS=1 to include nmap, nuclei, nikto and sqlmap
+ARG ISHASTRA_EXTERNAL_SCANNERS=0
+COPY scripts/install-scanners.sh /opt/
+RUN case "$ISHASTRA_EXTERNAL_SCANNERS" in 1|true|on|yes) sh /opt/install-scanners.sh ;; esac
 
 # Install production dependencies deterministically from package-lock.json
 COPY package.json package-lock.json ./

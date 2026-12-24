@@ -19,6 +19,15 @@ CI (`.github/workflows/security.yml`) blocks pull requests that add listed copyl
 
 The production `Dockerfile` is built on `node:22-alpine`. Alpine Linux base packages and musl libc are governed by their respective upstream open-source licenses inside `/lib/apk/db/installed` and Alpine repositories.
 
+Only an image built with `ISHASTRA_EXTERNAL_SCANNERS=1` also contains these programs, unchanged, installed by `scripts/install-scanners.sh`. IshAstra starts them as separate programs. Read their licenses before you pass such an image on or offer it as a service.
+
+| Program | License |
+|---|---|
+| `nmap` and its scripts | Nmap Public Source License |
+| `nikto` | GPL-3.0 (program); its test database has its own terms |
+| `nuclei` and `nuclei-templates` | MIT |
+| `sqlmap` | GPL-2.0-or-later, with clarifications by its authors |
+
 ## Names and Trademarks
 
 Node.js, Express, PostgreSQL, Google Cloud SQL, Firebase, Docker, Nmap, Nuclei, Nikto, SQLMap, and regulatory framework acronyms (NTA, NRB, MAS, BNM, OJK, BSP, BOT, RBI, CERT-In, SEBI) remain trademarks or official identifiers of their respective owners and authorities. See [NOTICE](NOTICE).

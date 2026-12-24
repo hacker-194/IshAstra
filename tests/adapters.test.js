@@ -7,7 +7,7 @@ import {
   buildCiSummary,
   buildSarifReport,
   evaluateAdapterRuns,
-  synthesizeRawFindings,
+  findingsFromProbe,
 } from '../lib/adapters.js';
 
 test('Every declared profile maps strictly to registered adapters with explicit time budgets', () => {
@@ -69,7 +69,7 @@ test('evaluateAdapterRuns reports unavailable adapters honestly and never fakes 
   assert.throws(() => evaluateAdapterRuns('does-not-exist'), /Unknown assessment profile/);
 });
 
-test('synthesizeRawFindings generates accurate findings for insecure HTTP, missing headers, full headers, mobile, and cloud-config', () => {
+test('findingsFromProbe reports what the probe saw and nothing else', () => {
   const insecureProbe = {
     mode: 'live_checked',
     target: 'http://portal.example.com',
@@ -78,11 +78,7 @@ test('synthesizeRawFindings generates accurate findings for insecure HTTP, missi
     headers_score: 0,
     headers: {},
   };
-  const insecureFindings = synthesizeRawFindings({
-    target: 'http://portal.example.com',
-    profile: 'quick-evidence',
-    probeResult: insecureProbe,
-  });
+  const insecureFindings = findingsFromProbe(insecureProbe);
   assert.ok(insecureFindings.some((f) => f.severity === 'high' && f.cwe === 'CWE-319'));
   assert.ok(insecureFindings.some((f) => f.title.includes('Content-Security-Policy')));
 
@@ -100,33 +96,13 @@ test('synthesizeRawFindings generates accurate findings for insecure HTTP, missi
       referrer_policy: 'strict-origin-when-cross-origin',
     },
   };
-  const cleanBaseline = synthesizeRawFindings({
-    target: 'https://portal.example.com',
-    profile: 'quick-evidence',
-    probeResult: hardenedProbe,
-  });
-  assert.equal(cleanBaseline.length, 1);
-  assert.equal(cleanBaseline[0].severity, 'info');
-
-  const blockedFindings = synthesizeRawFindings({
-    target: 'https://portal.example.com',
-    profile: 'quick-evidence',
-    probeResult: { mode: 'challenge_blocked', reason: 'Vercel anti-bot challenge detected (HTTP 403).' },
-  });
-  assert.equal(blockedFindings.length, 0);
-
-  const mobileFindings = synthesizeRawFindings({ target: 'https://app.example.com', profile: 'mobile' });
-  assert.ok(mobileFindings.some((f) => f.category === 'mobile' && f.cwe === 'CWE-295'));
-
-  const cloudFindings = synthesizeRawFindings({
-    target: 'https://cloud.example.com',
-    profile: 'cloud-config',
-    residencyRegion: 'nepal-onprem',
-  });
-  assert.ok(cloudFindings.some((f) => f.category === 'residency' && f.evidence.includes('nepal-onprem')));
+  assert.deepEqual(findingsFromProbe(hardenedProbe), [], 'a good result is no finding');
+  assert.deepEqual(findingsFromProbe({ mode: 'challenge_blocked', reason: 'Vercel anti-bot challenge detected (HTTP 403).' }), []);
+  assert.deepEqual(findingsFromProbe({ mode: 'unreachable', reason: 'No answer.' }), [], 'what was not checked is no finding');
+  assert.deepEqual(findingsFromProbe(null), []);
 });
 
-test('synthesizeRawFindings reports weak CSP and HSTS policies, not only missing headers', () => {
+test('findingsFromProbe reports weak CSP and HSTS policies, not only missing headers', () => {
   const weakProbe = {
     mode: 'live_checked',
     target: 'https://portal.example.com',
@@ -152,11 +128,7 @@ test('synthesizeRawFindings reports weak CSP and HSTS policies, not only missing
       x_frame_options_value: 'SAMEORIGIN',
     },
   };
-  const findings = synthesizeRawFindings({
-    target: 'https://portal.example.com',
-    profile: 'quick-evidence',
-    probeResult: weakProbe,
-  });
+  const findings = findingsFromProbe(weakProbe);
   assert.ok(findings.some((f) => f.title.includes('HSTS max-age Is Too Short')));
   assert.ok(findings.some((f) => f.title.includes('CSP Allows Unsafe Inline Scripts')));
   assert.ok(findings.some((f) => f.title.includes('Weak Referrer-Policy')));

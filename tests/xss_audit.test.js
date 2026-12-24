@@ -10,6 +10,7 @@ const PUBLIC_FILES = [
   'public/app.js',
   'public/auth.js',
   'public/js/api.js',
+  'public/js/bikram_sambat.js',
   'public/js/charts.js',
   'public/js/dom.js',
   'public/js/i18n.js',

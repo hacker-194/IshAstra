@@ -169,10 +169,14 @@ test('incident drafts, passports and permits say what they are', async (t) => {
   const signals = Object.fromEntries(['scope_authorized', 'recent_assessment', 'backup_dr_tested', 'patch_sla_ready', 'mfa_enabled', 'independent_review'].map((k) => [k, true]));
   const passport = (await api('POST', '/api/passports', { org_name: 'Vendor', domain: 'v.example.test', signals })).json;
   const shown = await (await fetch(`${baseUrl}/api/public/passport/${passport.id}`)).json();
-  assert.equal(shown.tier, 'Complete');
-  assert.match(shown.disclaimer, /reported by the organization itself/);
+  const met = (p) => Object.fromEntries(p.breakdown.map((b) => [b.checked_by, p.breakdown.filter((x) => x.checked_by === b.checked_by && x.met).length]));
+  assert.deepEqual(met(shown), { IshAstra: 0, organization: 4 }, 'nobody can tick what IshAstra has to see itself');
+  assert.equal(shown.tier, 'Partial');
+  assert.match(shown.disclaimer, /the organization reported the others itself/);
 
   await api('POST', '/api/scope', { include: ['v.example.test'], allowed_ports: [443] });
+  const refreshed = (await api('POST', `/api/passports/${passport.id}/refresh`, { signals: { recent_assessment: true } })).json;
+  assert.deepEqual([refreshed.signals.scope_authorized, refreshed.signals.recent_assessment], [true, false]);
   const permit = (await api('POST', '/api/permits', { tester_name: 'Asha', hosts: ['v.example.test'], emergency_contact: 'soc@example.test' })).json;
   await api('POST', `/api/permits/${permit.id}/revoke`, {});
   assert.match((await api('POST', '/api/permits/verify', { token: permit.token })).json.reason, /^REVOKED: This permit was revoked by the organization that issued it/);

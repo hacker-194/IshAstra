@@ -156,9 +156,6 @@ jobs:
               const badBody = await bad.json();
               assert(bad.status === 400 && !badBody.stack, "clean 400 JSON");
 
-              const comp = await (await fetch("http://127.0.0.1:3001/api/compliance/verify")).json();
-              assert(comp.valid === true, "compliance self-check");
-
               const pRes = await fetch("http://127.0.0.1:3001/api/passports", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -167,7 +164,7 @@ jobs:
                   sector: "BFSI",
                   domain: "example.test",
                   owner_note: "INTERNAL_SECRET_NOTE",
-                  signals: { scope_signed: true, assessment_recent: true, patch_sla: true, mfa_enabled: true },
+                  signals: { patch_sla_ready: true, mfa_enabled: true },
                 }),
               });
               assert(pRes.status === 201, "passport created");

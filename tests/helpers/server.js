@@ -8,13 +8,25 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const totpNow = (secret) => computeTotpCode(secret, Math.floor(Date.now() / 30_000));
 
-// A port that the system chose. Random ones collided when tests ran at the same time.
+// A port of this test process, below the kernel's ephemeral range, so that test files that start at the same time do not pick the same port.
+let nextPort = 10_000 + (process.pid % 18_000);
 export async function freePort() {
-  const server = http.createServer();
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  return String(port);
+  for (let i = 0; i < 100; i += 1) {
+    const port = nextPort;
+    nextPort = nextPort >= 27_999 ? 10_000 : nextPort + 1;
+    const server = http.createServer();
+    try {
+      await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, '127.0.0.1', resolve);
+      });
+      await new Promise((resolve) => server.close(resolve));
+      return String(port);
+    } catch {
+      // Another process is using this port. Try the next one.
+    }
+  }
+  throw new Error('No free local port found');
 }
 
 // Serves `handler` on a free local port; scans may reach it with ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE=1.

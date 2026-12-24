@@ -39,7 +39,6 @@
   "scripts": {
     "dev": "NODE_ENV=development PORT=3000 node --import tsx/esm server.js",
     "start": "node --import tsx/esm server.js",
-    "demo": "node examples/scripts/pilot-flow-demo.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "preflight": "node scripts/preflight.mjs",
     "test": "node --test tests/*.test.js",

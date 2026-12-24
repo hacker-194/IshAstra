@@ -149,7 +149,7 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
       method: 'POST', headers: headersB, body: JSON.stringify({ tenant_id: 'tenant-c' }),
     })).status, 403);
     assert.equal((await fetch(`${baseUrl}/api/settings`, {
-      method: 'PATCH', headers: headersB, body: JSON.stringify({ retention_days: 400 }),
+      method: 'PATCH', headers: headersB, body: JSON.stringify({ org_name: 'x' }),
     })).status, 403);
     assert.equal((await fetch(`${baseUrl}/api/workspace/reset`, {
       method: 'POST', headers: headersB, body: '{}',

@@ -241,7 +241,7 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
     const scope = await b.api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [port] });
     assert.equal(scope.status, 200);
 
-    const slowScan = b.api('POST', '/api/assessments', { target: `http://127.0.0.1:${port}/`, profile: 'quick-evidence' });
+    const slowScan = b.api('POST', '/api/assess', { target: `http://127.0.0.1:${port}/`, profile: 'quick-evidence' });
     await hit;
     assert.equal((await a.api('PATCH', '/api/settings', { org_name: 'Renamed on A' })).status, 200);
     release();

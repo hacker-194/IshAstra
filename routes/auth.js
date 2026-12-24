@@ -159,7 +159,6 @@ export function registerAuthRoutes(app, ctx) {
       name,
       prefix: raw.slice(0, 16),
       tenant_id: targetTenantId,
-      tier: String(req.body?.tier || tenants.get(targetTenantId)?.tier || req.tenant.tier),
       role: requestedRole,
       permissions,
       active: true,

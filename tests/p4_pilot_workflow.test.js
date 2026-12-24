@@ -38,7 +38,7 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.equal(scopeRes.status, 200);
 
     // 2. Scan must be BLOCKED (403) without valid customer approval
-    const blockedRun = await api('POST', '/api/assessments', {
+    const blockedRun = await api('POST', '/api/assess', {
       target: fixture.url,
       profile: 'quick-evidence',
     });
@@ -72,7 +72,7 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.equal(aprDecide.json.status, 'approved');
 
     // 5. Scan now succeeds against local fixture
-    const okRun = await api('POST', '/api/assessments', {
+    const okRun = await api('POST', '/api/assess', {
       target: fixture.url,
       profile: 'quick-evidence',
     });
@@ -88,7 +88,7 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     });
     assert.equal(scopeChanged.status, 200);
 
-    const blockedAfterChange = await api('POST', '/api/assessments', {
+    const blockedAfterChange = await api('POST', '/api/assess', {
       target: fixture.url,
       profile: 'quick-evidence',
     });

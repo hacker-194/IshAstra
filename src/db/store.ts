@@ -220,38 +220,6 @@ export async function loadAuditChain(limit: number): Promise<
   }
 }
 
-async function insertAuditEntry(entry: {
-  seq: number;
-  entryId: string;
-  event: string;
-  target: string;
-  tenantId: string;
-  actorUid?: string | null;
-  prevHash: string;
-  chainHash: string;
-  payload: unknown;
-}): Promise<void> {
-  if (!db) return;
-  try {
-    await db
-      .insert(auditEntries)
-      .values({
-        seq: entry.seq,
-        entryId: entry.entryId,
-        event: entry.event,
-        target: entry.target,
-        tenantId: entry.tenantId,
-        actorUid: entry.actorUid ?? null,
-        prevHash: entry.prevHash,
-        chainHash: entry.chainHash,
-        payload: entry.payload,
-      })
-      .onConflictDoNothing({ target: auditEntries.entryId });
-  } catch (error) {
-    throw sanitizeDbError('insertAuditEntry', error);
-  }
-}
-
 export async function loadRevokedPermits(): Promise<string[]> {
   if (!db) return [];
   try {

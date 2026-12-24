@@ -1561,6 +1561,7 @@ const apiRateLimiter = createRateLimiter({
 const burstRateLimiter = createRateLimiter({
   windowMs: 60_000,
   max: Number(process.env.ISHASTRA_BURST_LIMIT_MAX || 90),
+  skip: (req) => req.method === 'GET', // colleagues behind one address, each watching a scan, must not lock each other out
 });
 app.use('/api', apiRateLimiter);
 app.use('/api/assess', burstRateLimiter);

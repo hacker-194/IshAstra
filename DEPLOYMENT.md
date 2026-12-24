@@ -29,7 +29,7 @@ Keep a copy of the four `ISHASTRA_*` secrets in a password manager:
 Check the settings and the database at any time:
 
 ```bash
-docker compose exec ishastra npm run preflight   # with Docker
+docker compose exec ishastra node scripts/preflight.mjs   # with Docker
 npm run preflight                                # without Docker
 ```
 
@@ -65,7 +65,7 @@ IshAstra uses Supabase as an ordinary PostgreSQL. It needs the database password
    ```
 
    `BACKUP_POSTGRES_VERSION` is the major version of the database. A backup warns when it does not fit.
-5. `docker compose up -d --build`, then `docker compose exec ishastra npm run preflight`.
+5. `docker compose up -d --build`, then `docker compose exec ishastra node scripts/preflight.mjs`.
 
 - Supabase can serve tables over the internet to anyone with the publishable key. Every migration and every restore takes these rights away from the tables of IshAstra and fails if that does not work. Row level security is a second lock: without the rights, or with them granted again by mistake, the roles `anon` and `authenticated` see no rows.
 - Supabase pauses projects of its free plan after a week with little activity. IshAstra does not work until you resume the project.
@@ -218,7 +218,7 @@ docker compose --profile backup run --rm -T --entrypoint bash backup -c 'tar -c 
 docker compose stop ishastra
 docker compose --profile backup run --rm --entrypoint bash backup /scripts/restore-db.sh /backups/<file>.dump --confirm
 docker compose up -d
-docker compose exec ishastra npm run preflight
+docker compose exec ishastra node scripts/preflight.mjs
 ```
 
 Without Docker: stop the server, `scripts/restore-db.sh <file> --confirm`, `npm run db:migrate`, start it, `npm run preflight`. Then check the audit log under **Audit Log → Verify log**.

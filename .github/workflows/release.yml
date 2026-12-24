@@ -4,47 +4,37 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag (e.g. v4.0.2)"
-        required: true
-        default: "v4.0.2"
+  workflow_dispatch: # choose the tag under "Use workflow from"; a branch is refused below
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  verify-and-release:
-    name: Verify & Publish GitHub Release
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish GitHub Release
+    needs: ci
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
 
       - name: Verify tag matches package.json version
         run: |
           set -euo pipefail
           TAG_VER="${TAG#v}"
-          PKG_VER="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
+          PKG_VER="$(jq -r .version package.json)"
           echo "Tag version: $TAG_VER | package.json version: $PKG_VER"
           if [ "$TAG_VER" != "$PKG_VER" ]; then
             echo "::error::Git tag $TAG does not match package.json version $PKG_VER"
             exit 1
           fi
-
-      - name: Install dependencies and run verification suite
-        run: |
-          npm ci --no-audit --no-fund
-          npm run lint
-          npm test
 
       - name: Package release archive & SHA-256 checksums
         run: |

@@ -6,6 +6,7 @@ import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns, findingsFromProbe } from '../lib/adapters.js';
 import { runAdapterScan } from '../lib/scanner.js';
 import { runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
@@ -504,4 +505,34 @@ test('External scanners: a result is only what the program really found', async 
   const failed = await run('nuclei', '', { error: { code: 1 }, stderr: '[INF] Current version\n[FTL] Could not run nuclei: \x1b[31mno templates provided for scan\n' });
   assert.equal(failed.state, 'error');
   assert.match(failed.detail, /\(1\): \[FTL\] Could not run nuclei: \[31mno templates provided for scan$/);
+});
+
+test('Only two external scanners run at once, and a cancelled scan does not wait for its turn', async () => {
+  let running = 0;
+  let most = 0;
+  const scan = (work, opts = {}) => runAdapterScan('web-deep', 'https://app.example.com/', ['nuclei'], ADAPTER_LIST, {
+    ...opts,
+    plugins: { nuclei: async () => {
+      running += 1;
+      most = Math.max(most, running);
+      try { return await work(); } finally { running -= 1; }
+    } },
+  }).then(({ runs }) => runs.nuclei.state);
+  const work = async () => { await sleep(30); return { state: 'ok', detail: 'done' }; };
+  const broken = async () => { throw new Error('crashed'); };
+
+  assert.deepEqual(await Promise.all([broken, broken, work, work, work, work].map((w) => scan(w))), ['error', 'error', 'ok', 'ok', 'ok', 'ok']);
+  assert.equal(most, 2);
+
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const busy = [1, 2].map(() => scan(async () => { await held; return { state: 'ok', detail: 'done' }; }));
+  const cancel = new AbortController();
+  const waiting = scan(() => assert.fail('must not start'), { signal: cancel.signal });
+  await sleep(10);
+  assert.equal(running, 2);
+  cancel.abort();
+  assert.equal(await waiting, 'cancelled');
+  release();
+  assert.deepEqual(await Promise.all(busy), ['ok', 'ok']);
 });

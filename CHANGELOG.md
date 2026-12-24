@@ -24,6 +24,7 @@
 - A logo: a shield for the written scope, an arrowhead (*astra*) inside it, and a check mark for the proven fix. It is on the dashboard, the page `/verify` and the report. The files are in `docs/brand/`.
 - NRB CRG 2023 §§140 and 143 (validation after a fix) as a regulatory control.
 - An image with `nmap`, `nuclei`, `nikto` and `sqlmap` in fixed versions, built with `ISHASTRA_EXTERNAL_SCANNERS=1`.
+- A private image to download instead of building one: [DEPLOYMENT.md](DEPLOYMENT.md#published-image). With Docker, `firebase-config.json` is now read from the project folder, so a change needs no new image.
 - Ten built-in checks that run inside the scope.
 - Assessments in the background that survive a restart and can be cancelled.
 - Import of Nuclei, ZAP and SARIF results.

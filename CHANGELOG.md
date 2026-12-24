@@ -6,7 +6,7 @@
 
 - Make a backup and copy it to another host. One migration removes stored integration tokens and settings that nothing used. Another marks open findings that earlier versions recorded without having observed anything as false positives. This cannot be undone without the backup.
 - Docker Compose 2.24.4 or newer is needed. The container now applies migrations itself at every start.
-- Run `npm run preflight`: it checks settings that earlier versions accepted silently, such as an expired scope file.
+- Run `npm run preflight`, or `docker compose exec ishastra node scripts/preflight.mjs` with Docker: the image no longer contains `npm`. It checks settings that earlier versions accepted silently, such as an expired scope file.
 - Review the API keys under **Settings**. Keys never expired, and earlier versions did not say so.
 - Scripts that change a scope (`POST /api/scope`) or decide an approval must send the header `X-MFA-Code` when the workspace has a second factor. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until it has one.
 - The first start encrypts the secrets of the second factor. 4.0.2 cannot read them any more, so update all servers of one database together, and go back only with the backup.
@@ -67,6 +67,11 @@
 
 ### Fixed
 
+- `nuclei`, `nikto` and `sqlmap` called a scan complete although the site was down or had begun to refuse them. IshAstra now compares the page before and after and counts the lost requests. Such a scan is `unreachable` or `incomplete` and cannot confirm a repair.
+- `nikto` listed files that do not exist on sites that answer every address with the same page. These items are dropped.
+- Several people behind one address who watched a scan could lock each other out. The strict limit now counts only actions such as starting a scan.
+- `verify-bundle` called a genuine proof invalid when the value after `--public-key` was not a key. It now says that the key is wrong.
+- The container image no longer contains `npm` and `yarn`, which had known weaknesses, and takes the newest fixes of its system packages.
 - The secret of the second factor was stored without encryption, and a code could be used again for up to 90 seconds.
 - The scope could be changed and an approval given without the second factor.
 - A DNS record that had expired still proved a domain, and a failed check did not say why.

@@ -129,14 +129,14 @@ test('anybody can check a proof of fix with the public key, and a changed or for
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const offline = (value, ...args) => {
     fs.writeFileSync(path.join(dir, 'proof.json'), JSON.stringify(value));
-    const { status: code, stdout } = spawnSync(process.execPath, [path.resolve('bin/ishastra.mjs'), 'verify-bundle', 'proof.json', ...args], {
+    const { status: code, stdout, stderr } = spawnSync(process.execPath, [path.resolve('bin/ishastra.mjs'), 'verify-bundle', 'proof.json', ...args], {
       cwd: dir, encoding: 'utf8', env: { ...process.env, ISHASTRA_BUNDLE_SECRET: '' },
     });
-    return `${code} ${stdout}`;
+    return `${code} ${stdout}${stderr}`;
   };
   assert.match(offline(proof, `--public-key=${publicKey}`), /^0 .*proof of fix: VALID/s);
   assert.match(offline(forged, `--public-key=${publicKey}`), /^1 .*INVALID/s);
-  assert.match(offline(proof, '--public-key=nonsense'), /^1 .*INVALID/s);
+  assert.match(offline(proof, '--public-key=nonsense'), /^2 .*not a public key/s, 'a wrong key says nothing about the proof');
   assert.match(offline(proof), /^1 .*--public-key/s);
 
   site.exposed = true;

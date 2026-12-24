@@ -198,6 +198,13 @@ test('readiness says an unreachable database is not ready, and tells strangers n
   assert.deepEqual(Object.keys(json).filter((key) => /mfa|scope/.test(key)), []);
 });
 
+test('many people can watch a scan from one address, and starting scans stays limited', async (t) => {
+  const { api } = await boot(t, { ISHASTRA_RATE_LIMIT_DISABLED: '0', ISHASTRA_BURST_LIMIT_MAX: '3' });
+  const statuses = async (method, body) => { const all = []; for (let i = 0; i < 5; i += 1) all.push((await api(method, '/api/assess', body)).status); return all; };
+  assert.deepEqual(await statuses('GET'), [200, 200, 200, 200, 200]);
+  assert.deepEqual(await statuses('POST', {}), [400, 400, 400, 429, 429]);
+});
+
 test('health probes are never rate limited, unlike other calls', async (t) => {
   const { api } = await boot(t, { ISHASTRA_RATE_LIMIT_DISABLED: '0', ISHASTRA_RATE_LIMIT_MAX: '3' });
   const statuses = async (path) => {

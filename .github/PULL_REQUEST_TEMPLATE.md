@@ -1,47 +1,15 @@
-## Description
+## Summary
 
-<!-- Describe what this change does and why -->
+<!-- What does this change do, and why? -->
 
-## Type of Change
-
-- [ ] Bug fix
-- [ ] New feature
-- [ ] Breaking change
-- [ ] Documentation update
-- [ ] Refactoring
-- [ ] Performance improvement
-- [ ] Test improvement
-- [ ] CI/CD or release workflow change
-
-## Component(s) Affected
-
-- [ ] API & Scope Gate (`server.js`, `lib/scope_gate.js`)
-- [ ] Assessment Adapters & SARIF (`lib/adapters.js`)
-- [ ] RBAC & Tenant Permissions (`lib/permissions.js`)
-- [ ] Compliance Engine (`lib/compliance.js`)
-- [ ] Security Modules (`lib/mfa.js`, `lib/audit_chain.js`, `lib/ssrf_guard.js`, `lib/rate_limit.js`, `lib/trust_network.js`)
-- [ ] PostgreSQL Schema & Store (`src/db/`, `src/lib/firebase-admin.ts`)
-- [ ] Bilingual SPA Frontend (`public/`)
-- [ ] Runnable Examples (`examples/`)
-- [ ] Automated Tests (`tests/`)
-- [ ] Documentation (`*.md`)
-- [ ] Containers & Workflows (`Dockerfile`, `docker-compose.yml`, `.github/`)
-
-## Verification
+## Checks
 
 - [ ] `npm run lint` passes
-- [ ] `npm test` passes (`node --test tests/*.test.js`)
-- [ ] Manual browser check done for UI changes (EN & नेपाली, light & dark, desktop & mobile)
+- [ ] `npm test` passes
+- [ ] New or changed logic has a test
+- [ ] Commits are signed off (`git commit -s`)
+- [ ] No secrets or `.env` files are included
+- [ ] `CHANGELOG.md` and the affected documents are updated if behavior changed
+- [ ] UI changes were checked in English and Nepali, light and dark, desktop and mobile
 
-## Checklist
-
-- [ ] Commits signed off for the DCO (`git commit -s`)
-- [ ] No secrets, `.env` files, or credentials committed
-- [ ] Dynamic HTML in `public/app.js` is written with the `html` template, which escapes it
-- [ ] Zero disallowed browser dialog calls (`window.alert`, `window.confirm`, `window.prompt`, `window.open`)
-- [ ] `CHANGELOG.md` and the affected documents updated if behavior changed
-- [ ] Security review considered (Scope Gate default-deny, SSRF guard, RBAC bounds, redaction)
-
-## Related Issues
-
-Fixes #<!-- issue number -->
+Fixes #

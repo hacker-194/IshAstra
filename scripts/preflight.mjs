@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
-import { REQUIRED_SQL_VARS, validateProductionConfig } from '../lib/config.js';
+import { REQUIRED_SQL_VARS, sqlSslOptions, validateProductionConfig } from '../lib/config.js';
 import { checkFirebaseDomainConfig } from '../lib/auth_guard.js';
+import { checkScopeGate, loadScopeFromFile, normalizeHostPattern } from '../lib/scope_gate.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -54,13 +55,14 @@ async function main() {
   if (!scopeFile) {
     warn('ISHASTRA_SCOPE_FILE is not set; workspace starts default-deny until scope is approved');
   } else {
-    try {
-      const scope = JSON.parse(fs.readFileSync(path.resolve(ROOT, scopeFile), 'utf-8'));
-      if (!Array.isArray(scope.include) || scope.include.length === 0) fail(`scope file ${scopeFile} has no include hosts`);
-      else ok(`scope file loaded (${scopeFile}, ${scope.include.length} include pattern(s))`);
-    } catch (err) {
-      fail(`scope file ${scopeFile} cannot be read: ${err.message}`);
-    }
+    const { doc } = loadScopeFromFile(ROOT); // says itself why a file cannot be used
+    const include = [doc?.include ?? []].flat();
+    const [host] = include.map((pattern) => normalizeHostPattern(pattern)?.replace('*.', 'www.')).filter(Boolean);
+    const gate = checkScopeGate(`https://${host?.includes(':') ? `[${host}]` : host}:${[doc?.allowed_ports ?? 443].flat()[0]}/`, doc);
+    if (!doc) fail(`scope file ${scopeFile} cannot be read`);
+    else if (!host) fail(`scope file ${scopeFile} names no usable host in "include"`);
+    else if (!gate.allowed) fail(`scope file ${scopeFile} authorizes nothing: ${gate.reason}`);
+    else ok(`scope file loaded (${scopeFile}, ${include.length} include pattern(s)${doc.expires_at ? `, valid until ${doc.expires_at}` : ''})`);
   }
 
   const sqlConfigured = REQUIRED_SQL_VARS.every((k) => String(process.env[k] || '').trim());
@@ -74,6 +76,7 @@ async function main() {
       database: process.env.SQL_DB_NAME,
       user: process.env.SQL_USER,
       password: process.env.SQL_PASSWORD,
+      ssl: sqlSslOptions(),
       connectionTimeoutMillis: 5000,
     });
     try {
@@ -81,14 +84,15 @@ async function main() {
       await client.query('SELECT 1');
       ok('PostgreSQL connection works');
       const tables = ['users', 'workspace_state', 'workspace_records', 'audit_entries', 'revoked_permit_ids'];
-      const res = await client.query(
-        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ANY($1::text[])",
-        [tables],
-      );
-      const found = new Set(res.rows.map((r) => r.table_name));
-      const missing = tables.filter((t) => !found.has(t));
+      const { rows } = await client.query(`
+        SELECT name, to_regclass(name) IS NOT NULL AS found, (
+          SELECT bool_and(has_table_privilege(to_regclass(name), right_name)) FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) AS right_name
+        ) AS usable FROM unnest($1::text[]) AS name`, [tables]);
+      const missing = rows.filter((r) => !r.found).map((r) => r.name);
+      const locked = rows.filter((r) => r.found && !r.usable).map((r) => r.name);
       if (missing.length) fail(`database is missing tables: ${missing.join(', ')} (run npm run db:migrate)`);
-      else ok(`database tables present (${tables.length}/${tables.length})`);
+      if (locked.length) fail(`${process.env.SQL_USER} may not read and write: ${locked.join(', ')} (set SQL_ADMIN_USER and run npm run db:migrate, which grants the rights)`);
+      if (!missing.length && !locked.length) ok(`database tables present and writable (${tables.length})`);
     } catch (err) {
       fail(`PostgreSQL check failed: ${err.message}`);
     } finally {

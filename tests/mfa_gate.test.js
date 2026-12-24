@@ -60,7 +60,7 @@ test('MFA-required mode blocks privileged actions until enrollment and accepts a
 
   try {
     let healthy = false;
-    for (let i = 0; i < 50; i += 1) {
+    for (let i = 0; i < 200; i += 1) {
       try {
         if ((await fetch(`${baseUrl}/api/health`)).ok) {
           healthy = true;

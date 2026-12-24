@@ -176,6 +176,19 @@ curl -sI https://your-domain.example/ | grep -iE 'content-security-policy|x-fram
 7. For upgrades, run `npm run db:migrate` (safe idempotent SQL migrations tracked in `schema_migrations`), deploy the reviewed container digest or commit SHA, and verify `/api/ready` and `/api/audit/verify`.
 8. When `NODE_ENV=production`, `server.js` refuses to start if any required secret, placeholder value, or SQL variable is missing. Run `npm run preflight` after configuring `.env`.
 
+### Lost audit key
+
+`ISHASTRA_AUDIT_HMAC_KEY` seals every audit entry, so it cannot be changed on an existing database: with another value the
+server answers 503 and writes nothing. Put the previous value back. If it is lost, stop the application, take a backup, set
+the old log aside as the database administrator and start again with the new key:
+
+```sql
+CREATE TABLE audit_entries_archive AS TABLE audit_entries;
+TRUNCATE audit_entries;
+```
+
+The archived entries stay readable, but they can no longer be verified.
+
 ## Pilot Smoke Check (PostgreSQL)
 
 After deploying against PostgreSQL, run this check on the pilot host: confirm the schema has 5 tables, confirm production startup succeeds with strong secrets, create a scope, run an assessment, restart the server, and verify the scope, jobs, assets, and audit chain are still present.

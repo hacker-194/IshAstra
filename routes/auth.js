@@ -183,6 +183,9 @@ export function registerAuthRoutes(app, ctx) {
   app.delete('/api/auth/api-keys/:keyId', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, async (req, res) => {
     const record = getVisibleRecord(apiKeys, req, req.params.keyId);
     if (!record) return res.status(404).json({ detail: 'API key not found' });
+    if (!canAssignKeyRole(req.actorRole, normalizeKeyRole(record.role)).allowed) {
+      return res.status(403).json({ detail: `Role '${req.actorRole}' cannot revoke a key with role '${record.role}'` });
+    }
     record.active = false;
     apiKeys.set(record.id, record);
     await appendAudit({ event: 'api_key_revoked', target: req.params.keyId, tenant_id: record.tenant_id, actor: req.tenant.tenant_id });

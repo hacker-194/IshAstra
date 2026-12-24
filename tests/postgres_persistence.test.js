@@ -272,8 +272,6 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
     await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('jobs', 'job_seed', 'admin', $1)", [job]);
     const { api } = await boot(t, env);
     const policy = (await api('POST', '/api/policies', { name: 'Seed policy' })).json.policy_id;
-    const org = `/api/v2/orgs/${(await api('POST', '/api/v2/orgs', { name: 'Seed org' })).json.org_id}`;
-    const member = (await api('GET', `${org}/members`)).json.items[0].membership_id;
     await api('POST', '/api/scope', { include: ['a.example.test'] });
     const permit = (await api('POST', '/api/permits', { tester_name: 'T', hosts: ['a.example.test'], emergency_contact: 'soc@example.test' })).json.id;
     await db.query(`
@@ -291,11 +289,6 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
       ['POST', '/api/auth/api-keys', { name: 'New key' }],
       ['POST', '/api/evidence/generate', { job_id: job.id }],
       ['POST', '/api/ptaas/reviews', { reviewer: 'reviewer@example.test' }],
-      ['POST', '/api/v2/orgs', { name: 'New org' }],
-      ['PATCH', org, { name: 'Renamed org' }],
-      ['POST', `${org}/teams`, { name: 'New team' }],
-      ['DELETE', `${org}/members/${member}`],
-      ['DELETE', org],
       ['POST', `/api/permits/${permit}/revoke`],
       ['POST', '/api/workspace/reset'],
     ]) {

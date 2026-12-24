@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  canAssignRole,
-  hasMinimumRole,
   meetsPlanTier,
-  resolveOrgRole,
 } from '../lib/permissions.js';
 import {
   computeTotpCode,
@@ -16,23 +13,7 @@ import {
 } from '../lib/mfa.js';
 import { formatAuditAsCef, formatAuditAsNdjson } from '../lib/audit_chain.js';
 
-test('RBAC permissions enforce rank hierarchy and prevent privilege escalation', () => {
-  assert.equal(hasMinimumRole('org_admin', 'team_lead'), true);
-  assert.equal(hasMinimumRole('viewer', 'team_member'), false);
-  assert.equal(canAssignRole('team_lead', 'org_admin').allowed, false);
-  assert.equal(canAssignRole('team_lead', 'org_member').allowed, true);
-  assert.equal(canAssignRole('org_admin', 'super_root').allowed, false);
-
-  const memberships = [
-    { org_id: 'org_1', user_id: 'u_lead', role: 'team_lead', status: 'active' },
-    { org_id: 'org_1', user_id: 'u_suspended', role: 'org_admin', status: 'suspended' },
-  ];
-  const tenantsMap = new Map([['admin', { tenant_id: 'admin', admin: true }]]);
-
-  assert.equal(resolveOrgRole(memberships, tenantsMap, 'u_lead', 'org_1'), 'team_lead');
-  assert.equal(resolveOrgRole(memberships, tenantsMap, 'u_suspended', 'org_1'), null);
-  assert.equal(resolveOrgRole(memberships, tenantsMap, 'admin', 'org_1'), 'org_admin');
-
+test('a higher tier includes the lower ones', () => {
   assert.equal(meetsPlanTier('pro', 'standard'), true);
   assert.equal(meetsPlanTier('free', 'pro'), false);
 });

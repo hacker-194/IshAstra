@@ -30,7 +30,6 @@ import { runSafeHeaderProbe, validateExternalUrl, validateWebhookDestination } f
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
 import { registerAuthRoutes } from './routes/auth.js';
-import { registerOrgRoutes } from './routes/orgs.js';
 import { registerComplianceRoutes } from './routes/compliance.js';
 import { registerTrustNetworkRoutes } from './routes/trust_network.js';
 import { registerApprovalRoutes } from './routes/approvals.js';
@@ -65,11 +64,9 @@ import {
   TIER_ORDER,
   getEntitlementsForTier,
   getPermissionsForRole,
-  hasMinimumRole,
   hasPermission,
   meetsPlanTier,
   normalizeKeyRole,
-  resolveOrgRole,
 } from './lib/permissions.js';
 import { closePool, isDatabaseConfigured, pingDatabase } from './src/db/index.ts';
 import {
@@ -318,9 +315,6 @@ function getMfaState(tenantId = DEFAULT_TENANT_ID) {
 const apiKeys = new DbMap('api_keys');
 const tenantScopes = new DbMap('scopes');
 const policies = new DbMap('policies');
-const organizations = new DbMap('organizations');
-const teams = new DbMap('teams');
-const memberships = new DbMap('memberships');
 const jobs = new DbMap('jobs');
 const assets = new DbMap('assets');
 const findings = new DbMap('findings');
@@ -1469,7 +1463,6 @@ if (!process.env.ISHASTRA_NO_LISTEN) {
   }, 1000);
 }
 
-
 const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
@@ -1540,7 +1533,6 @@ app.use(async (req, res, next) => {
   return next();
 });
 
-
 registerAuthRoutes(app, {
   publicFirebaseConfig,
   isDbActive: () => dbActive,
@@ -1564,7 +1556,6 @@ registerAuthRoutes(app, {
   isAdmin,
   sha256Hex,
 });
-
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -1725,7 +1716,6 @@ app.get('/api/overview', requireAuth, async (req, res) => {
   });
 });
 
-
 app.get('/api/scope', requireAuth, (req, res) => {
   const scope = getTenantScope(req);
   if (!scope.doc) {
@@ -1809,7 +1799,6 @@ app.post('/api/scope/check', requireAuth, (req, res) => {
   res.json({ target, ...gate, source: scope.source, workspace_id: scope.tenant_id });
 });
 
-
 app.get('/api/audit', requireAuth, (req, res) => {
   const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
   const q = String(req.query.q || '').trim().toLowerCase();
@@ -1870,7 +1859,6 @@ app.get('/api/audit/export', requireAuth, (req, res) => {
   }
   return res.status(400).json({ detail: 'Unsupported format; use ndjson or cef' });
 });
-
 
 app.get('/api/assess', requireAuth, (req, res) => {
   const stateFilter = String(req.query.state || '').trim().toLowerCase();
@@ -2106,7 +2094,6 @@ app.get('/api/assess/:jobId/ci-summary', requireAuth, (req, res) => {
   res.json(buildCiSummary(job));
 });
 
-
 app.get('/api/assets', requireAuth, (req, res) => {
   const type = String(req.query.asset_type || '').toLowerCase();
   const criticality = String(req.query.criticality || '').toLowerCase();
@@ -2256,7 +2243,6 @@ app.patch('/api/findings/:fingerprint/remediation', requireAuth, async (req, res
   res.json(f);
 });
 
-
 app.get('/api/policies', requireAuth, (req, res) => {
   const items = visibleValues(policies, req);
   res.json({ count: items.length, mode: 'global', items, policies: items });
@@ -2350,7 +2336,6 @@ app.delete('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS
   res.json({ policy_id: req.params.policyId, deleted: true, cancelled_jobs: cancelledJobs });
 });
 
-
 app.get('/api/tenants', requireAuth, (req, res) => {
   const scopeTenants = isAdmin(req) ? Array.from(tenants.values()) : [req.tenant];
   const visibleAssets = visibleValues(assets, req);
@@ -2387,7 +2372,6 @@ app.post('/api/tenants', requireAuth, requireAdmin, async (req, res) => {
   res.status(201).json(rec);
 });
 
-
 app.patch('/api/tenants/:tenantId', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
   const tenant = tenants.get(req.params.tenantId);
   if (!tenant) return res.status(404).json({ detail: 'Workspace not found' });
@@ -2400,46 +2384,6 @@ app.patch('/api/tenants/:tenantId', requireAuth, requireAdmin, requireMfaIfEnfor
   await appendAudit({ event: 'tenant_updated', target: tenant.tenant_id, tier, status, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges(); // also stops the scans of a suspended workspace
   res.json(tenant);
-});
-
-function getOrgRoleForUser(userId, orgId) {
-  return resolveOrgRole(memberships.values(), tenants, userId, orgId);
-}
-
-function getOrgAccess(req, orgId) {
-  const org = organizations.get(orgId);
-  if (!org) return { allowed: false, status: 404, detail: 'Organization not found' };
-  if (isAdmin(req)) return { allowed: true, role: 'org_admin', org };
-  const role = getOrgRoleForUser(req.tenant.tenant_id, orgId);
-  if (!role) return { allowed: false, status: 403, detail: 'Not a member of this organization' };
-  return { allowed: true, role, org };
-}
-
-function requireOrgRole(req, res, orgId, minimumRole) {
-  const access = getOrgAccess(req, orgId);
-  if (!access.allowed) {
-    res.status(access.status).json({ detail: access.detail });
-    return null;
-  }
-  if (minimumRole && !hasMinimumRole(access.role, minimumRole)) {
-    res.status(403).json({ detail: `Role ${access.role} cannot perform this action (requires ${minimumRole})` });
-    return null;
-  }
-  return access;
-}
-
-registerOrgRoutes(app, {
-  requireAuth,
-  isAdmin,
-  organizations,
-  teams,
-  memberships,
-  getOrgAccess,
-  requireOrgRole,
-  slugify,
-  nowEpoch,
-  appendAudit,
-  commitWorkspaceChanges,
 });
 
 registerComplianceRoutes(app, {
@@ -2495,7 +2439,6 @@ registerOpsRoutes(app, {
   errorMonitor,
 });
 
-
 app.get('/api/integrations', requireAuth, requireAdmin, (_req, res) => {
   res.json({ items: Array.from(integrations.values()).map(sanitizeIntegration) });
 });
@@ -2545,7 +2488,6 @@ app.post('/api/integrations/:id/test', requireAuth, requireAdmin, requirePlanTie
   });
 });
 
-
 registerTrustNetworkRoutes(app, {
   requireAuth,
   requirePlanTier,
@@ -2590,9 +2532,6 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
     assets,
     findings,
     policies,
-    organizations,
-    teams,
-    memberships,
     evidenceBundles,
     ptaasReviews,
     passports,
@@ -2616,7 +2555,6 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
 app.use('/api', (_req, res) => {
   res.status(404).json({ detail: 'API endpoint not found' });
 });
-
 
 const INDEX_HTML_TEMPLATE = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
 

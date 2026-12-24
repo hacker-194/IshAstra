@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI summary, SIEM export, and RBAC escalation block', async () => {
+test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI summary and SIEM export', async () => {
   const port = String(3300 + Math.floor(Math.random() * 500));
   const apiKey = 'ishastra_test_integration_key_2026';
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -106,38 +106,6 @@ test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI sum
 
     const auditVerify = await (await fetch(`${baseUrl}/api/audit/verify`, { headers: authHeaders })).json();
     assert.equal(auditVerify.valid, true);
-
-    // 5. RBAC privilege-escalation guard: viewer cannot assign org_admin
-    const org = await (await fetch(`${baseUrl}/api/v2/orgs`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ name: 'Test Org' }),
-    })).json();
-    const member = await (await fetch(`${baseUrl}/api/v2/orgs/${org.org_id}/members`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ user_id: 'regular-user', role: 'viewer' }),
-    })).json();
-    // Create non-admin tenant + tenant-scoped API key & test role escalation block
-    const tnRes = await fetch(`${baseUrl}/api/tenants`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ tenant_id: 'regular-user', display_name: 'Regular User' }),
-    });
-    assert.equal(tnRes.status, 201);
-    const keyRes = await fetch(`${baseUrl}/api/auth/api-keys`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({ name: 'regular-user-key', tenant_id: 'regular-user' }),
-    });
-    assert.equal(keyRes.status, 201);
-    const issuedKey = await keyRes.json();
-    const escalated = await fetch(`${baseUrl}/api/v2/orgs/${org.org_id}/members/${member.membership_id}`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${issuedKey.key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: 'org_admin' }),
-    });
-    assert.equal(escalated.status, 403);
   } finally {
     child.kill('SIGTERM');
     await sleep(100);

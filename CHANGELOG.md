@@ -11,7 +11,6 @@
 - `ISHASTRA_AUDIT_HMAC_KEY` must stay the same. With another key the server refuses to work on an existing audit log.
 - Control bundles signed before still verify, with a note that the wording of the controls has changed since. Trust Passports keep the old tier name in their token until they are refreshed.
 - Findings imported from Nuclei, ZAP or SARIF files get a more precise identity. The first import of the same file creates new entries once.
-
 - Scripts that send `outcome: "verified_fixed"` to `/api/findings/:id/retest` must send no outcome, so that IshAstra checks, or `reported_fixed`.
 
 ### Added
@@ -56,6 +55,7 @@
 - Organizations and teams, the Integrations page, retest credits, and the routes `/api/assessments`, `/remediation`, `/api/evidence/verify/offline` and `/auth/logout`.
 - `scripts/egress-firewall.sh`. If you had applied it, remove its rules:
   `iptables -D OUTPUT -m owner --uid-owner 1000 -j ISHASTRA_EGRESS; iptables -F ISHASTRA_EGRESS; iptables -X ISHASTRA_EGRESS`
+- The compliance self-check endpoint `/api/compliance/verify` and the local pilot-flow demo script.
 - The setting `GOOGLE_APPLICATION_CREDENTIALS`. Google sign-in needs no service account.
 - Example scopes and profiles. [`scope.example.json`](scope.example.json) is the template.
 
@@ -71,7 +71,6 @@
 - Audit entries and records could be lost when the database was briefly unreachable or two servers wrote at the same time.
 - Resolved findings that appear again are opened again.
 - Bikram Sambat dates follow the published Nepali calendar from 2070 to 2083 BS instead of an approximation. Dates outside that range show no Nepali date.
-- The compliance self-check endpoint `/api/compliance/verify` and the local pilot-flow demo script were removed.
 - The public HTTPS stack published port 443 twice and did not start.
 
 ## 4.0.2 (2026-12-18)

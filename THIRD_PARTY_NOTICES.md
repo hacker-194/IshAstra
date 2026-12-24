@@ -15,7 +15,7 @@ IshAstra itself is licensed under the **Apache License 2.0** (see [LICENSE](LICE
 
 CI (`.github/workflows/security.yml`) blocks pull requests that add listed copyleft licenses and warns about others outside a permissive list.
 
-## Container Image
+## Container image
 
 The production `Dockerfile` is built on `node:22-alpine`. Alpine Linux base packages and musl libc are governed by their respective upstream open-source licenses inside `/lib/apk/db/installed` and Alpine repositories.
 

@@ -29,7 +29,5 @@ coverage/
 *.tgz
 .idea/
 .vscode/
-.DS_Store
-
-# Local agent worktrees
 .claude/
+.DS_Store

@@ -77,10 +77,7 @@ test('Server refuses to start in production when required config is missing', as
   assert.match(stderr, /Refusing to start in production/);
 });
 
-test('test switches stop a production start, and TLS to the database is on unless it is switched off', () => {
-  const fault = validateProductionConfig({ ...strongEnv(), ISHASTRA_AUDIT_FAILURE_MODE: 'drop' });
-  assert.ok(fault.errors.some((e) => e.includes('ISHASTRA_AUDIT_FAILURE_MODE')));
-
+test('TLS to the database is on unless it is switched off', () => {
   for (const SQL_SSL of ['', '0', 'false', 'off', 'disable']) assert.equal(sqlSslOptions({ SQL_SSL }), undefined);
   for (const SQL_SSL of ['1', 'true', 'require', 'verify-full']) assert.deepEqual(sqlSslOptions({ SQL_SSL }), { rejectUnauthorized: true });
   for (const flag of ['0', 'false']) assert.deepEqual(sqlSslOptions({ SQL_SSL: '1', SQL_SSL_REJECT_UNAUTHORIZED: flag }), { rejectUnauthorized: false });

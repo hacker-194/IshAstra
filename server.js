@@ -574,16 +574,6 @@ function appendAudit(entry, opts = {}) {
     tenant_id: inferredTenant,
   });
 
-  const failMode = String(process.env.ISHASTRA_AUDIT_FAILURE_MODE || '').trim().toLowerCase();
-  const shouldFailSim = failMode === 'all'
-    || (failMode === 'fail_assessments' && String(record.event || '').startsWith('assessment_'));
-  if (shouldFailSim) {
-    const simErr = new Error(`Audit persistence failed for event ${record.event}`);
-    if (opts.strict) return Promise.reject(simErr);
-    console.error('[Audit] Simulated failure:', simErr.message);
-    return Promise.resolve(lastAuditHash);
-  }
-
   if (!dbActive) {
     const prevHash = lastAuditHash;
     const chainHash = computeChainHash(prevHash, record, AUDIT_HMAC_KEY);

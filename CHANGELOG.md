@@ -57,6 +57,7 @@
 
 ### Removed
 
+- `ISHASTRA_AUDIT_FAILURE_MODE`, a test switch that made the audit log fail. The test now uses a database that really refuses the entry.
 - The mappings to the Nepali cyber security policy, Vietnamese law and India's DPDP rules, and the sandbox pack: their clauses were not taken from an original text. Also the rating word in `/api/posture`.
 - Organizations and teams, the Integrations page, retest credits, and the routes `/api/assessments`, `/remediation`, `/api/evidence/verify/offline` and `/auth/logout`.
 - `scripts/egress-firewall.sh`. If you had applied it, remove its rules:

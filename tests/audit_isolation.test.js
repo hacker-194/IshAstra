@@ -1,22 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { freePort } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function startLocalServer(handler) {
-  return new Promise((resolve) => {
-    const server = http.createServer(handler);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      resolve({ server, port: addr.port, baseUrl: `http://127.0.0.1:${addr.port}` });
-    });
-  });
-}
-
-async function bootServer(extraEnv = {}) {
+async function bootServer() {
   const port = await freePort();
   const apiKey = 'ishastra_audit_failclosed_key_2026!';
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -30,7 +19,6 @@ async function bootServer(extraEnv = {}) {
       SQL_DB_NAME: '',
       SQL_USER: '',
       SQL_PASSWORD: '',
-      ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -50,45 +38,6 @@ async function bootServer(extraEnv = {}) {
   assert.equal(healthy, true, 'Server must start');
   return { child, baseUrl, apiKey };
 }
-
-test('Audit fail-closed: failed audit write aborts assessment with 503 BEFORE any outbound connection', async () => {
-  const targetHits = [];
-  const targetSrv = await startLocalServer((req, res) => {
-    targetHits.push(req.url);
-    res.writeHead(200);
-    res.end('ok');
-  });
-  const { child, baseUrl, apiKey } = await bootServer({
-    ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1',
-    ISHASTRA_AUDIT_FAILURE_MODE: 'fail_assessments',
-  });
-  const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
-
-  try {
-    const scopeRes = await fetch(`${baseUrl}/api/scope`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        program: 'Fail-Closed Audit Scope',
-        include: ['127.0.0.1'],
-        allowed_ports: [targetSrv.port],
-      }),
-    });
-    assert.equal(scopeRes.status, 200);
-
-    const assessRes = await fetch(`${baseUrl}/api/assess`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ target: `${targetSrv.baseUrl}/`, profile: 'quick-evidence' }),
-    });
-    assert.equal(assessRes.status, 503, 'Audit write failure must stop the job with HTTP 503');
-    assert.equal(targetHits.length, 0, 'Target must receive 0 outbound requests when audit logging fails');
-  } finally {
-    child.kill('SIGTERM');
-    targetSrv.server.close();
-    await sleep(100);
-  }
-});
 
 test('Tenant isolation: overview audit_events, audit verify count, compliance pack audit tenant, and reviews', async () => {
   const { child, baseUrl, apiKey } = await bootServer();

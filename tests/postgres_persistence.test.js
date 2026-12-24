@@ -548,6 +548,22 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.equal(await third.scope(), 'later.example.test', 'the file counts only when a server starts');
   });
 
+  it('an assessment that the audit log cannot record sends nothing to the target', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    let visits = 0;
+    const target = await startTarget(t, (_req, res) => { visits += 1; res.end('ok'); });
+    const { api } = await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+    await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+    await db.query(`
+      CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by test'; END $$;
+      CREATE TRIGGER refuse BEFORE INSERT ON audit_entries FOR EACH ROW WHEN (NEW.event LIKE 'assessment%') EXECUTE FUNCTION refuse();`);
+    assert.equal((await api('POST', '/api/assess', { target: target.url })).status, 503);
+    assert.equal(visits, 0);
+    await db.query('DROP TRIGGER refuse ON audit_entries');
+    assert.equal((await api('POST', '/api/assess', { target: target.url })).status, 201);
+    assert.notEqual(visits, 0, 'the target is reached when the log works');
+  });
+
   it('an assessment that breaks is marked failed, not left running', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const target = await startTarget(t);

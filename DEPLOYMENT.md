@@ -35,7 +35,7 @@ npm run preflight                                # without Docker
 
 ## Docker Compose
 
-The [README](README.md#install) has the steps. Good to know:
+The [README](README.md#install) has the steps.
 
 - You need Compose 2.24.4 or newer.
 - The application listens on `127.0.0.1:3000`, the proxy on `127.0.0.1:443`. PostgreSQL is reachable only inside the Compose network.

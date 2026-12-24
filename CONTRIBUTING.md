@@ -33,10 +33,10 @@ The backup test also needs `pg_dump` of the same major version.
 
 ## Rules
 
-- **Scope before network.** Every connection to a target goes through `checkScopeGate()` and the helpers in `lib/ssrf_guard.js`, or through the filtering proxy.
-- **Say only what is known.** A check that did not reach its target is `unreachable`, never `ok`. A control is proven only by current evidence.
-- **Refuse, do not guess.** Invalid input gets a 400 with a sentence that helps. It is not changed silently.
-- **No secrets** in answers, logs or browser storage.
+- Every connection to a target goes through `checkScopeGate()` and the helpers in `lib/ssrf_guard.js`, or through the filtering proxy.
+- A check that did not reach its target is `unreachable`, never `ok`. A control is proven only by current evidence.
+- Invalid input gets a 400 with a sentence that helps. It is not changed silently.
+- Answers, logs and browser storage contain no secrets.
 - In the dashboard write HTML with the `html` template from `public/js/dom.js`, which escapes values. Do not use `window.alert`, `confirm`, `prompt` or `open`. CI checks this.
 - Write the product name `IshAstra`, and cite the NTA byelaw as 2077.
 - A fix comes with a test that failed before.

@@ -4,13 +4,13 @@ IshAstra runs security assessments against systems you are authorized to test, a
 
 Regulators ask for more than a report. Nepal Rastra Bank wants a validation after the fix (Cyber Resilience Guidelines 2023, §§140 and 143), and the Nepal Telecommunications Authority wants vulnerabilities rectified (Byelaw 2077, clauses 54 and 56). Often a vendor runs the system and only writes "fixed" in an e-mail. IshAstra runs the same check again and issues a signed proof that the bank, the vendor, the auditor and the regulator can each check alone.
 
-- **Scope first.** Every target must be inside a written scope: hosts, ports, exclusions and an end date. Without a scope nothing is scanned.
-- **Safe checks.** Ten built-in checks look at headers, exposed files, API descriptions, access control, cookies, open ports and more. They do not change data on the target. `nmap`, `nuclei`, `nikto` and `sqlmap` can be [built in](DEPLOYMENT.md#external-scanners).
-- **Proof of fix.** A finding counts as fixed only when a new check no longer finds it. Anybody can check the signed proof on the page `/verify` or offline with the public key, without an account.
-- **Findings.** Results are deduplicated, tracked until they are fixed, and exported as SARIF. Results of Nuclei, ZAP and SARIF tools can be imported.
-- **Evidence.** Signed evidence bundles and reports, and an audit log in which every entry seals the one before it.
-- **Compliance mapping.** Shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate.
-- **Trust Passports and testing permits.** Signed summaries of a vendor's security practice, and time-limited permits for testers.
+- Nothing is scanned without a written scope: hosts, ports, exclusions and an end date.
+- Ten built-in checks look at headers, exposed files, API descriptions, access control, cookies, open ports and more. They do not change data on the target. `nmap`, `nuclei`, `nikto` and `sqlmap` can be [built in](DEPLOYMENT.md#external-scanners).
+- A finding counts as fixed only when a new check no longer finds it. Anybody can check the signed proof of fix on the page `/verify`, or offline with the public key, without an account.
+- Findings are deduplicated, tracked until they are fixed and exported as SARIF. Results of Nuclei, ZAP and SARIF tools can be imported.
+- Evidence bundles and reports are signed. In the audit log every entry seals the one before it.
+- The compliance mapping shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate.
+- Vendors can hand out a signed summary of their security practice (Trust Passport), and testers get time-limited permits.
 
 The dashboard is in English, with menus in Nepali as well. Everything it does is also available through the HTTP API.
 

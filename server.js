@@ -11,7 +11,7 @@ import {
   COMPLIANCE_FRAMEWORKS,
   evaluateFrameworkCoverage,
 } from './lib/compliance.js';
-import { verifyMfaCode } from './lib/mfa.js';
+import { hasUnsealedSecret, openMfaState, sealMfaState, verifyMfaCode } from './lib/mfa.js';
 import {
   checkScopeGate,
   getAllowedPorts,
@@ -220,6 +220,13 @@ class DbMap extends Map {
   setRaw(key, value) {
     return super.set(key, value);
   }
+  // How a value looks in the database. Collections with secrets replace both.
+  toRow(_key, value) {
+    return value;
+  }
+  fromRow(_key, data) {
+    return data;
+  }
   _change(applyInMemory, writeToDb) {
     changesDuringReload?.push(applyInMemory);
     if (dbActive) trackDbWrite(this._inOrder(writeToDb));
@@ -228,7 +235,7 @@ class DbMap extends Map {
   set(key, value) {
     this._change(
       () => super.set(key, value),
-      () => upsertRecord(this._collection, String(key), value, { tenantId: value?.tenant_id || DEFAULT_TENANT_ID }),
+      () => upsertRecord(this._collection, String(key), this.toRow(String(key), value), { tenantId: value?.tenant_id || DEFAULT_TENANT_ID }),
     );
     return this;
   }
@@ -285,7 +292,15 @@ const scheduleSettings = {
   last_summary: null,
 };
 
-const mfaStates = new DbMap('mfa_states');
+class MfaStates extends DbMap {
+  toRow(tenantId, state) {
+    return sealMfaState(state, tenantId, AUDIT_HMAC_KEY);
+  }
+  fromRow(tenantId, data) {
+    return openMfaState(data, tenantId, AUDIT_HMAC_KEY);
+  }
+}
+const mfaStates = new MfaStates('mfa_states');
 const emptyMfaState = () => ({
   enabled: false,
   pending_secret: null,
@@ -293,6 +308,7 @@ const emptyMfaState = () => ({
   recovery_codes_hashed: [],
   enrolled_at: null,
   last_verified_at: null,
+  last_code_step: 0,
 });
 function getMfaState(tenantId = DEFAULT_TENANT_ID) {
   const key = tenantId || DEFAULT_TENANT_ID;
@@ -457,6 +473,7 @@ async function reloadAuditLog() {
 async function hydrateWorkspaceSnapshot() {
   needsReload = false; // a write that fails from here on asks for another reload
   changesDuringReload = [];
+  const readableSecrets = new Set(); // workspaces whose second factor an earlier release stored without encryption
   try {
     // Writes already sent will be in the snapshot; later ones are collected in changesDuringReload.
     await Promise.all(pendingDbWrites);
@@ -499,10 +516,16 @@ async function hydrateWorkspaceSnapshot() {
     }
 
     // Older releases also kept the admin MFA state here; its workspace_records row wins when both exist.
-    if (stateObj.mfa_state && typeof stateObj.mfa_state === 'object') {
-      mfaStates.setRaw(DEFAULT_TENANT_ID, { ...emptyMfaState(), ...stateObj.mfa_state });
+    const olderMfaState = stateObj.mfa_state;
+    if (olderMfaState && typeof olderMfaState === 'object') {
+      mfaStates.setRaw(DEFAULT_TENANT_ID, { ...emptyMfaState(), ...olderMfaState });
+      if (hasUnsealedSecret(olderMfaState)) readableSecrets.add(DEFAULT_TENANT_ID);
     }
-    for (const row of rows) dbCollections.get(row.collection)?.setRaw(row.recordId, row.data);
+    for (const row of rows) {
+      const collection = dbCollections.get(row.collection);
+      collection?.setRaw(row.recordId, collection.fromRow(row.recordId, row.data));
+      if (collection === mfaStates && hasUnsealedSecret(row.data)) readableSecrets.add(row.recordId);
+    }
     for (const id of revokedIds) revokedPermits.add(id);
     for (const reapply of changesDuringReload) reapply();
 
@@ -517,7 +540,10 @@ async function hydrateWorkspaceSnapshot() {
     changesDuringReload = null;
   }
   await ownDbWrites.run([], async () => { // another instance may have withdrawn an authorization
-    if (await reauthorizeRunningJobs()) await commitWorkspaceChanges();
+    const sealNow = AUDIT_HMAC_KEY ? [...readableSecrets] : [];
+    for (const tenantId of sealNow) mfaStates.set(tenantId, getMfaState(tenantId));
+    if (sealNow.includes(DEFAULT_TENANT_ID)) trackDbWrite(saveState('mfa_state', {}));
+    if (await reauthorizeRunningJobs() || sealNow.length) await commitWorkspaceChanges();
   });
 }
 
@@ -879,7 +905,7 @@ async function passesMfaCheck(req, res) {
   }
   const tenantId = req.tenant.tenant_id;
   const state = getMfaState(tenantId);
-  const { ok, method, retryAfter } = verifyMfaCode(state, code, req.actorId);
+  const { ok, method, retryAfter, reused } = verifyMfaCode(state, code, req.actorId);
   mfaStates.set(tenantId, state);
   if (method !== 'totp') {
     await appendAudit({ event: ok ? 'mfa_recovery_code_used' : 'mfa_code_rejected', target: tenantId, tenant_id: tenantId, actor: tenantId });
@@ -890,7 +916,10 @@ async function passesMfaCheck(req, res) {
     res.set('Retry-After', String(retryAfter));
     res.status(429).json({ detail: `Too many wrong MFA codes. Try again in ${Math.ceil(retryAfter / 60)} minute(s).`, code: 'mfa_locked' });
   } else {
-    res.status(403).json({ detail: 'That MFA code is not valid. Enter the current 6-digit code or an unused recovery code.', code: 'mfa_code_required' });
+    const detail = reused
+      ? 'That MFA code was already used. Wait until your app shows the next one.'
+      : 'That MFA code is not valid. Enter the current 6-digit code or an unused recovery code.';
+    res.status(403).json({ detail, code: 'mfa_code_required' });
   }
   return false;
 }
@@ -1752,7 +1781,7 @@ function readExpiry(raw) {
   return new Date(time).toISOString();
 }
 
-app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), async (req, res) => {
+app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), requireMfaIfEnforced, async (req, res) => {
   const b = req.body || {};
   const include = readHostPatterns(b.include, 'include');
   if (include.length === 0) {
@@ -2381,6 +2410,7 @@ registerComplianceRoutes(app, {
 registerApprovalRoutes(app, {
   requireAuth,
   requirePermission,
+  requireMfaIfEnforced,
   approvals,
   domainVerifications,
   visibleValues,

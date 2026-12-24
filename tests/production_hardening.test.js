@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { boot, startTarget, totpNow } from './helpers/server.js';
+import { boot, startTarget, totpNext, totpNow } from './helpers/server.js';
 
 // A second customer workspace, seen through its own approver key
 async function addWorkspace(api, tenantId) {
@@ -88,15 +88,39 @@ test('MFA cannot be replaced, switched off or guessed with only an API key', asy
   assert.equal((await makeKey(enrolled.json.recovery_codes[0])).status, 201);
   for (const code of [enrolled.json.recovery_codes[0], 'AAAAA-AAAAA', 'text', '']) assert.equal((await makeKey(code)).status, 403);
   for (const code of ['000000', '000000']) await makeKey(code);
-  const locked = await makeKey(totpNow(secret));
+  const locked = await makeKey(totpNext(secret));
   assert.equal(locked.status, 429, 'five wrong codes lock the credential, even for the right code');
   assert.ok(Number(locked.headers.get('retry-after')) > 200);
-  assert.equal((await api('POST', '/api/auth/mfa/disable', { code: totpNow(secret) })).status, 429, 'the lock covers disabling MFA');
-  assert.equal((await makeKey(totpNow(secret), approver.key)).status, 201, 'another credential still works, for example to revoke a stolen key');
+  assert.equal((await api('POST', '/api/auth/mfa/disable', { code: totpNext(secret) })).status, 429, 'the lock covers disabling MFA');
+  const code = totpNext(secret);
+  assert.equal((await makeKey(code, approver.key)).status, 201, 'another credential still works, for example to revoke a stolen key');
+  const again = await makeKey(code, approver.key);
+  assert.deepEqual([again.status, again.json.code], [403, 'mfa_code_required'], 'a code that somebody saw cannot be used a second time');
+  assert.match(again.json.detail, /already used/);
 
   const events = (await api('GET', '/api/audit')).json.audit_logs.map((entry) => entry.event);
   assert.ok(events.includes('mfa_recovery_code_used'));
   assert.ok(events.includes('mfa_code_rejected'));
+});
+
+test('changing the scope and deciding an approval need the second factor', async (t) => {
+  const { api } = await boot(t);
+  const scope = { include: ['a.example.test'], expires_at: new Date(Date.now() + 86_400_000).toISOString() };
+  assert.equal((await api('POST', '/api/scope', scope)).status, 200);
+  const { id } = (await api('POST', '/api/approvals', { approver_email: 'ciso@bank.example' })).json;
+  const { secret } = (await api('POST', '/api/auth/mfa/setup')).json;
+  const { recovery_codes: codes } = (await api('POST', '/api/auth/mfa/enable', { code: totpNow(secret) })).json;
+  const actions = [[`/api/approvals/${id}/decide`, { decision: 'approve' }], ['/api/scope', { ...scope, include: ['b.example.test'] }]];
+  for (const [path, body] of actions) {
+    const refused = await api('POST', path, body);
+    assert.deepEqual([refused.status, refused.json.code], [403, 'mfa_code_required'], path);
+  }
+  assert.equal((await api('GET', `/api/approvals/${id}`)).json.status, 'pending');
+  for (const [i, [path, body]] of actions.entries()) {
+    assert.equal((await api('POST', path, body, { headers: { 'X-MFA-Code': codes[i] } })).status, 200, path);
+  }
+  const revoked = await api('POST', `/api/approvals/${id}/revoke`);
+  assert.equal(revoked.json.status, 'revoked', 'stopping a test never waits for a code');
 });
 
 test('a key for an unknown workspace is refused, not issued for the admin workspace', async (t) => {
@@ -292,6 +316,6 @@ test('only a platform administrator can end the MFA requirement of the platform 
   const { secret } = (await api('POST', '/api/auth/mfa/setup')).json;
   await api('POST', '/api/auth/mfa/enable', { code: totpNow(secret) });
   assert.equal((await api('PATCH', '/api/settings', { mfa_required: true })).status, 200);
-  assert.equal((await api('POST', '/api/auth/mfa/disable', { code: totpNow(secret) }, { key: approver.key })).status, 200);
+  assert.equal((await api('POST', '/api/auth/mfa/disable', { code: totpNext(secret) }, { key: approver.key })).status, 200);
   assert.equal((await api('GET', '/api/settings')).json.mfa_required, true);
 });

@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { Client } from 'pg';
-import { boot, bootServer, startTarget, totpNow, startSignIn } from './helpers/server.js';
+import { boot, bootServer, startTarget, totpNext, totpNow, startSignIn } from './helpers/server.js';
 
 const databaseUrl = process.env.ISHASTRA_TEST_DATABASE_URL;
 
@@ -333,6 +333,30 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
     for (const server of [b, a, b, a, b]) reused.push(await createKey(server, first));
     assert.deepEqual(reused, [403, 403, 403, 403, 429]);
     assert.equal(await createKey(a, second), 429);
+  });
+
+  it('the secret of the second factor is encrypted in the database, also one stored by an earlier release', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const stored = async () => JSON.stringify((await db.query("SELECT data AS row FROM workspace_records WHERE collection = 'mfa_states' UNION ALL SELECT value FROM workspace_state")).rows);
+    const first = await boot(t, env);
+    const { secret } = (await first.api('POST', '/api/auth/mfa/setup')).json;
+    assert.ok(!(await stored()).includes(secret), 'before it is confirmed');
+    await first.api('POST', '/api/auth/mfa/enable', { code: totpNow(secret) });
+    assert.ok(!(await stored()).includes(secret));
+    await first.stop();
+
+    // As releases up to 4.0.2 stored it, in both of the places they used
+    const old = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+    await db.query("UPDATE workspace_records SET data = data || jsonb_build_object('secret', $1::text, 'last_code_step', 0) WHERE collection = 'mfa_states'", [old]);
+    await db.query("INSERT INTO workspace_state (key, value) VALUES ('mfa_state', jsonb_build_object('enabled', true, 'secret', $1::text))", [old]);
+    const { api } = await boot(t, env);
+    assert.equal((await api('GET', '/api/ready')).status, 200);
+    assert.ok(!(await stored()).includes(old));
+    const second = await boot(t, env);
+    const used = totpNext(old);
+    const createKey = (server) => server.api('POST', '/api/auth/api-keys', { name: 'new key' }, { headers: { 'X-MFA-Code': used } });
+    assert.equal((await createKey(second)).status, 201, 'the authenticator app still works');
+    assert.match((await createKey({ api })).json.detail, /already used/, 'a used code is refused by every instance');
   });
 
   it('a key revoked on one instance is refused by the others, however the path is written', async (t) => {

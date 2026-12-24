@@ -9,7 +9,7 @@ import {
 } from './schema.ts';
 
 function sanitizeDbError(context: string, error: unknown): Error {
-  // Drizzle repeats every query parameter in its own message, which would log MFA and integration secrets.
+  // Drizzle repeats every query parameter in its own message, which would log MFA secrets.
   const driverError = ((error as Error)?.cause ?? error) as { code?: string; message?: string };
   console.error(`[DB] ${context} failed: ${driverError?.code || ''} ${driverError?.message || ''}`);
   const safe = new Error('Database operation failed. Please try again later.', { cause: error });

@@ -154,7 +154,7 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
     assert.equal((await fetch(`${baseUrl}/api/workspace/reset`, {
       method: 'POST', headers: headersB, body: '{}',
     })).status, 403);
-    assert.equal((await fetch(`${baseUrl}/api/integrations`, { headers: headersB })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/integrations`, { headers: adminHeaders })).status, 404);
     assert.equal((await fetch(`${baseUrl}/api/partners`, { headers: headersB })).status, 404);
     assert.equal((await fetch(`${baseUrl}/api/rollcalls`, { headers: headersB })).status, 404);
     assert.equal((await fetch(`${baseUrl}/api/licensing/keys`, { headers: adminHeaders })).status, 404);

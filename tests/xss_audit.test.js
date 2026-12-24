@@ -63,3 +63,16 @@ test('public/index.html avoids inline style attributes and keeps script module e
   assert.ok(!/\sstyle="/.test(html), 'public/index.html should not contain inline style attributes');
   assert.ok(html.includes('<script type="module" src="/static/app.js"></script>'));
 });
+
+test('source files contain no legacy brand terms or disallowed browser dialogs', () => {
+  const files = [
+    'server.js',
+    ...fs.readdirSync('lib').map((f) => `lib/${f}`),
+    ...fs.readdirSync('routes').map((f) => `routes/${f}`),
+    ...PUBLIC_FILES,
+  ];
+  const forbidden = /strix|स्ट्रिक्स|byelaw,? 2078|2078 sec 4|window\.(?:alert|confirm|prompt|open)|Ishastra/;
+  for (const rel of files) {
+    assert.ok(!forbidden.test(fs.readFileSync(path.resolve(rel), 'utf8')), `${rel} has a legacy brand term or disallowed dialog`);
+  }
+});

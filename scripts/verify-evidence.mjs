@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { inspect, parseArgs } from 'node:util';
 import '../lib/env.js';
-import { canonicalJson, safeEqual } from '../lib/audit_chain.js';
+import { canonicalJson } from '../lib/audit_chain.js';
 
 const USAGE = `Usage:
   ishastra verify-bundle <bundle.json|token> [--bundle-token <token>] [--secret=<key>]
@@ -42,31 +42,19 @@ function readBundle(input) {
   }
 }
 
-function checkEvidenceBundle(bundle, secret) {
+function describeEvidenceBundle(bundle, secret) {
   const { manifest, members, signature } = bundle;
   if (!manifest || !members) return { problems: ['The bundle needs both "manifest" and "members"'] };
-
-  const problems = [];
-  const expected = crypto.createHmac('sha256', secret).update(canonicalJson(manifest)).digest('hex');
-  if (!signature) problems.push('The bundle has no signature');
-  else if (!safeEqual(signature, expected)) problems.push('The signature does not match the manifest');
-
-  const digests = manifest.member_digests || {};
-  for (const name of new Set([...Object.keys(digests), ...Object.keys(members)])) {
-    if (!Object.hasOwn(digests, name)) problems.push(`Member without a digest: ${inspect(name)}`);
-    else if (!Object.hasOwn(members, name)) problems.push(`Missing member: ${inspect(name)}`);
-    else {
-      const actual = crypto.createHash('sha256').update(String(members[name])).digest('hex');
-      if (typeof members[name] !== 'string' || !safeEqual(actual, digests[name])) problems.push(`Digest mismatch for ${inspect(name)}`);
-    }
-  }
+  const { signatureValid, problems } = checkEvidenceBundle(bundle, (record) => crypto.createHmac('sha256', secret).update(canonicalJson(record)).digest('hex'));
+  if (!signature) problems.unshift('The bundle has no signature');
+  else if (!signatureValid) problems.unshift('The signature does not match the manifest');
 
   const notes = [];
   if (!manifest.compliance_pack_id) notes.push('no compliance pack was chosen for this bundle');
   else if (manifest.legally_reviewed !== true) notes.push('the compliance pack is not legally reviewed');
-  const unsigned = Object.keys(bundle).filter((key) => !['manifest', 'members', 'signature'].includes(key));
+  const unsigned = Object.keys(bundle).filter((key) => !['manifest', 'members', 'signature', ...('tenant_id' in manifest ? ['tenant_id'] : [])].includes(key));
   if (unsigned.length) notes.push(`not covered by the signature: ${unsigned.map((key) => inspect(key)).join(', ')}`);
-  return { problems, notes, signed: manifest };
+  return { problems: problems.map((p) => p.replace(/[^\x20-\x7e]/g, '?')), notes, signed: manifest };
 }
 
 const { values, positionals } = readArgs();
@@ -83,7 +71,7 @@ if (!secret) {
   console.log('INVALID: ISHASTRA_BUNDLE_SECRET is not set, so no signature can be checked');
   process.exit(1);
 }
-const { verifyBundle } = await import('../lib/control_bundle.js'); // reads the secret when it loads
+const { checkEvidenceBundle, verifyBundle } = await import('../lib/control_bundle.js'); // reads the secret when it loads
 
 let ok = true;
 for (const input of inputs) {
@@ -92,7 +80,7 @@ for (const input of inputs) {
   let kind = 'evidence bundle';
   let result;
   if (bundle?.manifest || bundle?.members || bundle?.signature) {
-    result = checkEvidenceBundle(bundle, secret);
+    result = describeEvidenceBundle(bundle, secret);
   } else if (token) {
     kind = 'control bundle';
     const { valid, reason, payload } = verifyBundle(token);

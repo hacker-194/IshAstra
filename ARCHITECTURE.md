@@ -25,8 +25,8 @@ The audit entry is written before the first connection to a target. If it cannot
 | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, `lib/network_guard.js` | Every outgoing connection: address checks, filtering proxy for external scanners, guard inside the process |
 | `lib/scanner.js`, `lib/adapters.js` | The checks, profiles, time limits, SARIF and the CI gate |
 | `lib/findings.js`, `lib/importers.js` | Deduplication, import of Nuclei, ZAP and SARIF |
-| `lib/audit_chain.js`, `lib/control_bundle.js`, `lib/executive_report.js` | Audit log, signatures, reports |
-| `lib/compliance.js`, `lib/regulatory_controls.js`, `compliance_packs/` | Frameworks, clauses and the evidence they need |
+| `lib/audit_chain.js`, `lib/control_bundle.js`, `lib/fix_proof.js`, `lib/executive_report.js` | Audit log, signatures, proof of fix, reports |
+| `lib/compliance.js`, `lib/regulatory_controls.js`, `compliance_packs/` | Frameworks, clauses with their sources, and the evidence they need. The wording of every clause is in `lib/compliance.js`. |
 | `lib/trust_network.js` | Trust Passports and testing permits |
 | `lib/permissions.js`, `lib/auth_guard.js`, `lib/mfa.js` | Roles, plans, allowlist, second factor |
 | `src/db/`, `drizzle/`, `scripts/migrate.mjs` | Tables, storage and migrations |
@@ -64,7 +64,9 @@ Without a database everything is in memory. This is for trying it out; in produc
 
 **Audit log.** Each entry contains the hash of the previous one and is sealed with `ISHASTRA_AUDIT_HMAC_KEY`. Changing, removing or reordering entries breaks the chain. `GET /api/audit/verify` checks it from the first entry; when it is broken, `/api/ready` answers 503 and no control counts as proven. `GET /api/audit/export` returns the latest entries (at most 2,000) for a SIEM, as NDJSON or CEF.
 
-**Signatures** are HMACs with secrets of your installation. Your own server, or whoever has the secret, can verify them; they are not public-key signatures.
+**Signatures** of bundles, reports, passports and permits are HMACs with secrets of your installation: your own server, or whoever has the secret, can verify them. A proof of fix has an Ed25519 signature, which anybody can verify with the public key. That key is derived from `ISHASTRA_BUNDLE_SECRET`.
+
+**Proof of fix.** Each finding remembers the check that found it. **Check the fix** runs the same assessment once more; any later assessment counts too. The finding is fixed and has a proof only when that check ran in full (state `ok`), the target answered with the same HTTP status as before, and the problem was not found. When a later assessment finds the problem again, the finding is open again, and `/verify` says that the proof is no longer current. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
 
 **Retention.** Records are kept until you delete them.
 
@@ -102,6 +104,7 @@ Send `Authorization: Bearer <key>`. If a sensitive action answers 403 with the c
 | `/api/controls`, `/api/posture`, `/api/drift`, `/api/incidents`, `/api/compliance` | Controls, auditor link, incident drafts, frameworks |
 | `/api/passports`, `/api/permits`, `/api/ptaas/reviews` | Passports, permits, independent reviews |
 | `/api/auth/api-keys`, `/api/auth/mfa`, `/api/settings`, `/api/tenants`, `/api/schedules` | Administration |
-| `/api/health`, `/api/ready`, `/api/public/passport/:id` | Public |
+| `/api/findings/:id/retest`, `/api/findings/:id/proof` | Check a finding again, download the proof |
+| `/api/health`, `/api/ready`, `/api/public/passport/:id`, `/api/public/signing-key`, `/api/public/proofs/verify` | Public |
 
 Approvals and domain verification have no page in the dashboard.

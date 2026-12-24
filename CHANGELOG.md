@@ -4,17 +4,22 @@
 
 ### Before you upgrade from 4.0.2
 
-- Make a backup and copy it to another host. A migration removes stored integration tokens and settings that nothing used. This cannot be undone without the backup.
+- Make a backup and copy it to another host. One migration removes stored integration tokens and settings that nothing used. Another marks open findings that earlier versions recorded without having observed anything as false positives. This cannot be undone without the backup.
 - Docker Compose 2.24.4 or newer is needed. The container now applies migrations itself at every start.
 - Run `npm run preflight`: it checks settings that earlier versions accepted silently, such as an expired scope file.
 - Review the API keys under **Settings**. Keys never expired, and earlier versions did not say so.
 - `ISHASTRA_AUDIT_HMAC_KEY` must stay the same. With another key the server refuses to work on an existing audit log.
-- Evidence bundles and control bundles must be exported again where a control definition changed. Trust Passports keep the old tier name in their token until they are refreshed.
+- Control bundles signed before still verify, with a note that the wording of the controls has changed since. Trust Passports keep the old tier name in their token until they are refreshed.
 - Findings imported from Nuclei, ZAP or SARIF files get a more precise identity. The first import of the same file creates new entries once.
+
+- Scripts that send `outcome: "verified_fixed"` to `/api/findings/:id/retest` must send no outcome, so that IshAstra checks, or `reported_fixed`.
 
 ### Added
 
-- Ten built-in checks that run inside the scope, and optional `nmap`, `nuclei`, `nikto` and `sqlmap`.
+- Proof of fix: IshAstra repeats the check that found a problem and signs the result. Anybody can check the proof on `/verify` or offline with the public key.
+- NRB CRG 2023 §§140 and 143 (validation after a fix) as a regulatory control.
+- An image with `nmap`, `nuclei`, `nikto` and `sqlmap` in fixed versions, built with `ISHASTRA_EXTERNAL_SCANNERS=1`.
+- Ten built-in checks that run inside the scope.
 - Assessments in the background that survive a restart and can be cancelled.
 - Import of Nuclei, ZAP and SARIF results.
 - Regulatory controls for NRB CRG 2023 and NTA Byelaw 2077 with signed bundles, a time-limited link for auditors, drift alerts and incident report drafts.
@@ -29,6 +34,10 @@
 
 ### Changed
 
+- A finding that somebody only reported as fixed no longer counts for a control. A new check must confirm it.
+- Each clause was compared with the text of the regulation, and every framework links its source. The report to NTA (clause 53) and the audit by a designated auditor (clause 55) are never shown as proven, because IshAstra cannot see them.
+- An evidence bundle names the country of the chosen framework. It used to say Nepal for all of them. An unknown `framework_id` answers 404.
+- Incident report drafts have the number `DRAFT-…` instead of `NRB-INC-…`.
 - The dashboard was rebuilt. It shows only what the server knows, works on phones and with the keyboard, and has a dark theme.
 - Reports, controls and passports use only current evidence of the own workspace. An unproven control says what it still needs.
 - A Trust Passport separates the controls IshAstra checks itself (scope and a recent assessment) from the controls the organization reports.
@@ -43,6 +52,7 @@
 
 ### Removed
 
+- The mappings to the Nepali cyber security policy, Vietnamese law and India's DPDP rules, and the sandbox pack: their clauses were not taken from an original text. Also the rating word in `/api/posture`.
 - Organizations and teams, the Integrations page, retest credits, and the routes `/api/assessments`, `/remediation`, `/api/evidence/verify/offline` and `/auth/logout`.
 - `scripts/egress-firewall.sh`. If you had applied it, remove its rules:
   `iptables -D OUTPUT -m owner --uid-owner 1000 -j ISHASTRA_EGRESS; iptables -F ISHASTRA_EGRESS; iptables -X ISHASTRA_EGRESS`

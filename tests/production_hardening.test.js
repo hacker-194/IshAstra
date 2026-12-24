@@ -32,6 +32,7 @@ test('viewer keys cannot change anything on any route', async (t) => {
     '/api/evidence/verify',
     '/api/passports/verify',
     '/api/permits/verify',
+    '/api/public/proofs/verify',
     '/api/reports/executive/verify',
     '/api/scope/check',
   ], 'only calls that compute an answer');

@@ -110,6 +110,18 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
     assert.match(await preflight(), /\[ok\] database tables/);
   });
 
+  it('an upgrade withdraws findings that nothing had observed, and only those', async (t) => {
+    const { db } = await createScratchDatabase(t);
+    const invented = 'Cloud Data Residency & Key Management Posture Check';
+    const rows = { real: ['Exposed Git', 'open'], filler: [invented, 'open'], accepted: [invented, 'risk_accepted'] };
+    for (const [id, [title, status]] of Object.entries(rows)) {
+      await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('findings', $1, 'admin', $2)", [id, { title, status, owner: 'Asha' }]);
+    }
+    await db.query(readFileSync('drizzle/0003_withdraw_invented_findings.sql', 'utf8'));
+    const { rows: after } = await db.query("SELECT record_id, data->>'status' AS status, data->>'owner' AS owner FROM workspace_records ORDER BY 1");
+    assert.deepEqual(after.map((r) => [r.record_id, r.status, r.owner]), [['accepted', 'risk_accepted', 'Asha'], ['filler', 'false_positive', 'Asha'], ['real', 'open', 'Asha']]);
+  });
+
   it('a backup is complete, private and restorable, with the settings of .env', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const [tools] = /\d+/.exec(spawnSync('pg_dump', ['--version'], { encoding: 'utf8' }).stdout ?? '') ?? [];

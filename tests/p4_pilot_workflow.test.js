@@ -110,8 +110,8 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.match(imported.json.items[0].evidence_hash, /^[a-f0-9]{64}$/);
 
     const retest = await api('POST', `/api/findings/${encodeURIComponent(fp)}/retest`, {
-      outcome: 'verified_fixed',
-      note: 'Verified CSP header added on local fixture',
+      outcome: 'reported_fixed',
+      note: 'CSP header added on local fixture',
       evidence: 'Content-Security-Policy: default-src self',
     });
     assert.equal(retest.status, 200);

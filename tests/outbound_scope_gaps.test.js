@@ -6,6 +6,7 @@ import { checkScopeGate } from '../lib/scope_gate.js';
 import { validateWebhookDestination } from '../lib/ssrf_guard.js';
 import { ADAPTER_LIST } from '../lib/adapters.js';
 import { runAdapterScan } from '../lib/scanner.js';
+import { freePort } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PUBLIC_DNS = async () => [{ address: '93.184.216.34', family: 4 }];
@@ -21,7 +22,7 @@ function startLocalServer(handler) {
 }
 
 async function bootTestServer(extraEnv = {}) {
-  const port = String(4300 + Math.floor(Math.random() * 500));
+  const port = await freePort();
   const apiKey = 'ishastra_gap_test_admin_key_2026_!#';
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn('./node_modules/.bin/tsx', ['server.js'], {

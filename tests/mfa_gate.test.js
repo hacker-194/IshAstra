@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { freePort } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -38,7 +39,7 @@ function totp(secret) {
 }
 
 test('MFA-required mode blocks privileged actions until enrollment and accepts a valid TOTP code', async () => {
-  const port = String(3900 + Math.floor(Math.random() * 300));
+  const port = await freePort();
   const apiKey = 'ishastra_test_mfa_gate_key_2026';
   const baseUrl = `http://127.0.0.1:${port}`;
 

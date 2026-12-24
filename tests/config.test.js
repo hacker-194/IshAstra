@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { REQUIRED_SECRETS, REQUIRED_SQL_VARS, sqlSslOptions, validateProductionConfig } from '../lib/config.js';
+import { freePort } from './helpers/server.js';
 
 function strongEnv() {
   const env = { ...process.env, NODE_ENV: 'production', ISHASTRA_ALLOWED_DOMAINS: 'pilot.example.com' };
@@ -41,7 +42,7 @@ test('Production config validation rejects missing secrets and in-memory storage
 });
 
 test('Server refuses to start in production when required config is missing', async () => {
-  const port = String(4100 + Math.floor(Math.random() * 300));
+  const port = await freePort();
   const child = spawn('./node_modules/.bin/tsx', ['server.js'], {
     env: {
       ...process.env,

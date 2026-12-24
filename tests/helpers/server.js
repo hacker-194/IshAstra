@@ -8,6 +8,15 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const totpNow = (secret) => computeTotpCode(secret, Math.floor(Date.now() / 30_000));
 
+// A port that the system chose. Random ones collided when tests ran at the same time.
+export async function freePort() {
+  const server = http.createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return String(port);
+}
+
 // Serves `handler` on a free local port; scans may reach it with ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE=1.
 export async function startTarget(t, handler = (_req, res) => res.end('ok')) {
   const target = http.createServer(handler);

@@ -344,7 +344,7 @@ const errorMonitor = createErrorMonitor({
 });
 
 const QUEUE_FILE_PATH = dbActive ? null : resolveQueueFilePath();
-const runningJobs = new Map(); // job id -> { controller, scopeDoc } of the scans of this instance
+const runningJobs = new Map(); // job id -> { controller, scopeDoc, scanned } of the scans of this instance
 
 function evictOldestAuditEntryIfNeeded() {
   while (auditLogs.length > AUDIT_MEMORY_LIMIT) {
@@ -1072,10 +1072,10 @@ function recordDenial(tenantId, target, { reason, code }, details = {}) {
 /** Stops the scans of this instance that lost their authorization and returns their number; the others follow a narrowed scope. */
 async function reauthorizeRunningJobs() {
   let stopped = 0;
-  for (const [jobId, { controller, scopeDoc }] of runningJobs) {
+  for (const [jobId, { controller, scopeDoc, scanned }] of runningJobs) {
     const job = jobs.get(jobId);
     const stop = (reason) => controller.abort(new DOMException(reason, 'AbortError'));
-    if (controller.signal.aborted) continue;
+    if (scanned || controller.signal.aborted) continue;
     if (!job) stop('The workspace was reset.');
     else if (job.state === 'cancelled') stop(job.verdict);
     if (!['queued', 'running'].includes(job?.state)) continue;
@@ -1190,6 +1190,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   const latest = jobs.get(jobId);
   if (!latest) return { job: { ...runningJob, state: 'cancelled', verdict: 'The workspace was reset.' }, chainHash: null };
   const wasCancelled = signal.aborted || latest.state === 'cancelled';
+  runningJobs.get(jobId).scanned = true; // too late to stop it: only its result is still being recorded
 
   const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe, ADAPTER_LIST, scan.runs);
   const jobFindings = wasCancelled
@@ -1222,7 +1223,6 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   job.fixed = wasCancelled ? [] : findFixed(job).map(({ fingerprint, title }) => ({ fingerprint, title }));
   if (job.fixed.length) job.verdict += ` ${job.fixed.length} earlier finding(s) fixed.`;
   if (job.retest_of && !wasCancelled) job.verdict = `${describeRetest(job)} ${job.verdict}`;
-  jobs.set(jobId, job);
 
   if (!wasCancelled) {
     const existing = findAsset(tenantId, targetClean);
@@ -1274,6 +1274,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     }
     recordFixes(job, chainHash);
   }
+  if (jobs.has(jobId)) jobs.set(jobId, job); // together with its fixes, and not after a reset of the workspace
   await commitWorkspaceChanges();
 
   return { job, chainHash };
@@ -2078,8 +2079,9 @@ app.post('/api/assess', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), 
 app.post('/api/assess/:jobId/cancel', requireAuth, async (req, res) => {
   const job = getVisibleRecord(jobs, req, req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
-  if (!['queued', 'running'].includes(job.state)) {
-    return res.status(409).json({ detail: `This assessment is already ${job.state}` });
+  const scanned = runningJobs.get(job.id)?.scanned;
+  if (scanned || !['queued', 'running'].includes(job.state)) {
+    return res.status(409).json({ detail: `This assessment is already ${scanned ? 'finished' : job.state}` });
   }
   finishJob(job, 'cancelled', 'Assessment cancelled by operator request.');
   await reauthorizeRunningJobs(); // stops it at once

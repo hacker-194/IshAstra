@@ -478,6 +478,36 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
     assert.match(stopped.verdict, /outside authorized scope/);
   });
 
+  it('an assessment is finished only when its fixes are recorded, however slow the database is', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const { api } = await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+    let exposed = true;
+    const target = await startTarget(t, async (req, res) => {
+      // Nothing can be added to the audit log until this test allows it
+      if (!exposed) await db.query('BEGIN; LOCK TABLE audit_entries IN SHARE ROW EXCLUSIVE MODE').catch(() => {});
+      const leak = exposed && req.url === '/.git/HEAD';
+      res.writeHead(leak || req.url === '/' ? 200 : 404, { 'content-type': 'text/plain' });
+      res.end(leak ? 'ref: refs/heads/main\n' : 'hello');
+    });
+    await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+    const { json: first } = await api('POST', '/api/assess', { target: target.url });
+    const url = `/api/findings/${first.findings.find((f) => f.title.includes('/.git/HEAD')).fingerprint}`;
+
+    exposed = false;
+    const { json: { id } } = await api('POST', `${url}/retest`);
+    const waiting = `SELECT 1 FROM pg_locks JOIN pg_database d ON d.oid = database
+      WHERE datname = current_database() AND NOT granted AND relation = 'audit_entries'::regclass`;
+    while (!(await db.query(waiting)).rowCount) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal((await api('GET', `/api/assess/${id}`)).json.state, 'running');
+    assert.equal((await api('POST', `/api/assess/${id}/cancel`)).status, 409, 'its result is already being recorded');
+
+    await db.query('COMMIT');
+    let job;
+    do ({ json: job } = await api('GET', `/api/assess/${id}`)); while (job.state === 'running');
+    assert.match(job.verdict, /^Fixed/);
+    assert.equal((await api('GET', `${url}/proof`)).status, 200, 'the proof is there as soon as the assessment is finished');
+  });
+
   it('an edited scope file replaces the stored scope, an unchanged one does not', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-scope-'));

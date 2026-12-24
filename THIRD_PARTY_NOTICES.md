@@ -13,7 +13,7 @@ IshAstra itself is licensed under the **Apache License 2.0** (see [LICENSE](LICE
 | `tsx` | Node.js TypeScript/ESM execution runtime | MIT |
 | `@types/pg` | TypeScript definitions for `pg` | MIT |
 
-CI checks production dependencies in `.github/workflows/security.yml` to verify permissive license compatibility.
+CI (`.github/workflows/security.yml`) blocks pull requests that add listed copyleft licenses and warns about others outside a permissive list.
 
 ## Container Image
 

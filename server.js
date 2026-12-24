@@ -1,6 +1,7 @@
 import './lib/env.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { STATUS_CODES } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -98,7 +99,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const PORT = Number(process.env.PORT || 3000); // 0 lets the system choose one
 const HOST = '0.0.0.0';
-const APP_VERSION = '4.0.2';
+const { version: APP_VERSION } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const STARTED_AT = Date.now();
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",

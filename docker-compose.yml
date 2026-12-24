@@ -34,7 +34,7 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: ishastra-app
-    image: ishastra:4.0.2
+    image: ishastra
     logging: *logging
     depends_on:
       postgres:
@@ -61,7 +61,6 @@ services:
       ISHASTRA_ERROR_WEBHOOK_URL: ${ISHASTRA_ERROR_WEBHOOK_URL:-}
       ISHASTRA_RATE_LIMIT_MAX: ${ISHASTRA_RATE_LIMIT_MAX:-}
       ISHASTRA_BURST_LIMIT_MAX: ${ISHASTRA_BURST_LIMIT_MAX:-}
-      GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:-}
       SQL_HOST: ${SQL_HOST:-postgres}
       SQL_PORT: ${SQL_PORT:-5432}
       SQL_DB_NAME: ${SQL_DB_NAME:-ishastra}

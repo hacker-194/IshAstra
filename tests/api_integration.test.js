@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -102,7 +103,7 @@ test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI sum
     const cefRes = await fetch(`${baseUrl}/api/audit/export?format=cef`, { headers: authHeaders });
     assert.equal(cefRes.status, 200);
     const cefText = await cefRes.text();
-    assert.ok(cefText.includes('CEF:0|IshAstra|Platform|4.0.2|'));
+    assert.ok(cefText.includes(`CEF:0|IshAstra|Platform|${JSON.parse(readFileSync('package.json', 'utf8')).version}|`));
 
     const auditVerify = await (await fetch(`${baseUrl}/api/audit/verify`, { headers: authHeaders })).json();
     assert.equal(auditVerify.valid, true);

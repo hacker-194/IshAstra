@@ -1,60 +1,74 @@
 # IshAstra
 
-Self-contained, Docker-deployable security and trust assessment platform for authorized targets.
+IshAstra runs security assessments against systems you are authorized to test, and keeps the evidence.
 
-This repo is configured for a supervised pilot deploy with a local TLS reverse proxy
-and PostgreSQL-backed audit trail. It is not yet a public production deployment.
+- **Scope first.** Every target must be inside a written scope: hosts, ports, exclusions and an end date. Without a scope nothing is scanned.
+- **Safe checks.** Ten built-in checks look at headers, exposed files, API descriptions, access control, cookies, open ports and more. They do not change data on the target. `nmap`, `nuclei`, `nikto` and `sqlmap` can be added.
+- **Findings.** Results are deduplicated, tracked until they are fixed, and exported as SARIF. Results of Nuclei, ZAP and SARIF tools can be imported.
+- **Evidence.** Signed evidence bundles and reports, and an audit log in which every entry seals the one before it.
+- **Compliance mapping.** Shows which evidence you have for clauses of NRB Cyber Resilience Guidelines 2023, NTA Byelaw 2077 and other Asian frameworks. This is information for your compliance officer, not a certificate.
+- **Trust Passports and testing permits.** Signed summaries of a vendor's security practice, and time-limited permits for testers.
 
-## What is wired in this version
+The dashboard is in English, with menus in Nepali as well. Everything it does is also available through the HTTP API.
 
-- Docker Compose stack: PostgreSQL 16, IshAstra app on Node 22 Alpine, Caddy TLS
-  reverse proxy.
-- Local TLS with Caddy `tls internal` for `https://localhost`.
-- `.env` filled with placeholder operational secrets and DB wiring.
-- Database migration applied, API health/ready/compliance/audit verified through
-  the Caddy proxy.
-- Security headers served from the app and preserved through the proxy.
+> IshAstra is beta software and has not been audited by a third party. [CLAIMS.md](CLAIMS.md) lists what it proves and what it does not.
 
-## Listener binding
+## Try it
 
-- App: `127.0.0.1:3000`
-- Caddy TLS: `127.0.0.1:443`
-- PostgreSQL internal only on the compose network
-
-## Smoke test
+You need Node.js 22 or newer. The demo starts a server and a test target on your computer, scans the target, shows that a second one outside the scope is refused, and verifies the signed evidence. It needs no database or account.
 
 ```bash
- docker compose up -d
- docker compose exec ishastra npm run db:migrate
- curl -fsSk https://localhost/api/health
- curl -fsSk https://localhost/api/ready
- curl -fsSk -H "Authorization: Bearer $(awk -F= '/^ISHASTRA_API_KEY=/{print $2}' .env)" \
-      https://localhost/api/compliance/verify
- curl -fsSk -H "Authorization: Bearer $(awk -F= '/^ISHASTRA_API_KEY=/{print $2}' .env)" \
-      https://localhost/api/audit/verify
+git clone https://github.com/hacker-194/IshAstra.git
+cd IshAstra
+npm ci
+npm run demo
 ```
 
-## To go from pilot to public production
+To look at the dashboard, run `npm run dev` and open <http://127.0.0.1:3000>. Data is kept in memory and is gone when you stop it.
 
-- Real owned domain with DNS and inbound ports 80/443.
-- Use the production overlay for automatic public TLS:
-  `ISHASTRA_DOMAIN=security.example.com docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build`
-- Configure scope file, allowed emails/domains, approval gates, and `ISHASTRA_BASE_URL`.
-- Rotate all placeholder secrets.
-- Enable MFA and configure the real OAuth/email allowlist you use.
-- Set up off-host backups, restore testing, and monitoring.
-- Complete the independent penetration test before handling regulated production data.
+## Install
 
-See [DEPLOYMENT.md](DEPLOYMENT.md#public-production-tls-deployment) for the full steps.
+You need Docker with Compose 2.24.4 or newer.
 
-## Environment
+1. Create the settings file and fill in random secrets:
 
-See `.env.example` for the template. `.env` is gitignored and filled locally.
+   ```bash
+   cp .env.example .env
+   chmod 600 .env
+   for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHASTRA_PASSPORT_SECRET SQL_PASSWORD; do
+     sed -i "s/^$name=.*/$name=$(openssl rand -hex 32)/" .env
+   done
+   ```
 
-## Remote
+2. Set `ISHASTRA_ALLOWED_DOMAINS` or `ISHASTRA_ALLOWED_EMAILS` in `.env`: who may sign in with Google.
 
-Remote origin: `https://github.com/hacker-194/IshAstra.git`
-Branch: `main`
+3. Start the database, the application and the HTTPS proxy:
 
-This session's push to GitHub was not completed because there is no authorized
-GitHub access from the environment that built the stack.
+   ```bash
+   docker compose up -d --build
+   curl -fsS http://127.0.0.1:3000/api/ready
+   ```
+
+4. Open <https://localhost> (the browser warns about the local certificate) or <http://127.0.0.1:3000>, and sign in with the value of `ISHASTRA_API_KEY`.
+
+5. Record a scope on the **Scope** page. Then start the first assessment.
+
+[DEPLOYMENT.md](DEPLOYMENT.md) covers a public server with a real certificate, Google sign-in, backups, upgrades and the go-live checklist.
+
+## Documentation
+
+| Document | Content |
+|---|---|
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Installing, operating, backing up, upgrading |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How it works, roles, API, limits |
+| [CLAIMS.md](CLAIMS.md) | What IshAstra proves and what it does not |
+| [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
+| [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) | You need the owner's permission for every target |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Development and pull requests |
+| [CHANGELOG.md](CHANGELOG.md) | Changes, and what to do when you upgrade |
+| [SUPPORT.md](SUPPORT.md) | Where to ask |
+| [docs/legal/privacy.md](docs/legal/privacy.md) | Which data the server holds |
+
+## License
+
+[Apache License 2.0](LICENSE)

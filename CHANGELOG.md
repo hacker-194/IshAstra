@@ -68,6 +68,8 @@
 
 ### Fixed
 
+- Any number of external scanners could run at once and use up the memory of the server. Now two run at a time and the others wait.
+- A release that was started by hand could replace the files of a published version with the newest code of `main`. It now publishes the chosen tag only, after all tests have passed, the database tests included.
 - Without Docker, `NODE_EXTRA_CA_CERTS` in `.env` had no effect, so a database with a private certificate, such as Supabase, was refused.
 - `nuclei`, `nikto` and `sqlmap` called a scan complete although the site was down or had begun to refuse them. IshAstra now compares the page before and after and counts the lost requests. Such a scan is `unreachable` or `incomplete` and cannot confirm a repair.
 - `nikto` listed files that do not exist on sites that answer every address with the same page. These items are dropped.

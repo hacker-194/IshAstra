@@ -3,22 +3,48 @@ name: CI
 on:
   push:
     branches: [main, "release/*"]
-    tags: ["v*"]
   pull_request:
     branches: [main, "release/*"]
   workflow_dispatch:
+  workflow_call: # release.yml publishes only what passes here
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  lint-and-hygiene:
-    name: Lint, Docs, DCO & Tests
+  sign-off:
+    name: DCO sign-off
+    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          fetch-depth: 0
+
+      - name: Check DCO sign-off on pull requests
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -uo pipefail
+          status=0
+          while read -r sha; do
+            if ! git log -1 --format=%B "$sha" | grep -Eq '^Signed-off-by: .+ <.+@.+>$'; then
+              subject=$(git log -1 --format=%s "$sha")
+              echo "::error::commit $sha is missing a Signed-off-by line: $subject"
+              status=1
+            fi
+          done < <(git rev-list "$BASE_SHA..$HEAD_SHA")
+          exit "$status"
+
+  lint-and-hygiene:
+    name: Lint, Docs & Tests
+    runs-on: ubuntu-24.04 # has the client tools of PostgreSQL 16, which the backup tests need
     timeout-minutes: 10
     services:
       postgres:
@@ -34,8 +60,6 @@ jobs:
           - 5432:5432
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-        with:
-          fetch-depth: 0
 
       - name: Refuse tracked secrets and runtime state
         run: |
@@ -46,23 +70,6 @@ jobs:
             echo "$offenders"
             exit 1
           fi
-
-      - name: Check DCO sign-off on pull requests
-        if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -uo pipefail
-          status=0
-          while read -r sha; do
-            if ! git log -1 --format=%B "$sha" | grep -Eq '^Signed-off-by: .+ <.+@.+>$'; then
-              subject=$(git log -1 --format=%s "$sha")
-              echo "::error::commit $sha is missing a Signed-off-by line: $subject"
-              status=1
-            fi
-          done < <(git rev-list "$BASE_SHA..$HEAD_SHA")
-          exit "$status"
 
       - name: Verify required root documentation files
         run: |
@@ -87,5 +94,6 @@ jobs:
           set -euo pipefail
           npm run lint
           for script in scripts/*.sh examples/*.sh; do bash -n "$script"; done
-          npm test
+          npm test | tee test.log
+          grep -Eq '^(#|ℹ) skipped 0$' test.log || { echo "::error::Some tests were skipped. Search the log for SKIP."; exit 1; }
 

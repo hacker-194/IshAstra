@@ -117,6 +117,7 @@ Run `npm start` under a service manager that restarts it. After an unexpected er
 `nmap`, `nuclei`, `nikto` and `sqlmap` are off by default. With Docker, set `ISHASTRA_EXTERNAL_SCANNERS=1` in `.env` and build again with `docker compose up -d --build`. That installs fixed versions and makes the image about 450 MB larger. Without Docker, install the programs yourself.
 
 - They send thousands of requests. On a small test website `nikto` sent about 4,000, and `nuclei` about 10,000 in four minutes, using about 430 MB of memory. Agree on a time with the owner of the target.
+- Each server runs at most two of these programs at once. Other scans wait for their turn, so many scans started together take longer.
 - When approvals are required, `nuclei`, `nikto` and `sqlmap` need one that includes the method `POST`. Requests that can change files, such as `PUT` and `DELETE`, are refused unless the approval names them.
 - IshAstra gives them only targets inside the scope and sends their web traffic, also to HTTPS sites, through its own filtering proxy. It cannot control every connection such a program opens. Run them on a host whose firewall allows only what you need.
 - Read their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before you pass the image on or offer it as a service.

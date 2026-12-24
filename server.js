@@ -1138,7 +1138,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     state: 'running',
     attempt: Number(existing.attempt || 0) + 1,
     updated_at: nowEpoch(),
-    verdict: 'Assessment scan running under enforced Scope Gate...',
+    verdict: 'The scan is running.',
   };
   jobs.set(jobId, runningJob);
   if (dbActive) await flushDbWrites();
@@ -1260,7 +1260,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
         tenant_id: tenantId,
       });
     } catch {
-      throw httpError(503, 'Audit ledger write failed after assessment; integrity gate tripped.');
+      throw httpError(503, 'The audit log could not record the result, so this assessment failed.');
     }
     recordFixes(job, chainHash);
   }
@@ -1323,7 +1323,7 @@ async function executeAssessmentCore({
   const id = `job_${crypto.randomBytes(6).toString('hex')}`;
   const adapterIds = PROFILES[profile];
 
-  // Record start/queue fail-closed BEFORE creating outbound work
+  // Without this entry in the audit log nothing is sent to the target
   let startHash;
   try {
     startHash = await appendAuditStrict({
@@ -1337,7 +1337,7 @@ async function executeAssessmentCore({
       tenant_id: tenantId,
     });
   } catch {
-    throw httpError(503, 'Audit logging unavailable; assessment refused fail-closed before outbound connection.');
+    throw httpError(503, 'The audit log is not available, so the assessment was not started.');
   }
 
   const created = nowEpoch();
@@ -1355,7 +1355,7 @@ async function executeAssessmentCore({
     trigger,
     retest_of: retestOf,
     scope_snapshot: auth.scopeDoc,
-    verdict: 'Assessment queued under enforced Scope Gate.',
+    verdict: 'Waiting to start.',
     http_probe: null,
     findings: [],
     coverage: { ok: 0, total: adapterIds.length, adapters: [] },
@@ -1413,7 +1413,7 @@ async function resumeDurableJobsOnStartup() {
         tenant_id: tenantId,
       });
     } catch {
-      finishJob(job, 'failed', 'Refused restart recovery fail-closed: audit ledger unavailable.');
+      finishJob(job, 'failed', 'Not resumed after a restart: the audit log is not available.');
       continue;
     }
     runAssessmentInBackground({ jobId: job.id, trigger: job.trigger || 'manual' });
@@ -1737,7 +1737,7 @@ app.get('/api/scope', requireAuth, (req, res) => {
       mode: 'workspace',
       workspace_id: scope.tenant_id,
       source: scope.source,
-      detail: 'no authorized scope — every scan and probe is refused',
+      detail: 'No scope is recorded, so every scan is refused.',
     });
   }
   const d = scope.doc;
@@ -2054,8 +2054,8 @@ app.post('/api/reports/executive/verify', requireAuth, (req, res) => {
     algorithm: 'HMAC-SHA256',
     checked_at: new Date().toISOString(),
     detail: valid
-      ? 'Executive report signature verified cleanly (canonical HMAC-SHA256 match).'
-      : 'TAMPERED: executive report HMAC-SHA256 signature mismatch.',
+      ? 'The signature of the report is valid.'
+      : 'TAMPERED: the signature does not match the report.',
   });
 });
 

@@ -43,6 +43,26 @@ The [README](README.md#install) has the steps.
 - It runs as an ordinary user with a read-only file system. `./secrets` is available as `/app/secrets`, for example for a scope file or the certificate of a private authority.
 - To use your own PostgreSQL (15 or newer), set `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER` and `SQL_PASSWORD`. Set `SQL_SSL=1` when it is on another host. The server certificate is checked; for a private authority set `NODE_EXTRA_CA_CERTS=/app/secrets/ca.pem`, or without Docker the path of the file on this computer.
 
+### Published image
+
+`ghcr.io/hacker-194/ishastra-server` saves you the build. The Release workflow publishes it after it has started the image, scanned with it and found no critical weakness that has a fix. The version `edge` is for trying out the newest code. Releases after 4.0.2 have their number, for example `:4.1.0`; use a number on a real server.
+
+The package is private. The owner gives access under **Package settings → Manage access**. To download it you need a GitHub token (classic) with the right `read:packages`.
+
+1. Copy the project folder to the server and follow steps 1 and 2 of the [README](README.md#install).
+2. Set `ISHASTRA_IMAGE=ghcr.io/hacker-194/ishastra-server:edge` in `.env`.
+3. Download and start it. With the token as the password:
+
+   ```bash
+   docker login ghcr.io -u <GitHub user>
+   docker compose pull ishastra
+   docker compose up -d --no-build
+   ```
+
+For a public server add the two `-f` options of [Public server](#public-server) to both `docker compose` commands. Wherever this guide says `--build`, use `pull` and `--no-build` instead.
+
+`scripts/test-image.sh <image>` tests an image on a computer where IshAstra is not running.
+
 ### Supabase as the database
 
 IshAstra uses Supabase as an ordinary PostgreSQL. It needs the database password and none of the API keys (`sb_publishable_…`, `sb_secret_…`). Everything it stores, findings and the audit log included, is then in the region of that project.
@@ -127,7 +147,7 @@ Run `npm start` under a service manager that restarts it. After an unexpected er
 Signing in with an API key always works. For Google sign-in:
 
 1. Create a Firebase project, enable Google as a sign-in provider and register a web app.
-2. Put its settings into [`firebase-config.json`](firebase-config.json) before you build the image. These values are public; no service account is needed.
+2. Put its settings into [`firebase-config.json`](firebase-config.json) and restart the application. These values are public; no service account is needed.
 3. Add your host name under Authentication → Settings → Authorized domains, and remove names you do not use.
 
 ## People and access

@@ -43,6 +43,35 @@ The [README](README.md#install) has the steps.
 - It runs as an ordinary user with a read-only file system. `./secrets` is available as `/app/secrets`, for example for a scope file or the certificate of a private authority.
 - To use your own PostgreSQL (15 or newer), set `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER` and `SQL_PASSWORD`. Set `SQL_SSL=1` when it is on another host. The server certificate is checked; for a private authority set `NODE_EXTRA_CA_CERTS=/app/secrets/ca.pem`.
 
+### Supabase as the database
+
+IshAstra uses Supabase as an ordinary PostgreSQL. It needs the database password and none of the API keys (`sb_publishable_…`, `sb_secret_…`). Everything it stores, findings and the audit log included, is then in the region of that project.
+
+1. Create a project of its own for IshAstra, in the region nearest to the server. The region cannot be changed later, and every change waits for about seven round trips to the database: 1.4 seconds at a distance of 200 ms.
+2. In the database settings, download the certificate, save it as `secrets/supabase-ca.crt`, and switch on **Enforce SSL on incoming connections**.
+3. Under **Connect → Session pooler** you find the host and the user. Do not use the transaction pooler (port 6543): IshAstra needs locks that last longer than one transaction.
+4. Set in `.env`:
+
+   ```ini
+   SQL_HOST=<host of the session pooler>
+   SQL_PORT=5432
+   SQL_DB_NAME=postgres
+   SQL_USER=postgres.<project>
+   SQL_PASSWORD='<database password>'
+   SQL_POOL_MAX=10
+   SQL_SSL=1
+   NODE_EXTRA_CA_CERTS=/app/secrets/supabase-ca.crt
+   BACKUP_POSTGRES_VERSION=17
+   ```
+
+   `BACKUP_POSTGRES_VERSION` is the major version of the database. A backup warns when it does not fit.
+5. `docker compose up -d --build`, then `docker compose exec ishastra npm run preflight`.
+
+- Supabase can serve tables over the internet to anyone with the publishable key. Every migration and every restore takes these rights away from the tables of IshAstra and fails if that does not work. Do not grant them again.
+- Supabase pauses projects of its free plan after a week with little activity. IshAstra does not work until you resume the project.
+- To move existing data, make a [backup](#backup) before step 4, stop the application after step 4 with `docker compose stop ishastra`, restore the backup, and go on with step 5. `ISHASTRA_AUDIT_HMAC_KEY` must stay the same.
+- The container `ishastra-postgres` still starts and keeps its old data, but is not used.
+
 ## Public server
 
 [`docker-compose.production.yml`](docker-compose.production.yml) makes the proxy public on ports 80 and 443 with a certificate that Caddy obtains and renews. It also requires a second factor, a recorded customer approval for scans, and a second person who gives that approval.
@@ -175,7 +204,7 @@ docker compose --profile backup run --rm backup   # with Docker, into the volume
 scripts/backup-db.sh /var/backups/ishastra/today.dump   # without Docker
 ```
 
-Each backup has a `.sha256` file. Automatic backups older than `BACKUP_RETENTION_DAYS` (14) are removed; backups you named yourself are not. For a daily backup put the first command, or [`examples/cron-backup.sh`](examples/cron-backup.sh), into cron. The PostgreSQL tools must have the same major version as the server; the Compose service has.
+Each backup has a `.sha256` file. Automatic backups older than `BACKUP_RETENTION_DAYS` (14) are removed; backups you named yourself are not. For a daily backup put the first command, or [`examples/cron-backup.sh`](examples/cron-backup.sh), into cron. The backup contains the tables of IshAstra only. The PostgreSQL tools must have the same major version as the server; the Compose service has, unless you use your own database (`BACKUP_POSTGRES_VERSION`).
 
 Copy backups to another host, and keep `.env` and `secrets/` in a safe place too:
 
@@ -183,7 +212,7 @@ Copy backups to another host, and keep `.env` and `secrets/` in a safe place too
 docker compose --profile backup run --rm -T --entrypoint bash backup -c 'tar -c *' > ishastra-backups.tar
 ```
 
-**Restore.** This replaces all data in the database. Stop the application first, because it would write its old data back.
+**Restore.** This replaces all data of IshAstra in the database. Stop the application first, because it would write its old data back.
 
 ```bash
 docker compose stop ishastra

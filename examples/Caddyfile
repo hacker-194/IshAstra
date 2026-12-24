@@ -6,7 +6,7 @@
 localhost:443 {
 	tls internal
 
-	reverse_proxy ishastra-app:3000 {
+	reverse_proxy ishastra:3000 {
 		health_uri /api/health
 		health_interval 15s
 		health_timeout 5s

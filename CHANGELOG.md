@@ -63,6 +63,7 @@
 
 - A second factor could be replaced or switched off with only an API key.
 - Redirects and names with several addresses could lead a scan out of its scope.
+- External scanners could send requests such as `PUT` and `DELETE` to HTTPS sites, whatever the customer had approved.
 - External scanners received the server's environment with all of its secrets.
 - With several servers, a key revoked on one could still be used on another.
 - Audit entries and records could be lost when the database was briefly unreachable or two servers wrote at the same time.

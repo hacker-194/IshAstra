@@ -11,12 +11,13 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # Copy application source
-COPY --chown=node:node server.js CLAIMS.md firebase-config.json ./
+COPY --chown=node:node server.js firebase-config.json ./
 COPY --chown=node:node bin ./bin
 COPY --chown=node:node lib ./lib
 COPY --chown=node:node routes ./routes
 COPY --chown=node:node src ./src
 COPY --chown=node:node drizzle ./drizzle
+COPY --chown=node:node compliance_packs ./compliance_packs
 COPY --chown=node:node public ./public
 COPY --chown=node:node scripts ./scripts
 

@@ -12,10 +12,9 @@ services:
       ISHASTRA_REQUIRE_APPROVAL: "1"
       ISHASTRA_REQUIRE_INDEPENDENT_APPROVER: "1"
       ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: "0"
-      ISHASTRA_RATE_LIMIT_DISABLED: "0"
 
   caddy:
-    ports:
+    ports: !override # Compose would add these to the ports of docker-compose.yml (needs Compose 2.24.4 or newer)
       - "80:80"
       - "443:443"
     environment:

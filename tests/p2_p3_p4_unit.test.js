@@ -226,6 +226,7 @@ test('P2 & P3 repo hygiene: optimized favicon, npm ci + routes in Dockerfile, Po
   assert.ok(dockerfile.includes('npm ci --omit=dev'), 'Dockerfile must use npm ci');
   assert.ok(dockerfile.includes('routes ./routes'), 'Dockerfile must copy routes/');
   assert.ok(dockerfile.includes('drizzle ./drizzle'), 'Dockerfile must copy drizzle/');
+  assert.ok(dockerfile.includes('compliance_packs ./compliance_packs'), 'Dockerfile must copy compliance_packs/');
 
   const compose = fs.readFileSync(path.resolve('docker-compose.yml'), 'utf8');
   assert.ok(compose.includes('postgres:16-alpine'), 'docker-compose.yml must include PostgreSQL service');

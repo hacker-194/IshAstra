@@ -11,7 +11,7 @@ permissions:
 jobs:
   verify-backup-restore:
     name: Verify PostgreSQL Backup & Restore
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # its PostgreSQL client has the version of the server below
     timeout-minutes: 10
     services:
       postgres:

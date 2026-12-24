@@ -12,7 +12,7 @@
   "status_reason": "Clause numbers 31, 49, 53, 54, 55, and 56 are carried from the platform's existing registry. They need legal review against the current official text.",
   "evidence_format": "IshAstra control bundle (ISHASTRA-CONTROL-BUNDLE-V1) plus signed evidence bundle manifest v2",
   "verification": "Offline: check HMAC-SHA256 signature and SHA-256 digests, then recompute bundle digest from the canonical payload. No IshAstra account or network access needed.",
-  "verification_command": "ishastra evidence verify --bundle <file>",
+  "verification_command": "ishastra verify-bundle <file>",
   "verification_endpoint": "POST /api/evidence/verify",
   "source_references": [
     {

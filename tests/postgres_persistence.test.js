@@ -196,9 +196,11 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     if (missing) return t.skip(`restore not tested: ${missing}`);
     const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-backup-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
+    cpSync('scripts', path.join(dir, 'scripts'), { recursive: true }); // away from the .env of this project
     const file = path.join(dir, 'a.dump');
-    const script = (name, ...args) => spawnSync('bash', [`scripts/${name}`, ...args], { env: { ...process.env, ...env }, encoding: 'utf8' });
-    assert.equal(script('backup-db.sh', file).status, 0);
+    const script = (name, ...args) => spawnSync('bash', [path.join(dir, 'scripts', name), ...args], { env: { ...process.env, ...env }, encoding: 'utf8' });
+    const backup = script('backup-db.sh', file);
+    assert.equal(backup.status, 0, backup.stderr);
     const listed = spawnSync('pg_restore', ['--list', file], { encoding: 'utf8' }).stdout.matchAll(/ TABLE public (\w+)/g);
     assert.deepEqual([...listed].map((m) => m[1]).sort(), (await tables()).filter((name) => name !== 'another_app'));
     await db.query('INSERT INTO another_app VALUES (1)');

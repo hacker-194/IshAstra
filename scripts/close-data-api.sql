@@ -12,6 +12,11 @@ BEGIN
       IF has_table_privilege(api_role, 'public.' || name, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE') THEN
         RAISE EXCEPTION 'the role % can still reach the table %', api_role, name;
       END IF;
+      -- A second lock, in case somebody grants the rights again. service_role is not bound by it.
+      IF NOT EXISTS (SELECT FROM pg_policies WHERE schemaname = 'public' AND tablename = name AND policyname = 'ishastra_server_only') THEN
+        EXECUTE format('CREATE POLICY ishastra_server_only ON public.%I USING (current_user NOT IN (''anon'', ''authenticated'', ''service_role''))', name);
+        EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', name);
+      END IF;
     END LOOP;
   END LOOP;
 END $$;

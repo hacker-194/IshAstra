@@ -54,7 +54,7 @@ async function missingTools(db) {
   return Number(tools) === version ? undefined : `needs the client tools of PostgreSQL ${version}, found ${tools ?? 'none'}`;
 }
 
-describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false : 'ISHASTRA_TEST_DATABASE_URL is not set' }, () => {
+describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false : 'ISHASTRA_TEST_DATABASE_URL is not set' }, () => {
   it('two instances under load keep every write they acknowledged', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const instances = [await boot(t, env), await boot(t, env)];
@@ -182,6 +182,15 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
     const migration = await run(['scripts/migrate.mjs'], env);
     assert.equal(migration.code, 0, migration.output);
     assert.deepEqual(await reachable(), ['another_app']);
+
+    // Even if somebody grants the rights again, these roles see no rows and add none. Another user of the server does.
+    await db.query("INSERT INTO workspace_state VALUES ('secret', '1'); GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, pg_monitor");
+    const rowsFor = async (role) => { await db.query(`SET ROLE ${role}`); const { rowCount } = await db.query('SELECT * FROM workspace_state'); await db.query('RESET ROLE'); return rowCount; };
+    assert.deepEqual([await rowsFor('anon'), await rowsFor('authenticated'), await rowsFor('pg_monitor')], [0, 0, 1]);
+    await assert.rejects(db.query("SET ROLE anon; INSERT INTO workspace_state VALUES ('x', '1')"), /row-level security/);
+    await db.query('RESET ROLE; REVOKE ALL ON ALL TABLES IN SCHEMA public FROM pg_monitor');
+    assert.equal((await run(['scripts/migrate.mjs'], env)).code, 0);
+    assert.deepEqual(await reachable(), ['another_app'], 'the next start takes the rights away again');
 
     const missing = await missingTools(db);
     if (missing) return t.skip(`restore not tested: ${missing}`);

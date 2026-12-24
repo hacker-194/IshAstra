@@ -22,7 +22,7 @@ test('Packaging & CLI: bin/ishastra.mjs help/version run cleanly', () => {
 test('CLI: preflight reports a missing configuration and exits 1', () => {
   const res = spawnSync(process.execPath, [CLI, 'preflight'], {
     encoding: 'utf8',
-    env: { ...process.env, ISHASTRA_API_KEY: '', ISHASTRA_BASE_URL: '', ISHASTRA_SCOPE_FILE: '', SQL_HOST: '' },
+    env: { ...process.env, NODE_ENV: '', ISHASTRA_API_KEY: '', ISHASTRA_BASE_URL: '', ISHASTRA_SCOPE_FILE: '', SQL_HOST: '' },
   });
   assert.match(res.stdout, /\[FAIL\] ISHASTRA_API_KEY is not set/);
   assert.equal(res.status, 1);
@@ -33,7 +33,7 @@ test('CLI: preflight refuses a scope file that authorizes nothing', (t) => {
   t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
   const check = (scope) => {
     fs.writeFileSync(file, typeof scope === 'string' ? scope : JSON.stringify(scope));
-    const { stdout } = spawnSync(process.execPath, [CLI, 'preflight', '--allow-insecure'], { encoding: 'utf8', env: { ...process.env, ISHASTRA_BASE_URL: '', ISHASTRA_SCOPE_FILE: file, SQL_HOST: '' } });
+    const { stdout } = spawnSync(process.execPath, [CLI, 'preflight', '--allow-insecure'], { encoding: 'utf8', env: { ...process.env, NODE_ENV: '', ISHASTRA_BASE_URL: '', ISHASTRA_SCOPE_FILE: file, SQL_HOST: '' } });
     return stdout.split('\n').find((line) => line.includes('scope file'));
   };
   const template = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'scope.example.json'), 'utf8'));

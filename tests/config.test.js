@@ -95,7 +95,7 @@ test('.env is read from the project folder, not from the folder a command starts
   fs.writeFileSync(path.join(dir, '.env'), 'ISHASTRA_PROBE=elsewhere');
   const load = () => spawnSync(process.execPath, [
     '--input-type=module', '-e', "await import('./app/lib/env.mjs'); console.log(process.env.ISHASTRA_PROBE);",
-  ], { cwd: dir, encoding: 'utf8' });
+  ], { cwd: dir, encoding: 'utf8', env: { ...process.env, NODE_ENV: '' } });
   assert.equal(load().stdout, 'project\n');
 
   fs.rmSync(path.join(dir, 'app/.env'));

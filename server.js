@@ -922,8 +922,6 @@ async function computeComplianceContext(tenantId) {
     bundles: visibleValues(evidenceBundles, workspace),
     auditValid: (await recentAuditCheck()).valid,
     mfaEnabled: getMfaState(tenantId).enabled,
-    scopeAuthorized: Boolean(getTenantScope(workspace).doc?.include?.length),
-    residencyRegion: platformSettings.residency_region,
   };
 }
 
@@ -1665,13 +1663,14 @@ app.get('/api/trust', requireAuth, (_req, res) => {
       'SHA-256 pinned, HMAC-signed evidence bundle integrity via offline verifier',
       'Built-in RFC 6238 TOTP MFA & hashed recovery codes',
       'Results of independent reviewers, signed when they are recorded',
-      'Informational mapping to NTA Byelaw 2077 (clauses 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2080 & 7 Asian frameworks',
+      'A fix, only when a new check no longer finds the problem, with a signed proof that anybody can check',
+      `Which records support which clause of ${COMPLIANCE_FRAMEWORKS.length} regulations and standards, each with its source`,
     ],
     does_not_prove: [
       'Independent third-party penetration test of IshAstra',
       'SOC 2 Type II, ISO/IEC 27001, or PCI DSS certification (none issued yet)',
-      'Formal regulator acceptance by NRB, NTA, NCSC, MAS, BNM, OJK, BSP, BOT, RBI, CERT-In, or Vietnam MPS',
-      'Local provider licensing (e.g. Singapore CSRO, Malaysia NACSA, India CERT-In empanelment, Vietnam Decree 332/2026)',
+      'Acceptance by a regulator',
+      'Local provider licensing (e.g. Singapore CSRO, Malaysia NACSA, India CERT-In empanelment)',
       'Zero compromise outside assessed targets or prior to deployment',
     ],
   });

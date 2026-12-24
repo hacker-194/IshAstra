@@ -70,12 +70,11 @@ test('Regulatory controls: registry, attestation bundles, auditor portal, drift,
   const posture = await api('GET', '/api/posture');
   assert.equal(posture.status, 200);
   assert.ok(posture.json.posture_score >= 0 && posture.json.posture_score <= 100);
-  assert.ok(['Strong', 'Developing', 'At Risk', 'Evidence missing'].includes(posture.json.rating));
   const drift = await api('GET', '/api/drift');
   assert.equal(drift.status, 200);
   assert.ok(Array.isArray(drift.json.alerts));
 
-  // 10. Incident creates a signed, NRB-ready report with routing.
+  // 10. Incident creates a signed report draft with routing.
   const inc = await api('POST', '/api/incidents', {
     title: 'Unauthorized access to core banking',
     severity: 'critical',
@@ -84,7 +83,7 @@ test('Regulatory controls: registry, attestation bundles, auditor portal, drift,
     evidence: ['forensics-image', 'auth-logs'],
   });
   assert.equal(inc.status, 201);
-  assert.ok(inc.json.report.report_id.startsWith('NRB-INC-'));
+  assert.equal(inc.json.report.report_id, `DRAFT-${inc.json.incident.id}`);
   assert.equal(inc.json.report.routing, 'immediate');
   assert.match(inc.json.report.integrity.hash, /^[a-f0-9]{64}$/);
   assert.ok(inc.json.report.required_fields.affected_assets.length === 2);

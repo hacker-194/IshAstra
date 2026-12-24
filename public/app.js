@@ -272,7 +272,7 @@ const VIEWS = {
   async passports() {
     const { items, summary } = await apiFetch('/api/passports');
     return () => {
-      setText('passports-summary', `${summary.verified} of ${summary.total} score 70 or more, average ${summary.avg_score}. The controls are self-reported.`);
+      setText('passports-summary', `${summary.verified} of ${summary.total} score 70 or more, average ${summary.avg_score}. Each passport says which points IshAstra checked and which the organization reported.`);
       fillTable('passports-rows', items, (p) => html`
         <tr>
           <td class="cell-wrap">${p.org_name}<div class="cell-note">${p.domain}</div></td>

@@ -150,12 +150,12 @@ test('a finding that is seen again follows the report and keeps what people deci
     const stored = async () => (await api('GET', path)).json;
     await api('PATCH', path, { owner: 'Asha' });
 
-    await api('POST', `${path}/retest`, { outcome: 'verified_fixed', note: 'patched' });
+    await api('POST', `${path}/retest`, { outcome: 'reported_fixed', note: 'patched' });
     assert.equal((await again()).fingerprint, fingerprint, name);
     const reopened = await stored();
     assert.deepEqual([reopened.status, reopened.owner, reopened.first_seen, reopened.occurrence_count], ['open', 'Asha', first_seen, 2], name);
     assert.equal(reopened.retest_history[0].note, 'patched', name);
-    assert.ok(!reopened.verification.startsWith('retest_'), 'it is no longer verified as fixed');
+    assert.notEqual(reopened.verification, 'reported_fixed');
     if (name === 'import') assert.equal(reopened.severity, 'high');
 
     for (const outcome of ['false_positive', 'risk_accepted']) {

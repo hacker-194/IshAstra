@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Check a proof of fix · IshAstra</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
+</head>
+<body data-access="out">
+  <main class="main-content">
+    <section class="card sign-in" aria-labelledby="verify-title">
+      <div class="card-body">
+        <h1 id="verify-title">Check a proof of fix</h1>
+        <p class="card-subtitle">A proof says that a check found a problem, ran again later and did not find it any more. Here you see whether this installation issued the proof, and whether it still holds. You need no account.</p>
+        <form id="verify-form">
+          <div class="form-group">
+            <label for="proof-file" class="form-label">Proof file (JSON)</label>
+            <input type="file" class="input" id="proof-file" accept=".json,application/json" required>
+          </div>
+          <button class="btn btn-primary" type="submit">Check</button>
+        </form>
+        <div id="verify-result" role="status"></div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/static/verify.js"></script>
+</body>
+</html>

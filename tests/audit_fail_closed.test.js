@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
+import { freePort } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -16,7 +17,7 @@ function startLocalServer(handler) {
 }
 
 async function bootServer(extraEnv = {}) {
-  const port = String(4500 + Math.floor(Math.random() * 400));
+  const port = await freePort();
   const apiKey = 'ishastra_audit_failclosed_key_2026!';
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn('./node_modules/.bin/tsx', ['server.js'], {

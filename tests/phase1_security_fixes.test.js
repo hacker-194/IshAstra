@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { validateProductionConfig } from '../lib/config.js';
+import { freePort } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -20,7 +21,7 @@ function startLocalServer(handler) {
 }
 
 async function bootServer(extraEnv = {}) {
-  const port = String(4700 + Math.floor(Math.random() * 400));
+  const port = await freePort();
   const apiKey = extraEnv.ISHASTRA_API_KEY || 'ishastra_phase1_admin_key_2026_test!';
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn('./node_modules/.bin/tsx', ['server.js'], {

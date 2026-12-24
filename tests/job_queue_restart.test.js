@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
+import { freePort } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -19,7 +20,7 @@ function startLocalServer(handler) {
 }
 
 async function bootServer(extraEnv = {}) {
-  const port = String(4900 + Math.floor(Math.random() * 500));
+  const port = await freePort();
   const apiKey = 'ishastra_queue_test_key_2026_!@#$';
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['--import', 'tsx/esm', 'server.js'], {

@@ -179,7 +179,8 @@ const VIEWS = {
           </td>
         </tr>`, 'No assessments. Define the scope, then start the first one.', total);
       for (const job of items.filter((j) => !isActive(j) && activeJobs.delete(j.id))) {
-        showToast(`${job.target}: ${job.state}`, job.state === 'completed' ? 'success' : 'warning');
+        if (job.retest_of) showToast(job.verdict, job.fixed?.length ? 'success' : 'warning');
+        else showToast(`${job.target}: ${job.state}`, job.state === 'completed' ? 'success' : 'warning');
       }
       const active = items.filter(isActive);
       active.forEach((job) => activeJobs.add(job.id));
@@ -213,11 +214,15 @@ const VIEWS = {
           <td><input type="checkbox" value="${f.fingerprint}" aria-label="Select ${f.title}"></td>
           <td class="cell-wrap">${f.title}<div class="cell-note">${[f.cwe, f.category].filter(Boolean).join(' · ')}</div></td>
           <td>${severityBadge(f.severity)}</td>
-          <td>${text(f.status)}</td>
+          <td>${text(f.status)}${fixNote(f)}</td>
           <td class="cell-wrap">${f.asset}</td>
           <td>${formatDate(f.first_seen)}</td>
           <td>${formatDate(f.last_seen)}</td>
-          <td>${rowButton('review', f.fingerprint, 'Record review')}</td>
+          <td class="cell-actions">
+            ${isFixConfirmed(f) ? rowButton('proof', f.fingerprint, 'Proof of fix', 'btn-secondary') : ''}
+            ${f.source_tool || isFixConfirmed(f) ? '' : rowButton('retest', f.fingerprint, 'Check the fix', 'btn-secondary')}
+            ${rowButton('review', f.fingerprint, 'Record review')}
+          </td>
         </tr>`, 'No findings match.', total);
       showSelection();
     };
@@ -537,6 +542,8 @@ onRowButton('assessments-rows', {
       </dl>
       <h3>Findings at the time of the scan (${job.findings.length})</h3>
       <ul class="plain-list">${job.findings.map((f) => html`<li>${severityBadge(f.severity)} ${f.title}</li>`)}</ul>
+      ${job.fixed?.length ? html`<h3>Confirmed as fixed (${job.fixed.length})</h3>
+      <ul class="plain-list">${job.fixed.map((f) => html`<li>${f.title}</li>`)}</ul>` : ''}
       <h3>Checks</h3>
       <ul class="plain-list">${adapters.map((a) => html`<li>${badge(text(a.state), a.state === 'ok' ? 'severity-low' : 'tag-neutral')} <strong>${a.adapter}</strong> ${a.detail}</li>`)}</ul>`;
     openModal('modal-assessment-detail');
@@ -609,6 +616,13 @@ onSubmit('target-form', async () => {
 
 let findings = new Map();
 
+const isFixConfirmed = (f) => f.status === 'resolved' && Boolean(f.fix);
+
+function fixNote(f) {
+  if (isFixConfirmed(f)) return html`<div class="cell-note">Confirmed by a new check on ${formatDate(f.fix.verified_at)}</div>`;
+  return f.status === 'resolved' ? html`<div class="cell-note">Reported by a person, not checked</div>` : '';
+}
+
 const selectedFindings = () => [...byId('findings-rows').querySelectorAll('input:checked')].map((box) => box.value);
 
 function showSelection() {
@@ -628,6 +642,16 @@ on('btn-export-selected', 'click', () => downloadJsonFile('findings.json', selec
 on('btn-export-findings', 'click', async () => downloadJsonFile('findings.json', await fetchAll('/api/findings')));
 
 onRowButton('findings-rows', {
+  async retest(fingerprint) {
+    const job = await send('POST', `/api/findings/${fingerprint}/retest`);
+    activeJobs.add(job.id);
+    showToast('The target is being checked again');
+    await openView('assessments');
+  },
+  async proof(fingerprint) {
+    downloadJsonFile(`proof-of-fix-${fingerprint}.json`, await apiFetch(`/api/findings/${fingerprint}/proof`));
+    showToast(`Anyone can check this file at ${location.origin}/verify`, 'success');
+  },
   review(fingerprint) {
     const finding = findings.get(fingerprint);
     byId('review-form').reset();

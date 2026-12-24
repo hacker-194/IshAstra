@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { freePort } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('Tenant isolation, hashed API keys, and admin-only platform routes', async () => {
-  const port = String(3900 + Math.floor(Math.random() * 400));
+  const port = await freePort();
   const adminKey = 'ishastra_test_admin_key_2026';
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn('./node_modules/.bin/tsx', ['server.js'], {
@@ -135,12 +136,15 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
     assert.equal((await fetch(`${baseUrl}/api/assess/${jobA.id}`, { headers: headersB })).status, 404);
     assert.equal((await fetch(`${baseUrl}/api/assess/${jobA.id}/sarif`, { headers: headersB })).status, 404);
     assert.equal((await fetch(`${baseUrl}/api/assets`, { headers: headersB }).then((r) => r.json())).total, 0);
-    assert.equal((await fetch(`${baseUrl}/api/findings`, { headers: headersB }).then((r) => r.json())).total, 0);
     assert.equal((await fetch(`${baseUrl}/api/policies`, { headers: headersB }).then((r) => r.json())).count, 0);
     assert.equal((await fetch(`${baseUrl}/api/assess`, { headers: headersB }).then((r) => r.json())).total, 0);
+    const content = { 'template-id': 'panel', info: { name: 'Exposed panel', severity: 'high' }, 'matched-at': 'https://app.internal.test/' };
+    assert.equal((await fetch(`${baseUrl}/api/imports/findings`, { method: 'POST', headers: headersA, body: JSON.stringify({ format: 'nuclei', content }) })).status, 201);
     const findingsA = await (await fetch(`${baseUrl}/api/findings`, { headers: headersA })).json();
     assert.ok(findingsA.total >= 1);
     const fpA = findingsA.items[0].fingerprint;
+    assert.equal((await fetch(`${baseUrl}/api/findings`, { headers: headersB }).then((r) => r.json())).total, 0);
+    assert.equal((await fetch(`${baseUrl}/api/findings/${fpA}/proof`, { headers: headersB })).status, 404);
     assert.equal((await fetch(`${baseUrl}/api/findings/${fpA}`, { headers: headersB })).status, 404);
     assert.equal((await fetch(`${baseUrl}/api/auth/api-keys/${keyA.id}`, { method: 'DELETE', headers: headersB })).status, 404);
 

@@ -6,6 +6,7 @@ import {
   computeExecutiveScore,
   renderExecutiveReportHtml,
 } from '../lib/executive_report.js';
+import { freePort } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -44,7 +45,7 @@ test('Executive report scoring and HTML XSS escaping', () => {
 });
 
 test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', async () => {
-  const port = String(3400 + Math.floor(Math.random() * 500));
+  const port = await freePort();
   const apiKey = 'ishastra_ci_gate_test_key_32bytes_min!';
   const baseUrl = `http://127.0.0.1:${port}`;
 

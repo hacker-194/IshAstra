@@ -5,13 +5,17 @@ import crypto from 'node:crypto';
 import { inspect, parseArgs } from 'node:util';
 import '../lib/env.js';
 import { canonicalJson } from '../lib/audit_chain.js';
+import { isGenuineProof, PROOF_TYPE } from '../lib/fix_proof.js';
 
 const USAGE = `Usage:
   ishastra verify-bundle <bundle.json|token> [--bundle-token <token>] [--secret=<key>]
+  ishastra verify-bundle <proof.json> --public-key=<key>
   node scripts/verify-evidence.mjs takes the same arguments
 
 Checks the signature and the digests of an evidence bundle or a control bundle.
 The signing key is taken from ISHASTRA_BUNDLE_SECRET (environment or .env).
+A proof of fix needs no secret, only the public key of the installation that issued it:
+take it from https://<that installation>/api/public/signing-key, not from the proof.
 With --secret=<key>, other users of this computer can see the key while the check runs.
 Exit 0 = valid, 1 = invalid, 2 = usage error.`;
 
@@ -24,7 +28,7 @@ function readArgs() {
   try {
     return parseArgs({
       allowPositionals: true,
-      options: { 'bundle-token': { type: 'string' }, secret: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+      options: { 'bundle-token': { type: 'string' }, secret: { type: 'string' }, 'public-key': { type: 'string' }, help: { type: 'boolean', short: 'h' } },
     });
   } catch (err) {
     return usageError(err.message);
@@ -40,6 +44,11 @@ function readBundle(input) {
   } catch (err) {
     return usageError(`cannot read ${inspect(input)}: ${err instanceof SyntaxError ? 'not a JSON file' : err.message}`);
   }
+}
+
+function describeProof(proof, publicKey) {
+  const problem = publicKey ? 'The public key did not sign this proof' : 'Pass --public-key=<key> of the installation that issued the proof';
+  return { problems: publicKey && isGenuineProof(proof, publicKey) ? [] : [problem], notes: [], signed: proof };
 }
 
 function describeEvidenceBundle(bundle, secret) {
@@ -64,22 +73,25 @@ if (values.help) {
 }
 const inputs = [...positionals, values['bundle-token']].filter(Boolean);
 if (!inputs.length) usageError('pass a bundle file or a control bundle token');
+const bundles = inputs.map(readBundle);
 
 if (values.secret) process.env.ISHASTRA_BUNDLE_SECRET = values.secret;
 const secret = (process.env.ISHASTRA_BUNDLE_SECRET || '').trim();
-if (!secret) {
+if (!secret && !bundles.every((bundle) => bundle?.type === PROOF_TYPE)) {
   console.log('INVALID: ISHASTRA_BUNDLE_SECRET is not set, so no signature can be checked');
   process.exit(1);
 }
 const { checkEvidenceBundle, verifyBundle } = await import('../lib/control_bundle.js'); // reads the secret when it loads
 
 let ok = true;
-for (const input of inputs) {
-  const bundle = readBundle(input);
+for (const [i, bundle] of bundles.entries()) {
   const token = typeof bundle === 'string' ? bundle : bundle?.token || bundle?.bundle?.token;
   let kind = 'evidence bundle';
   let result;
-  if (bundle?.manifest || bundle?.members || bundle?.signature) {
+  if (bundle?.type === PROOF_TYPE) {
+    kind = 'proof of fix';
+    result = describeProof(bundle, values['public-key']);
+  } else if (bundle?.manifest || bundle?.members || bundle?.signature) {
     result = describeEvidenceBundle(bundle, secret);
   } else if (token) {
     kind = 'control bundle';
@@ -90,7 +102,7 @@ for (const input of inputs) {
       signed: payload,
     };
   } else {
-    usageError(`${inspect(input)} is neither an evidence bundle nor a control bundle`);
+    usageError(`${inspect(inputs[i])} is neither a proof, an evidence bundle nor a control bundle`);
   }
 
   const valid = result.problems.length === 0;

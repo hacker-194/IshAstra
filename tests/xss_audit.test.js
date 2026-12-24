@@ -13,6 +13,8 @@ const PUBLIC_FILES = [
   'public/js/charts.js',
   'public/js/dom.js',
   'public/js/i18n.js',
+  'public/verify.html',
+  'public/verify.js',
 ];
 
 test('escapeHtml neutralizes HTML and attribute XSS payloads', () => {

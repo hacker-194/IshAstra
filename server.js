@@ -930,7 +930,7 @@ async function computeComplianceContext(tenantId) {
 function buildAssessmentFindings(jobId, tenantId, target, probeResult = null, scanFindings = []) {
   const created = nowEpoch();
   const reported = [
-    ...findingsFromProbe(probeResult),
+    ...findingsFromProbe(probeResult).map((f) => ({ check: 'ishastra-http', ...f })),
     ...(Array.isArray(scanFindings) ? scanFindings : []),
   ];
   const problemOf = (f) => `${f.category}:${f.title}`;
@@ -954,6 +954,48 @@ function buildAssessmentFindings(jobId, tenantId, target, probeResult = null, sc
   });
   findings.setMany(rows.map((rec) => [rec.fingerprint, rec]));
   return rows.map((rec) => ({ ...rec })); // the job keeps the findings as they were at the time of the scan
+}
+
+/**
+ * The earlier findings of this target that the job looked for in full and did not see again.
+ * A target that answers differently than before proves nothing: it may refuse the scanner.
+ */
+function findFixed({ tenant_id: tenantId, target, profile, http_probe: probe, coverage, findings: seen, retest_of: retestOf }) {
+  const stillThere = new Set(seen.map((f) => f.fingerprint));
+  const ranOk = (id) => coverage.adapters.some((run) => run.adapter === id && run.state === 'ok');
+  return Array.from(findings.values()).filter((f) => {
+    if (f.tenant_id !== tenantId || f.source_tool || stillThere.has(f.fingerprint) || canonicalTarget(f.asset) !== canonicalTarget(target)) return false;
+    const settled = f.fix || ['false_positive', 'risk_accepted'].includes(f.status);
+    if (settled && f.fingerprint !== retestOf) return false;
+    const before = jobs.get(f.job_id);
+    if (!before || before.http_probe?.status_code !== probe?.status_code) return false;
+    // Findings of older versions do not name their check
+    return f.check ? ranOk(f.check) : before.profile === profile && coverage.adapters.every((run) => run.state === 'ok');
+  });
+}
+
+function recordFixes(job, auditHash) {
+  const now = nowEpoch();
+  const fixed = job.fixed.map(({ fingerprint }) => findings.get(fingerprint)).filter(Boolean).map((f) => {
+    const check = f.check ?? 'all checks of the profile';
+    return {
+      ...f,
+      status: 'resolved',
+      verification: 'retest_verified_fixed',
+      fix: { check, job_id: job.id, verified_at: now, audit_hash: auditHash },
+      retest_history: [...(f.retest_history ?? []), { outcome: 'verified_fixed', check, job_id: job.id, retested_at: now }],
+      updated_at: now,
+    };
+  });
+  findings.setMany(fixed.map((f) => [f.fingerprint, f]));
+}
+
+/** What a retest says about the finding that it was started for. */
+function describeRetest({ retest_of: fingerprint, fixed, findings: seen, http_probe: probe }) {
+  const { title, check } = findings.get(fingerprint) ?? {};
+  if (fixed.some((f) => f.fingerprint === fingerprint)) return `Fixed: "${title}" was not found again.`;
+  if (seen.some((f) => f.fingerprint === fingerprint)) return `Still there: "${title}" was found again.`;
+  return `Not decided: "${title}" was not found, but ${check ?? 'a check'} did not run in full or the target answers differently than before (${probe?.status_code ? `HTTP ${probe.status_code}` : 'no answer'}).`;
 }
 
 function findAsset(tenantId, target) {
@@ -1150,6 +1192,9 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     updated_at: nowEpoch(),
     finished_at: nowEpoch(),
   };
+  job.fixed = wasCancelled ? [] : findFixed(job).map(({ fingerprint, title }) => ({ fingerprint, title }));
+  if (job.fixed.length) job.verdict += ` ${job.fixed.length} earlier finding(s) fixed.`;
+  if (job.retest_of && !wasCancelled) job.verdict = `${describeRetest(job)} ${job.verdict}`;
   jobs.set(jobId, job);
 
   if (!wasCancelled) {
@@ -1192,6 +1237,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
         profile,
         state: job.state,
         findings_count: jobFindings.length,
+        fixed: job.fixed.map((f) => f.fingerprint),
         probe_mode: httpProbe?.mode || null,
         actor: tenantId,
         tenant_id: tenantId,
@@ -1199,6 +1245,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     } catch {
       throw httpError(503, 'Audit ledger write failed after assessment; integrity gate tripped.');
     }
+    recordFixes(job, chainHash);
   }
   await commitWorkspaceChanges();
 
@@ -1217,6 +1264,7 @@ async function executeAssessmentCore({
   policyId = null,
   trigger = 'manual',
   asyncMode = false,
+  retestOf = null,
 }) {
   const tenantId = tenant?.tenant_id || DEFAULT_TENANT_ID;
   const targetClean = readTarget(target);
@@ -1287,6 +1335,7 @@ async function executeAssessmentCore({
     attempt: 0,
     clean: false,
     trigger,
+    retest_of: retestOf,
     scope_snapshot: auth.scopeDoc,
     verdict: 'Assessment queued under enforced Scope Gate.',
     http_probe: null,
@@ -2344,7 +2393,12 @@ registerApprovalRoutes(app, {
 
 registerImportRoutes(app, {
   requireAuth,
+  burstRateLimiter,
+  executeAssessmentCore,
   findings,
+  jobs,
+  ptaasReviews,
+  tenants,
   getVisibleRecord,
   appendAudit,
   commitWorkspaceChanges,
@@ -2434,6 +2488,7 @@ app.get('/favicon.ico', (_req, res) => res.sendFile('favicon.ico', { root: PUBLI
 app.use('/static', express.static(PUBLIC_DIR, { index: false }));
 
 app.get('/', (_req, res) => res.sendFile('index.html', { root: PUBLIC_DIR }));
+app.get('/verify', (_req, res) => res.sendFile('verify.html', { root: PUBLIC_DIR }));
 
 app.use((req, res) => {
   if (req.method === 'GET' || req.method === 'HEAD') {

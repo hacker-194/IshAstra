@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { freePort } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI summary and SIEM export', async () => {
-  const port = String(3300 + Math.floor(Math.random() * 500));
+  const port = await freePort();
   const apiKey = 'ishastra_test_integration_key_2026';
   const baseUrl = `http://127.0.0.1:${port}`;
 
@@ -87,7 +88,7 @@ test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI sum
     assert.equal(jobRes.status, 201);
     const job = await jobRes.json();
     assert.equal(job.state, 'partial');
-    assert.ok(job.findings.length >= 1);
+    assert.deepEqual(job.findings, [], 'a target that does not answer has no findings');
 
     const sarif = await (await fetch(`${baseUrl}${job.sarif_url}`, { headers: authHeaders })).json();
     assert.equal(sarif.version, '2.1.0');

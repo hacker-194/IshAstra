@@ -5,6 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './helpers/server.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -20,7 +21,7 @@ function startLocalServer(handler) {
 }
 
 async function bootServer(extraEnv = {}) {
-  const port = String(4400 + Math.floor(Math.random() * 400));
+  const port = await freePort();
   const apiKey = 'ishastra_pilot_ready_key_2026_!@#$';
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn('./node_modules/.bin/tsx', ['server.js'], {

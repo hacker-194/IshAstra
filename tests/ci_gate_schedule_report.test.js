@@ -168,7 +168,7 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.ok(reportJson.cryptographic_integrity.chain_length > 0, 'chain_length must reflect verified audit entries');
     assert.ok(reportJson.signature?.hmac_sha256, 'signature must carry an hmac_sha256 digest');
 
-    // 6. Test Executive Report HTML (CSP-safe print handler + no inline scripts)
+    // 6. Test Executive Report HTML
     const reportHtmlRes = await fetch(`${baseUrl}/api/reports/executive?format=html`, {
       headers: authHeaders,
     });
@@ -176,9 +176,7 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.ok(reportHtmlRes.headers.get('content-type').includes('text/html'));
     const reportHtml = await reportHtmlRes.text();
     assert.ok(reportHtml.includes('Executive Security Report'));
-    assert.ok(reportHtml.includes('id="btn-exec-print"'));
-    assert.ok(reportHtml.includes('/static/executive-report.js'));
-    assert.ok(!reportHtml.includes('onclick="window.print()"'));
+    assert.ok(!reportHtml.includes('<script'));
     assert.ok(reportHtml.includes('ISHASTRA-AUD-'));
 
     // 7. Test favicon.ico route returns 200

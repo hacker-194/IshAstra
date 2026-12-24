@@ -23,6 +23,7 @@ import {
   ALL_CONTROLS,
   getControlById,
   listControls,
+  controlNeeds,
   evaluateControl,
   deriveSignals,
   formatControlEvidence,
@@ -206,6 +207,7 @@ export function registerRegulatoryRoutes(app, ctx) {
       audit_chain_valid: r.audit_chain_valid,
       satisfied_by: r.satisfied_by,
       missing_signals: r.missing_signals,
+      needs: controlNeeds(r),
       digest: r.digest,
       evidence: r.evidence.map((e) => e.type),
       summary_line: formatControlEvidence(r),
@@ -220,14 +222,7 @@ export function registerRegulatoryRoutes(app, ctx) {
       audit_chain_valid: auditValid,
       signals,
       summary,
-      controls: results.map((r) => ({
-        control_id: r.control_id,
-        clause: r.clause,
-        title: r.title,
-        status: r.status,
-        missing_signals: r.missing_signals,
-        digest: r.digest,
-      })),
+      controls: results.map(formatControlResult),
     });
   });
 

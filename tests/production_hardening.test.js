@@ -17,7 +17,7 @@ test('viewer keys cannot change anything on any route', async (t) => {
   const sources = ['server.js', ...readdirSync('routes').map((file) => `routes/${file}`)];
   const writeRoutes = sources.flatMap((file) =>
     [...readFileSync(file, 'utf8').matchAll(/app\.(post|put|patch|delete)\(\s*'([^']+)'/g)]);
-  assert.ok(writeRoutes.length > 50, 'the route search still matches the source');
+  assert.ok(writeRoutes.length > 40, 'the route search still matches the source');
 
   const allowed = [];
   for (const [, method, path] of writeRoutes) {
@@ -32,7 +32,6 @@ test('viewer keys cannot change anything on any route', async (t) => {
     '/api/permits/verify',
     '/api/reports/executive/verify',
     '/api/scope/check',
-    '/auth/logout',
   ], 'only calls that compute an answer');
 });
 
@@ -73,6 +72,8 @@ test('MFA cannot be replaced, switched off or guessed with only an API key', asy
   const { secret } = (await api('POST', '/api/auth/mfa/setup')).json;
   const enrolled = await api('POST', '/api/auth/mfa/enable', { code: totpNow(secret) });
   assert.equal(enrolled.status, 200);
+  assert.equal((await makeKey()).status, 403, 'a workspace that enrolled is protected, also when the platform does not require MFA');
+  assert.equal((await api('PATCH', '/api/settings', { org_name: 'Org', mfa_required: false })).status, 200, 'nothing is relaxed');
   assert.equal((await api('PATCH', '/api/settings', { mfa_required: true })).status, 200);
 
   assert.equal((await api('POST', '/api/auth/mfa/setup')).status, 409, 'a new secret needs MFA disabled first');

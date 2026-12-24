@@ -10,29 +10,28 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+class Markup {
+  constructor(text) { this.text = text; }
+
+  toString() { return this.text; }
+}
+
+/** Builds HTML from a template. Every value is escaped, except what html itself built. */
+export function html(strings, ...values) {
+  const toText = (value) => {
+    if (Array.isArray(value)) return value.map(toText).join('');
+    return value instanceof Markup ? value.text : escapeHtml(value);
+  };
+  return new Markup(strings.reduce((text, part, i) => text + toText(values[i - 1]) + part));
+}
+
 export function safeNum(val, fallback = 0) {
   const n = Number(val);
   return Number.isFinite(n) ? n : fallback;
 }
 
 export function formatDate(epoch) {
-  if (!epoch) return '--';
-  const d = new Date(Number(epoch) * 1000);
-  return Number.isNaN(d.valueOf()) ? '--' : d.toLocaleString();
-}
-
-export function formatRelativeTime(epoch) {
-  if (!epoch) return '--';
-  const diff = Math.floor((Date.now() - Number(epoch) * 1000) / 1000);
-  if (diff < 60) return 'just now';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
-}
-
-export function setElementText(id, text) {
-  const el = document.getElementById(id);
-  if (el) el.textContent = text;
+  return epoch ? new Date(epoch * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 }
 
 export function debounce(fn, delay) {
@@ -43,9 +42,8 @@ export function debounce(fn, delay) {
   };
 }
 
-export function downloadJsonFile(filename, data) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
+export function downloadFile(filename, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
@@ -53,30 +51,21 @@ export function downloadJsonFile(filename, data) {
   URL.revokeObjectURL(url);
 }
 
-export function showToast(message, type = 'info', title = null) {
-  const container = document.getElementById('toast-container');
-  if (!container) return;
+export const downloadJsonFile = (filename, data) => downloadFile(filename, JSON.stringify(data, null, 2), 'application/json');
+
+export function showToast(message, type = 'info') {
   const safeType = ALLOWED_TOAST_TYPES.has(type) ? type : 'info';
   const toast = document.createElement('div');
   toast.className = `toast toast-${safeType}`;
-  toast.setAttribute('role', 'alert');
+  toast.setAttribute('role', safeType === 'error' ? 'alert' : 'status');
 
   const dot = document.createElement('span');
   dot.className = 'toast-dot';
   dot.setAttribute('aria-hidden', 'true');
 
-  const content = document.createElement('div');
-  content.className = 'toast-content';
-  if (title) {
-    const titleEl = document.createElement('div');
-    titleEl.className = 'toast-title';
-    titleEl.textContent = String(title);
-    content.appendChild(titleEl);
-  }
-  const msgEl = document.createElement('div');
-  msgEl.className = 'toast-message';
-  msgEl.textContent = String(message ?? '');
-  content.appendChild(msgEl);
+  const text = document.createElement('div');
+  text.className = 'toast-message';
+  text.textContent = message;
 
   const closeBtn = document.createElement('button');
   closeBtn.className = 'toast-close';
@@ -85,7 +74,7 @@ export function showToast(message, type = 'info', title = null) {
   closeBtn.textContent = '×';
   closeBtn.addEventListener('click', () => toast.remove());
 
-  toast.append(dot, content, closeBtn);
-  container.appendChild(toast);
-  setTimeout(() => toast.remove(), 4500);
+  toast.append(dot, text, closeBtn);
+  document.getElementById('toast-container').append(toast);
+  setTimeout(() => toast.remove(), safeType === 'error' ? 10_000 : 4500);
 }

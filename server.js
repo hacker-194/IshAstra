@@ -89,7 +89,7 @@ import {
 import { adminAuth, publicFirebaseConfig } from './src/lib/firebase-admin.ts';
 import { validateProductionConfig } from './lib/config.js';
 import { isEmailAllowedByPolicy, parseCsvList } from './lib/auth_guard.js';
-import { buildExecutiveReportData, renderExecutiveReportHtml } from './lib/executive_report.js';
+import { SEVERITIES, buildExecutiveReportData, renderExecutiveReportHtml } from './lib/executive_report.js';
 import { findRecoverableJobs, loadLocalQueueSnapshot, resolveQueueFilePath, saveLocalQueueSnapshot } from './lib/job_queue.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -859,8 +859,8 @@ function isMfaRequired() {
 }
 
 async function requireMfaIfEnforced(req, res, next) {
-  if (!isMfaRequired()) return next();
   if (!getMfaState(req.tenant.tenant_id).enabled) {
+    if (!isMfaRequired()) return next();
     return res.status(403).json({
       detail: 'MFA enrollment is required before this privileged action. Complete MFA setup first.',
       code: 'mfa_enrollment_required',
@@ -1589,7 +1589,7 @@ app.get('/api/settings', requireAuth, (req, res) => {
 });
 
 // Switching the MFA requirement off is a privileged action itself.
-const requireMfaToRelax = (req, res, next) => (req.body?.mfa_required === false ? requireMfaIfEnforced(req, res, next) : next());
+const requireMfaToRelax = (req, res, next) => (platformSettings.mfa_required && req.body?.mfa_required === false ? requireMfaIfEnforced(req, res, next) : next());
 
 app.patch('/api/settings', requireAuth, requireAdmin, requireMfaToRelax, async (req, res) => {
   const b = req.body || {};
@@ -1615,7 +1615,7 @@ app.get('/api/trust', requireAuth, (_req, res) => {
       'Tamper-evident hash-chained audit trail with live verification',
       'SHA-256 pinned, HMAC-signed evidence bundle integrity via offline verifier',
       'Built-in RFC 6238 TOTP MFA & hashed recovery codes',
-      'Human validation / PTaaS review queue with reviewer sign-off',
+      'Results of independent reviewers, signed when they are recorded',
       'Informational mapping to NTA Byelaw 2077 (clauses 53–56), NRB CRG 2023 (§§141, 145–147, 155–156, 159), NCSP 2080 & 7 Asian frameworks',
     ],
     does_not_prove: [
@@ -2114,6 +2114,7 @@ app.get('/api/findings', requireAuth, (req, res) => {
   if (severity && severity !== 'all') list = list.filter((f) => f.severity === severity);
   if (status && status !== 'all') list = list.filter((f) => f.status === status);
   if (q) list = list.filter((f) => `${f.title} ${f.asset} ${f.category || ''}`.toLowerCase().includes(q));
+  list.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || b.last_seen - a.last_seen);
   res.json(paginate(list, req.query.page, req.query.page_size || 100));
 });
 
@@ -2430,7 +2431,7 @@ app.get('/static/index.html', (_req, res) => res.redirect(301, '/'));
 
 app.get('/favicon.ico', (_req, res) => res.sendFile('favicon.ico', { root: PUBLIC_DIR }));
 
-app.use('/static', express.static(PUBLIC_DIR, { etag: true, maxAge: '1h', index: false }));
+app.use('/static', express.static(PUBLIC_DIR, { index: false }));
 
 app.get('/', (_req, res) => res.sendFile('index.html', { root: PUBLIC_DIR }));
 

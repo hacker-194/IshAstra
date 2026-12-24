@@ -10,6 +10,7 @@ import {
   PERMISSIONS,
   canAssignKeyRole,
   getPermissionsForRole,
+  hasPermission,
 } from '../lib/permissions.js';
 
 export function registerAuthRoutes(app, ctx) {
@@ -43,10 +44,6 @@ export function registerAuthRoutes(app, ctx) {
       auth_required: Boolean(isDbActive() || configuredApiKey),
       cloud_persistence: isDbActive(),
     });
-  });
-
-  app.post('/auth/logout', (_req, res) => {
-    res.json({ status: 'logged_out' });
   });
 
   app.get('/api/auth/mfa/status', requireAuth, (req, res) => {
@@ -133,7 +130,8 @@ export function registerAuthRoutes(app, ctx) {
       const role = normalizeKeyRole(rest.role, 'operator');
       return { ...rest, role, permissions: getPermissionsForRole(role) };
     });
-    res.json({ keys, available_roles: Array.from(API_KEY_ROLES) });
+    const roles = hasPermission(req.actorRole, PERMISSIONS.API_KEY_MANAGE) ? [...API_KEY_ROLES] : [];
+    res.json({ keys, available_roles: roles.filter((role) => canAssignKeyRole(req.actorRole, role).allowed) });
   });
 
   app.post('/api/auth/api-keys', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, async (req, res) => {

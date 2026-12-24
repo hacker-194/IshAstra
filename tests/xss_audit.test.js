@@ -9,7 +9,6 @@ const PUBLIC_FILES = [
   'public/index.html',
   'public/app.js',
   'public/auth.js',
-  'public/executive-report.js',
   'public/js/api.js',
   'public/js/charts.js',
   'public/js/dom.js',

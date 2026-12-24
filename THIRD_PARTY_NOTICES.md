@@ -13,11 +13,20 @@ IshAstra itself is licensed under the **Apache License 2.0** (see [LICENSE](LICE
 | `tsx` | Node.js TypeScript/ESM execution runtime | MIT |
 | `@types/pg` | TypeScript definitions for `pg` | MIT |
 
-CI checks production dependencies in `.github/workflows/security.yml` to verify permissive license compatibility.
+CI (`.github/workflows/security.yml`) blocks pull requests that add listed copyleft licenses and warns about others outside a permissive list.
 
-## Container Image
+## Container image
 
 The production `Dockerfile` is built on `node:22-alpine`. Alpine Linux base packages and musl libc are governed by their respective upstream open-source licenses inside `/lib/apk/db/installed` and Alpine repositories.
+
+Only an image built with `ISHASTRA_EXTERNAL_SCANNERS=1` also contains these programs, unchanged, installed by `scripts/install-scanners.sh`. IshAstra starts them as separate programs. Read their licenses before you pass such an image on or offer it as a service.
+
+| Program | License |
+|---|---|
+| `nmap` and its scripts | Nmap Public Source License |
+| `nikto` | GPL-3.0 (program); its test database has its own terms |
+| `nuclei` and `nuclei-templates` | MIT |
+| `sqlmap` | GPL-2.0-or-later, with clarifications by its authors |
 
 ## Names and Trademarks
 

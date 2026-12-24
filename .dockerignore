@@ -25,11 +25,11 @@ Dockerfile*
 docker-compose*.yml
 .dockerignore
 
-# Docs and non-runtime directories (keep CLAIMS.md for Dockerfile COPY)
+# Not needed at runtime
 docs/
+examples/
+tests/
 *.md
-!CLAIMS.md
-!README.md
 
 # Databases, logs, and temp files
 *.db

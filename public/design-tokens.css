@@ -27,14 +27,12 @@
   --brand-gold-dim: rgba(180, 83, 9, 0.16);
 
   --color-success: #047857;
-  --color-success-light: rgba(4, 120, 87, 0.08);
 
   --color-warning: #B45309;
-  --color-warning-light: rgba(180, 83, 9, 0.08);
-  --color-warning-dim: rgba(180, 83, 9, 0.24);
 
   --color-danger: #B91C1C;
   --color-danger-hover: #991B1B;
+  --color-danger-text: #FFFFFF;
   --color-danger-dim: rgba(185, 28, 28, 0.24);
 
   --color-info: #1D4ED8;
@@ -43,7 +41,7 @@
   --sev-high-bg: rgba(185, 28, 28, 0.08);
   --sev-high-line: rgba(185, 28, 28, 0.22);
 
-  --sev-medium: #B45309;
+  --sev-medium: #A34A08;
   --sev-medium-bg: rgba(180, 83, 9, 0.08);
   --sev-medium-line: rgba(180, 83, 9, 0.22);
 
@@ -93,7 +91,6 @@
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
   --text-base: 0.9375rem;
-  --text-xl: 1.25rem;
 
   --font-regular: 400;
   --font-medium: 500;
@@ -119,7 +116,6 @@
 
   --canvas-glow: rgba(180, 83, 9, 0.075);
   --shadow-card: 0 1px 2px rgba(39, 30, 20, 0.035), 0 14px 34px -26px rgba(39, 30, 20, 0.22);
-  --shadow-sm: 0 1px 2px rgba(39, 30, 20, 0.05);
   --shadow-md: 0 2px 8px rgba(39, 30, 20, 0.07), 0 1px 2px rgba(39, 30, 20, 0.04);
   --shadow-lg: 0 14px 30px -6px rgba(39, 30, 20, 0.16), 0 2px 8px rgba(39, 30, 20, 0.06);
   --shadow-xl: 0 26px 52px -12px rgba(39, 30, 20, 0.24), 0 6px 16px rgba(39, 30, 20, 0.08);
@@ -128,13 +124,10 @@
   --transition-fast: 140ms var(--ease-expo);
   --transition-base: 180ms var(--ease-expo);
 
-  --z-dropdown: 100;
   --z-sticky: 200;
   --z-tooltip: 500;
-  --z-toast: 600;
 
   --header-height: 56px;
-  --mobile-header-height: 56px;
   --sidebar-width: 244px;
   --max-content-width: 1320px;
 }
@@ -165,14 +158,12 @@
   --brand-gold-dim: rgba(224, 154, 76, 0.26);
 
   --color-success: #34D399;
-  --color-success-light: rgba(52, 211, 153, 0.12);
 
   --color-warning: #FBBF24;
-  --color-warning-light: rgba(251, 191, 36, 0.12);
-  --color-warning-dim: rgba(251, 191, 36, 0.24);
 
   --color-danger: #F87171;
   --color-danger-hover: #FCA5A5;
+  --color-danger-text: #171411;
   --color-danger-dim: rgba(248, 113, 113, 0.24);
 
   --color-info: #93C5FD;
@@ -194,7 +185,6 @@
   --sev-info-line: var(--sev-info-line-dark);
 
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 18px 40px -28px rgba(0, 0, 0, 0.8);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-md: 0 4px 10px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 14px 32px rgba(0, 0, 0, 0.55);
   --shadow-xl: 0 28px 56px rgba(0, 0, 0, 0.68);

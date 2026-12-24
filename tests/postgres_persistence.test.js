@@ -1,0 +1,493 @@
+// Needs a real PostgreSQL whose user may create databases:
+//   ISHASTRA_TEST_DATABASE_URL=postgres://user:password@127.0.0.1:5432/postgres npm test
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import http from 'node:http';
+import net from 'node:net';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { Client } from 'pg';
+import { boot, bootServer, startTarget, totpNow, startSignIn } from './helpers/server.js';
+
+const databaseUrl = process.env.ISHASTRA_TEST_DATABASE_URL;
+
+/** Runs a project script and returns its exit code and everything it printed. */
+const run = (args, env) => new Promise((resolve) => {
+  execFile(process.execPath, args, { env: { ...process.env, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '', ...env } }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, output: stdout + stderr }));
+});
+
+async function createScratchDatabase(t, { migrated = true } = {}) {
+  const url = new URL(databaseUrl);
+  const name = `ishastra_test_${crypto.randomBytes(4).toString('hex')}`;
+  const admin = new Client({ connectionString: databaseUrl });
+  await admin.connect();
+  await admin.query(`CREATE DATABASE ${name}`);
+  const env = {
+    SQL_HOST: url.hostname,
+    SQL_PORT: url.port || '5432',
+    SQL_DB_NAME: name,
+    SQL_USER: decodeURIComponent(url.username),
+    SQL_PASSWORD: decodeURIComponent(url.password),
+  };
+  if (migrated) execFileSync(process.execPath, ['scripts/migrate.mjs'], { env: { ...process.env, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '', ...env } });
+  url.pathname = `/${name}`;
+  const db = new Client({ connectionString: url.href });
+  await db.connect();
+  t.after(async () => {
+    await db.end();
+    await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
+    await admin.query(`DROP ROLE IF EXISTS app_${name}`);
+    await admin.end();
+  });
+  return { env, db };
+}
+
+describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false : 'ISHASTRA_TEST_DATABASE_URL is not set' }, () => {
+  it('two instances under load keep every write they acknowledged', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const instances = [await boot(t, env), await boot(t, env)];
+    const kinds = [
+      { name: 'passports', body: (i) => ({ org_name: `Org ${i}`, domain: `v${i}.example.test` }), id: (r) => r.id },
+      { name: 'incidents', body: (i) => ({ title: `Incident ${i}` }), id: (r) => r.incident.id },
+      { name: 'assets', body: (i) => ({ asset: `https://a${i}.example.test/` }), id: (r) => r.asset_key },
+    ];
+    const acknowledged = { passports: [], incidents: [], assets: [] };
+    let next = 0;
+    await Promise.all(Array.from({ length: 30 }, async () => {
+      while (next < 300) {
+        const i = next;
+        next += 1;
+        const kind = kinds[i % 3];
+        const res = await instances[i % 2].api('POST', `/api/${kind.name}`, kind.body(i));
+        assert.equal(res.status, 201);
+        acknowledged[kind.name].push(kind.id(res.json));
+      }
+    }));
+
+    for (const kind of kinds) {
+      const { rows } = await db.query('SELECT record_id FROM workspace_records WHERE collection = $1', [kind.name]);
+      assert.deepEqual(rows.map((r) => r.record_id).sort(), acknowledged[kind.name].sort(), `${kind.name} in PostgreSQL`);
+      for (const { api } of instances) {
+        const { json } = await api('GET', `/api/${kind.name}?page_size=200`);
+        const ids = (json.items || json.incidents).map((r) => r.id || r.asset_key);
+        assert.deepEqual(ids.sort(), acknowledged[kind.name].sort(), `${kind.name} listed by the API`);
+      }
+    }
+    const { rows: [audit] } = await db.query("SELECT count(*)::int AS n FROM audit_entries WHERE event <> 'workspace_initialized'");
+    assert.equal(audit.n, 300, 'one audit entry per write');
+    for (const { api } of instances) {
+      const { json } = await api('GET', '/api/audit/verify');
+      assert.equal(json.valid, true, json.detail);
+    }
+  });
+
+  it('migrations are planned without changes, applied once and give the application its rights', async (t) => {
+    const { env, db } = await createScratchDatabase(t, { migrated: false });
+    const tables = async () => (await db.query("SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public'")).rows[0].n;
+    assert.match((await run(['scripts/migrate.mjs', '--help'], env)).output, /Usage/);
+    assert.equal((await run(['scripts/migrate.mjs', '--dryrun'], env)).code, 2, 'a mistyped option must not migrate');
+    assert.match((await run(['scripts/migrate.mjs', '--dry-run'], env)).output, /\[plan\] 0000_initial\.sql/);
+    assert.equal(await tables(), 0);
+
+    // An administrator migrates, the application signs in as a user without any rights of its own
+    const appUser = `app_${env.SQL_DB_NAME}`;
+    await db.query(`CREATE ROLE ${appUser} LOGIN PASSWORD 'app-user-password'`);
+    const split = { ...env, SQL_ADMIN_USER: env.SQL_USER, SQL_ADMIN_PASSWORD: env.SQL_PASSWORD, SQL_USER: appUser, SQL_PASSWORD: 'app-user-password' };
+    const starts = await Promise.all([1, 2, 3].map(() => run(['scripts/migrate.mjs'], split)));
+    assert.deepEqual(starts.map((r) => r.code), [0, 0, 0], starts.map((r) => r.output).join());
+    const { api } = await boot(t, { ...split, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '' });
+    assert.equal((await api('GET', '/api/ready')).status, 200);
+    assert.equal((await api('POST', '/api/policies', { name: 'P', include: ['a.example.test'] })).status, 201);
+
+    await db.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${appUser}`); // as after a restore without access rights
+    const preflight = async () => (await run(['scripts/preflight.mjs', '--allow-insecure'], { ...split, ISHASTRA_BASE_URL: '' })).output;
+    assert.match(await preflight(), /\[FAIL\] .*may not read and write/);
+    await run(['scripts/migrate.mjs'], split);
+    assert.match(await preflight(), /\[ok\] database tables/);
+  });
+
+  it('an upgrade withdraws findings that nothing had observed, and only those', async (t) => {
+    const { db } = await createScratchDatabase(t);
+    const invented = 'Cloud Data Residency & Key Management Posture Check';
+    const rows = { real: ['Exposed Git', 'open'], filler: [invented, 'open'], accepted: [invented, 'risk_accepted'] };
+    for (const [id, [title, status]] of Object.entries(rows)) {
+      await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('findings', $1, 'admin', $2)", [id, { title, status, owner: 'Asha' }]);
+    }
+    await db.query(readFileSync('drizzle/0003_withdraw_invented_findings.sql', 'utf8'));
+    const { rows: after } = await db.query("SELECT record_id, data->>'status' AS status, data->>'owner' AS owner FROM workspace_records ORDER BY 1");
+    assert.deepEqual(after.map((r) => [r.record_id, r.status, r.owner]), [['accepted', 'risk_accepted', 'Asha'], ['filler', 'false_positive', 'Asha'], ['real', 'open', 'Asha']]);
+  });
+
+  it('a backup is complete, private and restorable, with the settings of .env', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const [tools] = /\d+/.exec(spawnSync('pg_dump', ['--version'], { encoding: 'utf8' }).stdout ?? '') ?? [];
+    const { rows: [{ version }] } = await db.query("SELECT current_setting('server_version_num')::int / 10000 AS version");
+    if (Number(tools) !== version) return t.skip(`needs the client tools of PostgreSQL ${version}, found ${tools ?? 'none'}`);
+    await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('jobs', 'kept', 'admin', '{\"note\": \"नेपाल\"}')");
+    const project = mkdtempSync(path.join(os.tmpdir(), 'ishastra-backup-'));
+    t.after(() => rmSync(project, { recursive: true, force: true }));
+    cpSync('scripts', path.join(project, 'scripts'), { recursive: true });
+    writeFileSync(path.join(project, '.env'), Object.entries({ ...env, SQL_PASSWORD: `'${env.SQL_PASSWORD}'`, BACKUP_RETENTION_DAYS: '14 # days' }).map(([k, v]) => `${k}=${v}\n`).join(''));
+    const { PATH } = process.env;
+    const script = (name, ...args) => spawnSync('bash', [path.join(project, 'scripts', name), ...args], { env: { PATH }, encoding: 'utf8' });
+
+    const dir = path.join(project, 'backups');
+    const names = { old: 'ishastra-backup-20200101T000000Z.dump', olderName: 'ishastra-20200101T000000Z.dump', mine: 'ishastra-before-upgrade.dump', today: 'ishastra-backup-20991231T000000Z.dump' };
+    mkdirSync(dir);
+    for (const name of [names.old, names.olderName, names.mine]) {
+      writeFileSync(path.join(dir, name), 'x');
+      utimesSync(path.join(dir, name), new Date(0), new Date(0));
+    }
+    const file = path.join(dir, names.today);
+    const backup = script('backup-db.sh', file);
+    assert.equal(backup.status, 0, backup.stderr);
+    assert.deepEqual(readdirSync(dir).sort(), [names.today, `${names.today}.sha256`, names.mine].sort(), 'old automatic backups go, everything else stays');
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.ok(!backup.stdout.includes(env.SQL_PASSWORD));
+
+    assert.equal(script('restore-db.sh', '--verify', file).status, 0);
+    assert.equal(script('restore-db.sh', file).status, 2, 'a restore needs --confirm');
+    await db.query("UPDATE workspace_records SET data = '{}'");
+    const restore = script('restore-db.sh', file, '--confirm');
+    assert.equal(restore.status, 0, restore.stderr);
+    assert.deepEqual((await db.query('SELECT data FROM workspace_records')).rows, [{ data: { note: 'नेपाल' } }]);
+    assert.match(script('test-backup-restore.sh', '--restore-temp').stdout, /Restore verification passed/);
+
+    const whole = readFileSync(file);
+    writeFileSync(file, whole.subarray(0, whole.length - 200));
+    assert.notEqual(script('restore-db.sh', '--verify', file).status, 0, 'the checksum does not match');
+    rmSync(`${file}.sha256`);
+    assert.notEqual(script('restore-db.sh', '--verify', file).status, 0, 'the archive is cut off');
+  });
+
+  it('a person removed from the allowlist loses access, a new administrator gets it', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const { env: google, signIn } = await startSignIn(t);
+    const people = ['asha@corp.test', 'bikash@corp.test'].map((email) => signIn(email));
+    const [asha, bikash] = people;
+    const first = await boot(t, { ...env, ...google, ISHASTRA_ALLOWED_EMAILS: 'asha@corp.test,bikash@corp.test' });
+    const read = async (server, as) => { const { status, json } = await server.api('GET', '/api/overview', undefined, as); return [status, json.tenant_id]; };
+    for (const person of people) assert.match((await read(first, person)).join(' '), /^200 user_/);
+    const ashasKey = { key: (await first.api('POST', '/api/auth/api-keys', { name: 'ci' }, asha)).json.api_key };
+    assert.equal((await read(first, ashasKey))[0], 200);
+    await first.stop();
+
+    const second = await boot(t, { ...env, ...google, ISHASTRA_ALLOWED_EMAILS: 'chandra@corp.test', ISHASTRA_ADMIN_EMAILS: 'bikash@corp.test' });
+    assert.equal((await read(second, asha))[0], 403);
+    assert.equal((await read(second, ashasKey))[0], 403, 'the keys of a personal workspace go with the person');
+    assert.deepEqual(await read(second, bikash), [200, 'admin']);
+  });
+
+  it('a server with another audit key serves nothing, so that it cannot break the log', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const first = await boot(t, { ...env, ISHASTRA_AUDIT_HMAC_KEY: 'the-first-audit-key-0123' });
+    await first.api('POST', '/api/scope', { include: ['app.example.test'] });
+    await first.stop();
+    const otherKey = { ...env, ISHASTRA_AUDIT_HMAC_KEY: 'another-audit-key-012345' };
+    const second = await boot(t, otherKey);
+    assert.equal((await second.api('POST', '/api/scope', { include: ['other.example.test'] })).status, 503);
+    assert.match(second.getOutput(), /ISHASTRA_AUDIT_HMAC_KEY/);
+    await second.stop();
+
+    // The way out that DEPLOYMENT.md gives when the old key is lost.
+    await db.query('CREATE TABLE audit_entries_archive AS TABLE audit_entries; TRUNCATE audit_entries');
+    const { api } = await boot(t, otherKey);
+    await api('POST', '/api/scope', { include: ['app.example.test'] });
+    assert.equal((await api('GET', '/api/audit/verify')).json.valid, true);
+  });
+
+  it('a lost database connection does not end the server', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+      const { pool } = await import('./src/db/index.ts');
+      const client = await pool.connect();
+      await pool.query('SELECT pg_terminate_backend($1)', [client.processID]);
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      client.release();
+      console.log((await pool.query('SELECT 1 AS up')).rows[0].up === 1 ? 'still running' : 'broken');
+      await pool.end();`], { env: { ...process.env, ...env } });
+    assert.match(stdout, /still running/);
+  });
+
+  it('an auditor link shows when somebody changed the audit log', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const { api } = await boot(t, env);
+    const { token } = (await api('POST', '/api/controls/auditor/link', {})).json;
+    await db.query("UPDATE audit_entries SET payload = payload || '{\"actor\": \"somebody else\"}' WHERE seq = 1");
+    const { json } = await api('GET', `/api/controls/auditor/${token}`);
+    assert.deepEqual([json.audit_chain_valid, json.summary.attested], [false, 0]);
+    assert.match((await api('GET', '/api/reports/executive?format=json')).json.cryptographic_integrity.verdict, /failed its integrity check/);
+  });
+
+  it('SQL_SSL is used for every connection', async (t) => {
+    const { env } = await createScratchDatabase(t); // this server offers no TLS
+    const secure = { ...env, SQL_SSL: 'require' };
+    for (const script of ['scripts/migrate.mjs', 'scripts/preflight.mjs']) {
+      const { code, output } = await run([script], secure);
+      assert.match(output, /does not support SSL/, script);
+      assert.equal(code, 1);
+    }
+    const { api } = await boot(t, secure);
+    assert.equal((await api('GET', '/api/ready')).status, 503);
+  });
+
+  it('an unrelated commit does not undo settings changed on another instance', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const [a, b] = [await boot(t, env), await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' })];
+    let targetHit;
+    const hit = new Promise((resolve) => { targetHit = resolve; });
+    let release;
+    const released = new Promise((resolve) => { release = resolve; });
+    const target = http.createServer(async (_req, res) => {
+      targetHit();
+      await released;
+      res.end('ok');
+    });
+    await new Promise((resolve) => { target.listen(0, '127.0.0.1', resolve); });
+    t.after(() => target.close());
+    const { port } = target.address();
+    const scope = await b.api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [port] });
+    assert.equal(scope.status, 200);
+
+    const slowScan = b.api('POST', '/api/assess', { target: `http://127.0.0.1:${port}/`, profile: 'quick-evidence' });
+    await hit;
+    assert.equal((await a.api('PATCH', '/api/settings', { org_name: 'Renamed on A' })).status, 200);
+    release();
+    assert.equal((await slowScan).status, 201);
+
+    assert.equal((await a.api('GET', '/api/settings')).json.org_name, 'Renamed on A');
+    assert.equal((await b.api('GET', '/api/settings')).json.org_name, 'Renamed on A');
+  });
+
+  it('a write PostgreSQL refuses is reported and rolled back', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const { api, getOutput } = await boot(t, env);
+    await db.query("ALTER TABLE workspace_records ADD CONSTRAINT refuse_marker CHECK (data::text NOT LIKE '%REFUSE%')");
+
+    const refused = await api('POST', '/api/passports', { org_name: 'REFUSE', domain: 'refused.example.test' });
+    assert.equal(refused.status, 503);
+    assert.doesNotMatch(refused.json.detail, /constraint|passports|INSERT/i);
+    assert.match(getOutput(), /upsertRecord\(passports\/\w+\) failed: 23514/);
+    assert.doesNotMatch(getOutput(), /refused\.example\.test/, 'record contents stay out of the log');
+    assert.equal((await api('GET', '/api/passports')).json.items.length, 0);
+
+    assert.equal((await api('POST', '/api/passports', { org_name: 'Accepted', domain: 'ok.example.test' })).status, 201);
+  });
+
+  it('no route confirms a change PostgreSQL did not store', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const job = { id: 'job_seed', tenant_id: 'admin', target: 'https://seed.example.test/', profile: 'quick-evidence', state: 'completed', findings: [] };
+    await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('jobs', 'job_seed', 'admin', $1)", [job]);
+    const { api } = await boot(t, env);
+    const policy = (await api('POST', '/api/policies', { name: 'Seed policy' })).json.policy_id;
+    await api('POST', '/api/scope', { include: ['a.example.test'] });
+    const permit = (await api('POST', '/api/permits', { tester_name: 'T', hosts: ['a.example.test'], emergency_contact: 'soc@example.test' })).json.id;
+    await db.query(`
+      CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by test'; END $$;
+      CREATE TRIGGER refuse BEFORE INSERT OR UPDATE OR DELETE ON workspace_records FOR EACH ROW EXECUTE FUNCTION refuse();
+      CREATE TRIGGER refuse BEFORE INSERT ON revoked_permit_ids FOR EACH ROW EXECUTE FUNCTION refuse();`);
+
+    const confirmed = [];
+    for (const [method, path, body] of [
+      ['POST', '/api/assets', { asset: 'https://x.example.test/' }],
+      ['POST', '/api/policies', { name: 'New policy' }],
+      ['DELETE', `/api/policies/${policy}`],
+      ['POST', '/api/tenants', { name: 'New tenant' }],
+      ['POST', '/api/auth/mfa/setup', {}],
+      ['POST', '/api/auth/api-keys', { name: 'New key' }],
+      ['POST', '/api/evidence/generate', { job_id: job.id }],
+      ['POST', '/api/ptaas/reviews', { reviewer: 'reviewer@example.test' }],
+      ['POST', `/api/permits/${permit}/revoke`],
+      ['POST', '/api/workspace/reset'],
+    ]) {
+      const { status } = await api(method, path, body);
+      if (status !== 503) confirmed.push(`${method} ${path} -> ${status}`);
+    }
+    assert.deepEqual(confirmed, []);
+  });
+
+  it('characters jsonb cannot hold are replaced, not lost', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const { api } = await boot(t, env);
+    const res = await api('POST', '/api/incidents', { title: 'NUL \u0000 and half an emoji \ud83d kept with \\u0000 text' });
+    assert.equal(res.status, 201);
+    const { rows } = await db.query("SELECT data->>'title' AS title FROM workspace_records WHERE collection = 'incidents'");
+    assert.deepEqual(rows, [{ title: 'NUL \ufffd and half an emoji \ufffd kept with \\u0000 text' }]);
+    assert.equal((await api('GET', '/api/audit/verify')).json.valid, true);
+  });
+
+  it('MFA lockouts and used recovery codes hold on every instance', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const a = await boot(t, { ...env, ISHASTRA_REQUIRE_MFA: '1' });
+    const b = await boot(t, { ...env, ISHASTRA_REQUIRE_MFA: '1' });
+    const { secret } = (await a.api('POST', '/api/auth/mfa/setup')).json;
+    const { recovery_codes: [first, second] } = (await a.api('POST', '/api/auth/mfa/enable', { code: totpNow(secret) })).json;
+    const createKey = async (server, code) =>
+      (await server.api('POST', '/api/auth/api-keys', { name: 'new key' }, { headers: { 'X-MFA-Code': code } })).status;
+    assert.equal(await createKey(a, first), 201);
+    const reused = [];
+    for (const server of [b, a, b, a, b]) reused.push(await createKey(server, first));
+    assert.deepEqual(reused, [403, 403, 403, 403, 429]);
+    assert.equal(await createKey(a, second), 429);
+  });
+
+  it('a key revoked on one instance is refused by the others, however the path is written', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const [a, b] = [await boot(t, env), await boot(t, env)];
+    const { id, key } = (await a.api('POST', '/api/auth/api-keys', { name: 'short-lived' })).json;
+    assert.equal((await b.api('GET', '/api/findings', undefined, { key })).status, 200);
+    assert.equal((await a.api('DELETE', `/api/auth/api-keys/${id}`)).status, 200);
+    assert.equal((await b.api('GET', '/API/findings', undefined, { key })).status, 401);
+  });
+
+  it('two instances run a due schedule once', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    let hits = 0;
+    const target = await startTarget(t, (_req, res) => { hits += 1; setTimeout(() => res.end('ok'), 200); });
+    const save = (key, value) => db.query('INSERT INTO workspace_state (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2', [key, JSON.stringify(value)]);
+    await save('active_scope', { source: 'runtime-updated', doc: { include: ['127.0.0.1'], allowed_ports: [target.port] } });
+    await save('schedule_settings', { enabled: true, frequency: 'daily', profile: 'quick-evidence', last_run_at: null, next_run_at: 1, last_summary: null });
+    const asset = { asset_key: 'a1', tenant_id: 'admin', asset: target.url };
+    await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('assets', 'a1', 'admin', $1)", [asset]);
+
+    const fastTimer = 'const real = setInterval; globalThis.setInterval = (fn, ms, ...rest) => real(fn, ms === 60000 ? 250 : ms, ...rest)';
+    const instance = { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(fastTimer)}` };
+    await Promise.all([boot(t, instance), boot(t, instance)]);
+    await new Promise((resolve) => setTimeout(resolve, 4000)); // nobody sends a request: the timers alone must do it
+    const { rows } = await db.query("SELECT count(*)::int AS jobs FROM workspace_records WHERE collection = 'jobs'");
+    assert.ok(hits > 0, 'the scheduled scan reached the target');
+    assert.equal(rows[0].jobs, 1);
+  });
+
+  it('jobs left over from a crash resume once the database is back, but not forever', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const target = await startTarget(t);
+    const scope = { include: ['127.0.0.1'], allowed_ports: [target.port] };
+    const leftOver = (id, attempt) => ({ id, attempt, tenant_id: 'admin', target: target.url, profile: 'quick-evidence', state: 'running', findings: [], scope_snapshot: scope });
+    await db.query("INSERT INTO workspace_state (key, value) VALUES ('active_scope', $1)", [{ source: 'runtime-updated', doc: scope }]);
+    for (const job of [leftOver('job_once', 1), leftOver('job_crasher', 3)]) {
+      await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('jobs', $1, 'admin', $2)", [job.id, job]);
+    }
+
+    // The database only starts answering two seconds after the application, as after a host reboot
+    const gateway = net.createServer((client) => {
+      const upstream = net.connect(Number(env.SQL_PORT), env.SQL_HOST);
+      client.pipe(upstream).pipe(client);
+      for (const socket of [client, upstream]) socket.on('error', () => { client.destroy(); upstream.destroy(); });
+    });
+    await new Promise((resolve) => gateway.listen(0, '127.0.0.1', resolve));
+    const { port } = gateway.address();
+    await new Promise((resolve) => gateway.close(resolve));
+    await boot(t, { ...env, SQL_HOST: '127.0.0.1', SQL_PORT: String(port), ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await new Promise((resolve) => gateway.listen(port, '127.0.0.1', resolve));
+    t.after(() => gateway.close());
+
+    let states = {};
+    for (let i = 0; i < 60 && states.job_once !== 'completed'; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const { rows } = await db.query("SELECT record_id, data->>'state' AS state FROM workspace_records WHERE collection = 'jobs'");
+      states = Object.fromEntries(rows.map((row) => [row.record_id, row.state]));
+    }
+    assert.deepEqual(states, { job_once: 'completed', job_crasher: 'failed' });
+  });
+
+  it('withdrawing the scope on one instance stops the scan another instance runs', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const [scanning, other] = [await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' }), await boot(t, env)];
+    let onDisconnect;
+    const disconnected = new Promise((resolve) => { onDisconnect = resolve; });
+    let onRequest;
+    const requested = new Promise((resolve) => { onRequest = resolve; });
+    const target = await startTarget(t, (req) => { // never answers
+      req.socket.once('close', onDisconnect);
+      onRequest();
+    });
+    await scanning.api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+    const { json: job } = await scanning.api('POST', '/api/assess', { target: target.url, async: true });
+    await requested;
+    const withdrawnAt = Date.now();
+    await other.api('POST', '/api/scope', { include: ['elsewhere.example.test'] });
+    await disconnected; // without another request to the scanning instance
+    assert.ok(Date.now() - withdrawnAt < 2400, 'before the request would have timed out');
+    const stopped = (await scanning.api('GET', `/api/assess/${job.id}`)).json;
+    assert.equal(stopped.state, 'cancelled');
+    assert.match(stopped.verdict, /outside authorized scope/);
+  });
+
+  it('an edited scope file replaces the stored scope, an unchanged one does not', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-scope-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'scope.json');
+    const writeFile = (host) => writeFileSync(file, JSON.stringify({ program: 'Pilot', include: [host] }));
+    const start = async () => {
+      const server = await boot(t, { ...env, ISHASTRA_SCOPE_FILE: file });
+      return { ...server, scope: async () => (await server.api('GET', '/api/scope')).json.include?.[0] };
+    };
+
+    writeFile('v1.example.test');
+    const first = await start();
+    assert.equal(await first.scope(), 'v1.example.test');
+    assert.equal((await first.api('POST', '/api/scope', { include: ['dashboard.example.test'] })).status, 200);
+    await first.stop();
+
+    const second = await start();
+    assert.equal(await second.scope(), 'dashboard.example.test');
+    writeFile('v2.example.test');
+    const third = await start();
+    assert.equal(await third.scope(), 'v2.example.test');
+    const deadline = Date.now() + 2000;
+    while (await second.scope() !== 'v2.example.test') assert.ok(Date.now() < deadline, 'the instance already running follows');
+    const { rows } = await db.query("SELECT payload FROM audit_entries WHERE event = 'scope_updated' ORDER BY seq");
+    assert.deepEqual(rows.map(({ payload }) => payload.source), [undefined, 'scope.json']);
+
+    await second.api('POST', '/api/scope', { include: ['later.example.test'] });
+    assert.equal(await third.scope(), 'later.example.test', 'the file counts only when a server starts');
+  });
+
+  it('an assessment that breaks is marked failed, not left running', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const target = await startTarget(t);
+    const { api } = await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+    await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+    await db.query(`
+      CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by test'; END $$;
+      CREATE TRIGGER refuse BEFORE INSERT ON audit_entries FOR EACH ROW WHEN (NEW.event = 'assessment_job') EXECUTE FUNCTION refuse();`);
+    assert.equal((await api('POST', '/api/assess', { target: target.url })).status, 503);
+    assert.deepEqual((await api('GET', '/api/assess')).json.jobs.map((job) => job.state), ['failed']);
+  });
+
+  it('readiness does not read the whole audit log on every poll', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const { api } = await boot(t, env);
+    assert.equal((await api('GET', '/api/ready')).status, 200);
+    await db.query('BEGIN; LOCK TABLE audit_entries IN ACCESS EXCLUSIVE MODE');
+    const answer = await Promise.race([
+      api('GET', '/api/ready').then((res) => res.status),
+      new Promise((resolve) => setTimeout(resolve, 2000, 'waited for the audit log')),
+    ]);
+    await db.query('ROLLBACK');
+    assert.equal(answer, 200);
+  });
+
+  it('a restart restores records, settings, MFA enrollment and the audit log', async (t) => {
+    const { env } = await createScratchDatabase(t);
+    const first = await bootServer(env);
+    await first.api('PATCH', '/api/settings', { org_name: 'Kept' });
+    await first.api('POST', '/api/assets', { asset: 'https://kept.example.test/' });
+    await first.api('POST', '/api/auth/mfa/setup', {});
+    const before = (await first.api('GET', '/api/audit')).json;
+    await first.stop();
+
+    const { api } = await boot(t, env);
+    assert.equal((await api('GET', '/api/settings')).json.org_name, 'Kept');
+    assert.equal((await api('GET', '/api/assets')).json.total, 1);
+    assert.equal((await api('GET', '/api/auth/mfa/status')).json.pending_setup, true);
+    assert.deepEqual((await api('GET', '/api/audit')).json, before);
+  });
+});

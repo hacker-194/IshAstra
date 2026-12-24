@@ -1,88 +1,49 @@
-let firebaseAuth = null;
-let googleProvider = null;
-let signInWithPopupFn = null;
-let signOutFn = null;
-let initialized = false;
+let auth = null;
+let firebase = null;
 let authConfig = null;
-const listeners = new Set();
 
-function notify(user) {
-  for (const cb of listeners) {
-    try {
-      cb(user);
-    } catch {}
-  }
-}
-
-export async function initAuth() {
-  if (initialized) return authConfig;
-  initialized = true;
+/** Loads the sign-in settings of this server. onUser is told about every change of the signed-in user. */
+export async function initAuth(onUser) {
   try {
     const res = await fetch('/api/auth/client-config');
-    if (!res.ok) return null;
+    if (!res.ok) return;
     authConfig = await res.json();
-    if (!authConfig?.firebase?.apiKey || !authConfig?.firebase?.projectId) {
-      return authConfig;
-    }
-    const [{ initializeApp, getApps, getApp }, authMod] = await Promise.all([
+    if (!authConfig.firebase?.apiKey || !authConfig.firebase?.projectId) return;
+    const [{ initializeApp }, authModule] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js'),
       import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js'),
     ]);
-    const app = getApps().length ? getApp() : initializeApp(authConfig.firebase);
-    firebaseAuth = authMod.getAuth(app);
-    googleProvider = new authMod.GoogleAuthProvider();
-    signInWithPopupFn = authMod.signInWithPopup;
-    signOutFn = authMod.signOut;
-    authMod.onAuthStateChanged(firebaseAuth, (user) => {
-      notify(user || null);
-    });
-    return authConfig;
+    firebase = authModule;
+    auth = firebase.getAuth(initializeApp(authConfig.firebase));
+    await auth.authStateReady();
+    firebase.onAuthStateChanged(auth, onUser);
   } catch (err) {
-    console.error('[Auth] Failed to initialize Firebase Auth:', err);
-    return authConfig;
+    console.error('[Auth] Google sign-in is not available:', err);
   }
 }
 
-export function onAuthChange(callback) {
-  listeners.add(callback);
-  return () => listeners.delete(callback);
-}
+export const isAuthRequired = () => Boolean(authConfig?.auth_required);
 
-export function getCurrentUser() {
-  return firebaseAuth?.currentUser || null;
-}
+export const isGoogleAvailable = () => auth !== null;
+
+export const getCurrentUser = () => auth?.currentUser ?? null;
 
 export async function getFreshIdToken() {
-  if (!firebaseAuth) return null;
-  if (typeof firebaseAuth.authStateReady === 'function') {
-    await firebaseAuth.authStateReady();
-  }
-  const user = firebaseAuth.currentUser;
-  if (!user) return null;
-  try {
-    return await user.getIdToken();
-  } catch {
-    return null;
-  }
+  if (!auth?.currentUser) return null;
+  return auth.currentUser.getIdToken().catch(() => {
+    throw new Error('Your Google sign-in could not be renewed. Check your connection, or sign out and in again.');
+  });
 }
 
 export async function signInWithGoogle() {
-  if (!firebaseAuth || !signInWithPopupFn || !googleProvider) {
-    await initAuth();
-  }
-  if (!firebaseAuth || !signInWithPopupFn || !googleProvider) {
-    throw new Error('Google Sign-In is unavailable. Check browser network settings.');
-  }
-  const cred = await signInWithPopupFn(firebaseAuth, googleProvider);
-  return cred.user;
-}
-
-export async function signOutUser() {
-  if (firebaseAuth && signOutFn) {
-    await signOutFn(firebaseAuth);
+  try {
+    const google = new firebase.GoogleAuthProvider();
+    google.setCustomParameters({ prompt: 'select_account' }); // or a refused account would be taken again
+    await firebase.signInWithPopup(auth, google);
+  } catch (err) {
+    if (/popup|cancelled/.test(err.code)) throw new Error('The sign-in window was closed or blocked by the browser.', { cause: err });
+    throw err;
   }
 }
 
-export function isAuthRequired() {
-  return Boolean(authConfig?.auth_required);
-}
+export const signOutUser = () => firebase.signOut(auth);

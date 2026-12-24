@@ -1,0 +1,107 @@
+{
+  "pack_id": "np_nrb_crg_2023",
+  "name": "NRB Cyber Resilience Guidelines 2023",
+  "name_ne": "नेपाल राष्ट्र बैंक साइबर रेजिलियन्स मार्गनिर्देशन",
+  "jurisdiction": "Nepal",
+  "region": "nepal",
+  "regulator": "Nepal Rastra Bank (NRB)",
+  "framework": "NRB Cyber Resilience Guidelines",
+  "framework_version": "2023",
+  "applicability_note": "For institutions licensed by Nepal Rastra Bank.",
+  "status": "needs legal review",
+  "status_reason": "The clauses were read in the original text and are quoted below. No lawyer or regulator has reviewed which records satisfy them.",
+  "evidence_format": "IshAstra control bundle (ISHASTRA-CONTROL-BUNDLE-V2) and signed evidence bundle",
+  "verification": "With the bundle secret of the installation: ishastra verify-bundle <file> or POST /api/evidence/verify. Proofs of fix need only the public key.",
+  "source_references": [
+    {
+      "name": "NRB Cyber Resilience Guidelines 2023",
+      "url": "https://www.nrb.org.np/contents/uploads/2023/08/Cyber-Resilience-Guidelines-2023.pdf",
+      "accessed": "2026-12-24"
+    }
+  ],
+  "clause_mapping": [
+    {
+      "id": "NRB-CRG-141",
+      "clause": "CRG 2023 §141",
+      "clause_text": "The LI should ensure that the tests are carried out by independent parties, whether internal or external.",
+      "required_artifacts": [
+        "reviewer_attestation"
+      ],
+      "is_legal_reviewed": false,
+      "review_status": "needs legal review"
+    },
+    {
+      "id": "NRB-CRG-143",
+      "clause": "CRG 2023 §§140, 143",
+      "clause_text": "§140: [...] the LI should establish policies and procedures to prioritize and resolve issues identified during the various tests, as well as perform subsequent validation to determine whether gaps have been addressed sufficiently. §143: The LI should develop and regularly update a vulnerability management process to classify, prioritize, and resolve potential vulnerabilities identified in vulnerability assessments, as well as perform subsequent validation to determine whether gaps have been addressed sufficiently.",
+      "required_artifacts": [
+        "findings_remediation",
+        "retest"
+      ],
+      "is_legal_reviewed": false,
+      "review_status": "needs legal review"
+    },
+    {
+      "id": "NRB-CRG-145",
+      "clause": "CRG 2023 §145",
+      "clause_text": "The LI should conduct vulnerability scanning of its external-facing services as well as internal systems and networks on a regular basis. These scans should rotate between environments to ensure that they reach all environments throughout the year.",
+      "required_artifacts": [
+        "assessment_job"
+      ],
+      "is_legal_reviewed": false,
+      "review_status": "needs legal review"
+    },
+    {
+      "id": "NRB-CRG-146-147",
+      "clause": "CRG 2023 §§146–147",
+      "clause_text": "§146: The LI should conduct vulnerability assessments to identify bugs and weaknesses before deploying or redeploying new or existing services supporting critical functions, applications, and infrastructure components. [...] §147: The LI should conduct vulnerability assessments on running services, applications, and infrastructure components on a regular basis. [...]",
+      "required_artifacts": [
+        "assessment_job"
+      ],
+      "is_legal_reviewed": false,
+      "review_status": "needs legal review"
+    },
+    {
+      "id": "NRB-CRG-155-156",
+      "clause": "CRG 2023 §§155–156",
+      "clause_text": "§155: Penetration tests should be performed by the LI to identify vulnerabilities that may affect its systems, networks, applications, people, or processes. [...] §156: Penetration tests should be conducted regularly and whenever there are major updates to or deployment of systems.",
+      "required_artifacts": [
+        "assessment_job",
+        "reviewer_attestation"
+      ],
+      "is_legal_reviewed": false,
+      "review_status": "needs legal review"
+    },
+    {
+      "id": "NRB-CRG-159",
+      "clause": "CRG 2023 §159",
+      "clause_text": "The LI should perform security assessments and tests at all stages of the system development life cycle and at any level (business, application, and technology) for the entire application portfolio, including mobile applications.",
+      "required_artifacts": [
+        "assessment_job",
+        "mobile_manifest_review",
+        "api_schema"
+      ],
+      "is_legal_reviewed": false,
+      "review_status": "needs legal review"
+    }
+  ],
+  "required_evidence_artifacts": [
+    "Scope with the written authorization for every target",
+    "Assessments with their coverage: which checks reached the target",
+    "Findings with severity, status and deadline",
+    "Proof of fix for every finding that is closed as fixed",
+    "Review by an independent person, with a result",
+    "Export of the audit log"
+  ],
+  "not_covered": [
+    "All other chapters of the guidelines, such as governance, detection, response and recovery",
+    "Scenario-based tests (§§149–154) and red team tests",
+    "Any filing with Nepal Rastra Bank"
+  ],
+  "legal_review": {
+    "required": true,
+    "status": "not reviewed",
+    "reviewer": null,
+    "reviewed_at": null
+  }
+}

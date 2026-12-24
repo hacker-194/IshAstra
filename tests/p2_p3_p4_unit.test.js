@@ -57,6 +57,23 @@ test('error_monitor redacts secrets, keeps bounded buffer, and blocks SSRF webho
   assert.equal(monitor.list().buffered, 0);
 });
 
+test('an error alert is really sent to the configured webhook', async () => {
+  const sent = [];
+  const monitor = createErrorMonitor({
+    webhookUrl: 'https://203.0.113.10/alerts',
+    fetchImpl: async (url, { body }) => { sent.push([url, JSON.parse(body)]); return { ok: true, status: 200 }; },
+  });
+  const event = monitor.record(new Error('Disk is full'), { log: false, level: 'warning' });
+  assert.deepEqual(await monitor.notifyWebhook(event), { sent: true });
+  const [[url, body]] = sent;
+  assert.equal(url, 'https://203.0.113.10/alerts');
+  assert.equal(body.event.id, event.id);
+  assert.match(body.text, /Disk is full/, 'chat webhooks show this field');
+
+  const refusing = createErrorMonitor({ webhookUrl: 'https://203.0.113.10/alerts', fetchImpl: async () => ({ ok: false, status: 404 }) });
+  assert.equal((await refusing.notifyWebhook(event)).sent, false);
+});
+
 test('auth_guard enforces production allowlists and checks Firebase domain configuration', () => {
   assert.deepEqual(parseCsvList('Example.Test, user@foo.test '), ['example.test', 'user@foo.test']);
   assert.equal(isEmailAllowedByPolicy('a@b.test', { NODE_ENV: 'production' }).allowed, false);
@@ -209,6 +226,7 @@ test('P2 & P3 repo hygiene: optimized favicon, npm ci + routes in Dockerfile, Po
   assert.ok(dockerfile.includes('npm ci --omit=dev'), 'Dockerfile must use npm ci');
   assert.ok(dockerfile.includes('routes ./routes'), 'Dockerfile must copy routes/');
   assert.ok(dockerfile.includes('drizzle ./drizzle'), 'Dockerfile must copy drizzle/');
+  assert.ok(dockerfile.includes('compliance_packs ./compliance_packs'), 'Dockerfile must copy compliance_packs/');
 
   const compose = fs.readFileSync(path.resolve('docker-compose.yml'), 'utf8');
   assert.ok(compose.includes('postgres:16-alpine'), 'docker-compose.yml must include PostgreSQL service');

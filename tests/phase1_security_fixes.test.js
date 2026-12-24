@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { validateProductionConfig } from '../lib/config.js';
+import { freePort } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -20,7 +21,7 @@ function startLocalServer(handler) {
 }
 
 async function bootServer(extraEnv = {}) {
-  const port = String(4700 + Math.floor(Math.random() * 400));
+  const port = await freePort();
   const apiKey = extraEnv.ISHASTRA_API_KEY || 'ishastra_phase1_admin_key_2026_test!';
   const baseUrl = `http://127.0.0.1:${port}`;
   const child = spawn('./node_modules/.bin/tsx', ['server.js'], {
@@ -42,7 +43,7 @@ async function bootServer(extraEnv = {}) {
   child.stderr.on('data', (d) => { stderr += String(d); });
 
   let healthy = false;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 200; i++) {
     if (child.exitCode !== null) break;
     try {
       const res = await fetch(`${baseUrl}/api/health`);
@@ -358,18 +359,18 @@ test('Phase 1.5: Audit chain stays valid past 5,000 events both before and after
   const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 
   try {
-    // Emit 5,050 audited policy_created events (in-memory eviction threshold is 5,000)
+    // Emit 5,050 audited scope_gate_denied events (in-memory eviction threshold is 5,000)
     const totalEvents = 5050;
     const batchSize = 50;
     for (let i = 0; i < totalEvents; i += batchSize) {
       const calls = [];
       for (let j = i; j < Math.min(i + batchSize, totalEvents); j++) {
         calls.push(
-          fetch(`${srv.baseUrl}/api/policies`, {
+          fetch(`${srv.baseUrl}/api/assess`, {
             method: 'POST',
             headers,
-            body: JSON.stringify({ name: `audit-load-${j}`, include: ['a.internal.test'] }),
-          }).then((r) => assert.equal(r.status, 201)),
+            body: JSON.stringify({ target: `https://outside-${j}.example.test/` }),
+          }).then((r) => assert.equal(r.status, 403)),
         );
       }
       await Promise.all(calls);

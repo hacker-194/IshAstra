@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns } from '../lib/adapters.js';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import https from 'node:https';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns, findingsFromProbe } from '../lib/adapters.js';
 import { runAdapterScan } from '../lib/scanner.js';
 import { runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
 
@@ -212,3 +218,281 @@ test('evaluateAdapterRuns marks live scanner results and keeps partial when a ch
   assert.equal(run.hasUnavailable, true);
 });
 
+
+const LOCAL = { allowLoopback: true };
+const HARDENED = {
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'content-security-policy': "default-src 'self'",
+  'x-frame-options': 'DENY',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+};
+
+async function listen(t, server) {
+  const sockets = new Set();
+  server.on('connection', (socket) => sockets.add(socket.on('error', () => {})));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.close(); for (const socket of sockets) socket.destroy(); });
+  return server.address().port;
+}
+
+// Runs one built-in check against a site described by answer(url, headers) => [status, body, headers].
+async function check(adapterId, answer, target = 'https://example.com/') {
+  const { runs, findings } = await runAdapterScan('web', target, [adapterId], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS,
+    fetch: async (url, init) => {
+      const [status, body = '', headers = {}] = await answer(new URL(url), init.headers, init.signal);
+      return new Response([204, 304].includes(status) ? null : body, { status, headers });
+    },
+  });
+  return { run: runs[adapterId], titles: findings.map((f) => f.title), findings };
+}
+
+test('A target cannot keep a request open', async (t) => {
+  const drip = (socket, text) => {
+    let i = 0;
+    const timer = setInterval(() => socket.write(text[i++ % text.length]), 50);
+    socket.on('close', () => clearInterval(timer));
+  };
+  const servers = {
+    'a protocol upgrade': (s) => s.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: other\r\nConnection: Upgrade\r\n\r\n'),
+    'endless early hints': (s) => drip(s, ['HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n']),
+    'slow headers': (s) => { s.write('HTTP/1.1 200 OK\r\nX-Slow: '); drip(s, 'a'); },
+    'a slow body': (s) => { s.write('HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n'); drip(s, 'a'); },
+  };
+  await Promise.all(Object.entries(servers).map(async ([name, answer]) => {
+    const port = await listen(t, net.createServer(answer));
+    const res = await Promise.race([
+      guardHttpGet(`http://127.0.0.1:${port}/`, { ...LOCAL, timeoutMs: 500 }),
+      new Promise((resolve) => { setTimeout(resolve, 4000, 'still waiting'); }),
+    ]);
+    assert.notEqual(res, 'still waiting', name);
+    assert.equal(res.ok, name === 'a slow body', name);
+  }));
+});
+
+test('A request uses every address of a name, and needs no DNS for an IP address', async (t) => {
+  const port = await listen(t, net.createServer((s) => s.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok')));
+  const second = await guardHttpGet(`http://two-addresses.test:${port}/`, {
+    ...LOCAL,
+    dnsLookup: async () => [{ address: '::1', family: 6 }, { address: '127.0.0.1', family: 4 }],
+  });
+  assert.equal(second.status, 200, second.reason);
+
+  const literal = await runSafeHeaderProbe('https://[2606:4700:4700::1111]/', {
+    dnsLookup: async (name) => { throw new Error(`DNS was asked for ${name}`); },
+    fetch: async () => new Response('ok', { headers: HARDENED }),
+  });
+  assert.equal(literal.mode, 'live_checked', literal.reason);
+});
+
+test('A name that resolves to an excluded address is not contacted', async () => {
+  const scopeDoc = { include: ['app.example.com'], exclude: ['192.0.2.7'], allowed_ports: [443] };
+  for (const address of ['192.0.2.7', '::ffff:192.0.2.7']) {
+    const res = await guardHttpGet('https://app.example.com/', {
+      scopeDoc,
+      dnsLookup: async () => [{ address, family: net.isIPv6(address) ? 6 : 4 }],
+      fetch: async () => assert.fail(`${address} was contacted`),
+    });
+    assert.equal(res.blocked, true, address);
+    assert.match(res.reason, /excluded/);
+  }
+});
+
+test('An untrusted certificate is a finding and the other checks still run', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ishastra-tls-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const [key, cert] = ['key.pem', 'cert.pem'].map((name) => path.join(dir, name));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+  const port = await listen(t, https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (req, res) => {
+    res.writeHead(req.url === '/' || req.url === '/.env' ? 200 : 404, HARDENED);
+    res.end(req.url === '/.env' ? 'DB_PASSWORD=secret\n' : 'home');
+  }));
+  const target = `https://127.0.0.1:${port}/`;
+
+  const probe = await runSafeHeaderProbe(target, LOCAL);
+  assert.equal(probe.mode, 'live_checked', probe.reason);
+  assert.equal(probe.https_ok, false);
+  const titles = findingsFromProbe(probe).map((f) => `${f.title}: ${f.evidence}`);
+  assert.equal(titles.length, 1, titles.join('\n'));
+  assert.match(titles[0], /^Untrusted TLS Certificate: .*self-signed/);
+
+  const { findings } = await runAdapterScan('web', target, ['ishastra-git-exposure'], ADAPTER_LIST, LOCAL);
+  assert.deepEqual(findings.map((f) => f.severity), ['critical']);
+});
+
+test('A server error is neither a result nor a successful check', async () => {
+  const probe = await runSafeHeaderProbe('https://example.com/', { dnsLookup: PUBLIC_DNS, fetch: async () => new Response('down', { status: 503, headers: HARDENED }) });
+  assert.equal(probe.headers_score, null);
+  assert.match(probe.reason, /HTTP 503.*No headers were checked/);
+  const findings = findingsFromProbe(probe);
+  assert.deepEqual(findings, []);
+  assert.equal(evaluateAdapterRuns('web', probe).runs[0].state, 'unreachable');
+  assert.doesNotMatch(JSON.stringify([findings, evaluateAdapterRuns('web', probe)]), /sandbox|fabricated/);
+
+  for (const { id } of ADAPTER_LIST.filter((a) => a.kind === 'builtin' && !['ishastra-http', 'ishastra-tcp'].includes(a.id))) {
+    const { run, titles } = await check(id, () => [503, 'down']);
+    assert.equal(run.state, 'unreachable', id);
+    assert.match(run.detail, /HTTP 503/, id);
+    assert.deepEqual(titles, [], id);
+  }
+});
+
+test('The header check judges what a browser would enforce', async () => {
+  const probe = async (headers, status = 200, body = 'ok') => {
+    const all = new Headers({ ...HARDENED });
+    for (const [name, value] of Object.entries(headers)) {
+      all.delete(name);
+      for (const item of [value].flat()) if (item) all.append(name, item);
+    }
+    return runSafeHeaderProbe('https://example.com/', { dnsLookup: PUBLIC_DNS, fetch: async () => new Response(body, { status, headers: all }) });
+  };
+  const csp = (...policies) => ({ 'content-security-policy': policies });
+  const cases = [
+    [{}],
+    [{ 'x-frame-options': '', ...csp("default-src 'self'; frame-ancestors 'none'") }],
+    [{ 'x-frame-options': 'ALLOWALL' }, 'Missing X-Frame-Options Clickjacking Protection'],
+    [{ 'x-frame-options': '', ...csp("default-src 'self'; frame-ancestors *") }, 'Missing X-Frame-Options Clickjacking Protection'],
+    [csp("script-src 'nonce-abc' 'strict-dynamic' https: 'unsafe-inline'")],
+    [csp("script-src 'sha256-abc=' 'unsafe-inline'")],
+    [csp("default-src 'self' 'unsafe-inline'; script-src 'self'")],
+    [csp("frame-ancestors 'none'", "script-src 'self'")],
+    [csp("script-src 'self'", "script-src 'self' 'unsafe-inline'")],
+    [csp("img-src 'self'"), 'CSP Has No Script-Source Restriction'],
+    [csp("script-src 'self' 'unsafe-inline'"), 'CSP Allows Unsafe Inline Scripts'],
+    [csp("default-src 'self' 'unsafe-eval'"), 'CSP Allows Unsafe Eval'],
+    [csp('script-src https:'), 'CSP Uses Wildcard Script Source'],
+    [csp('script-src *'), 'CSP Uses Wildcard Script Source'],
+  ];
+  for (const [headers, expected] of cases) {
+    const result = await probe(headers);
+    const titles = findingsFromProbe(result).map((f) => f.title);
+    assert.deepEqual(titles, expected ? [expected] : [], JSON.stringify(headers));
+    assert.equal(result.headers_score, expected?.startsWith('Missing') ? 83 : 100, JSON.stringify(headers));
+  }
+
+  const behindCloudflare = '<title>Shop</title><script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>';
+  assert.equal((await probe({}, 200, behindCloudflare)).mode, 'live_checked');
+  assert.equal((await probe({}, 403, '<title>Just a moment...</title>')).mode, 'challenge_blocked');
+});
+
+test('The TCP check tells an open port from a closed one, also for a host name', async (t) => {
+  const scan = async (port) => {
+    const { runs, findings } = await runAdapterScan('ports', `http://app.test:${port}/`, ['ishastra-tcp'], ADAPTER_LIST, {
+      ...LOCAL,
+      scopeDoc: { include: ['app.test'], exclude: [], allowed_ports: [port] },
+      dnsLookup: async () => [{ address: '127.0.0.1', family: 4 }],
+    });
+    return { ...runs['ishastra-tcp'], findings };
+  };
+  const silent = await scan(await listen(t, net.createServer(() => {})));
+  assert.match(`${silent.state} ${silent.detail}`, /^ok .*is open/);
+  const ssh = await scan(await listen(t, net.createServer((s) => s.write('SSH-2.0-Test\r\n'))));
+  assert.match(ssh.findings[0]?.evidence ?? ssh.detail, /SSH-2\.0-Test/);
+
+  const gone = net.createServer();
+  const port = await listen(t, gone);
+  await new Promise((resolve) => gone.close(resolve));
+  const closed = await scan(port);
+  assert.match(`${closed.state} ${closed.detail}`, /^ok .*is closed/);
+});
+
+test('A check that got no answer for some paths is incomplete and stays inside its time budget', async () => {
+  const limited = await check('ishastra-git-exposure', ({ pathname }) => {
+    if (pathname === '/.git/HEAD') return [200, 'ref: refs/heads/main\n'];
+    return pathname === '/' ? [200, 'home'] : [429, 'slow down'];
+  });
+  assert.equal(limited.run.state, 'incomplete');
+  assert.match(limited.run.detail, /1 of 10 .*HTTP 429/);
+  assert.equal(limited.findings.length, 1);
+
+  const started = Date.now();
+  const { runs } = await runAdapterScan('web', 'https://example.com/', ['ishastra-git-exposure'], [{ id: 'ishastra-git-exposure', time_budget_s: 1 }], {
+    dnsLookup: PUBLIC_DNS,
+    fetch: (url, { signal }) => (new URL(url).pathname === '/'
+      ? Promise.resolve(new Response('home'))
+      : new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); })),
+  });
+  assert.equal(runs['ishastra-git-exposure'].state, 'unreachable');
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+});
+
+test('Harmless answers are not reported', async () => {
+  const html = { 'content-type': 'text/html' };
+  const json = { 'content-type': 'application/json' };
+  const cases = {
+    'a text page for every path': ['ishastra-git-exposure', () => [200, 'file not found']],
+    'an example configuration for every path': ['ishastra-git-exposure', () => [200, 'EXAMPLE_KEY=value\n']],
+    'metrics-like text for every path': ['ishastra-cloud-config', () => [200, '# HELP nothing\n']],
+    'a single page app': ['ishastra-mobile', () => [200, '<!doctype html><title>App</title>', html]],
+    'the same JSON for every path': ['ishastra-authz', () => [200, '{"status":"running"}', json]],
+    'JSON that asks for a login': ['ishastra-authz', ({ pathname }) => (pathname === '/api/admin' ? [200, '{"error":"authentication required"}', json] : [404])],
+    'a home page that links to /admin': ['ishastra-authz', ({ pathname }) => (pathname === '/admin' ? [403] : pathname === '/' ? [200, '<a href="/admin">', html] : [404])],
+    'a redirect to the own login page': ['ishastra-ssrf-oob', ({ searchParams }) => (searchParams.has('next') ? [302, '', { location: `/login?next=${encodeURIComponent(searchParams.get('next'))}` }] : [200, 'home', html])],
+    'cookie flags without spaces': ['ishastra-dynamic-validation', () => [200, 'home', { 'set-cookie': 'sid=1;Secure;HttpOnly;SameSite=Lax' }]],
+    'input shown without its special characters': ['ishastra-dynamic-validation', ({ searchParams }) => [200, `<input value="${(searchParams.get('q') ?? '').replace(/\W/g, '')}">`, html]],
+    'escaped input': ['ishastra-dynamic-validation', ({ searchParams }) => [200, `<input value="${(searchParams.get('q') ?? '').replaceAll('"', '&quot;')}">`, html]],
+  };
+  for (const [name, [adapterId, answer]] of Object.entries(cases)) {
+    const { run, titles } = await check(adapterId, answer);
+    assert.equal(run.state, 'ok', `${name}: ${run.detail}`);
+    assert.deepEqual(titles, [], name);
+  }
+});
+
+test('Real problems are still reported', async () => {
+  const html = { 'content-type': 'text/html' };
+  const listing = (name) => [200, `<title>Index of /${name}</title><a href="/a/">a</a><a href="/b/">b</a>`, html];
+  const spec = { openapi: '3.0.0', info: { description: 'x'.repeat(700_000) }, paths: { '/users': { get: {} } } };
+  const cases = [
+    ['ishastra-openapi', ({ pathname }) => (pathname === '/openapi.json' ? [200, JSON.stringify(spec)] : [404]), /Without Authentication Scheme/],
+    ['ishastra-git-exposure', ({ pathname }) => (pathname === '/.svn/entries' ? [200, '12\n'] : [404]), /SVN metadata/],
+    ['ishastra-authz', ({ pathname }, headers) => (pathname === '/admin' ? [403] : [headers['X-Original-URL'] && headers['X-Original-URL'] !== '/admin' ? 404 : 200, 'Welcome to /admin', html]), /X-Original-URL Authorization Bypass/],
+    ['ishastra-dynamic-validation', ({ searchParams }) => [200, `<input value="${searchParams.get('q')}">`, html], /Unencoded Query Parameter/],
+    ['ishastra-ssrf-oob', ({ searchParams }) => (searchParams.has('next') ? [302, '', { location: searchParams.get('next') }] : [200, 'home', html]), /Open Redirect/],
+  ];
+  for (const [adapterId, answer, expected] of cases) {
+    const { titles, run } = await check(adapterId, answer);
+    assert.equal(titles.length, 1, `${adapterId}: ${run.detail} ${titles}`);
+    assert.match(titles[0], expected);
+  }
+
+  const crawl = await check('ishastra-crawl', ({ pathname }) => listing(pathname.slice(1)));
+  assert.deepEqual(crawl.titles, ['Directory Listing Enabled'], 'one finding for the whole target');
+  assert.match(crawl.findings[0].evidence, /example\.com\/, .*\/a\/, .*\/b\//);
+});
+
+test('External scanners: a result is only what the program really found', async () => {
+  const run = (id, stdout, { error = null, stderr = '' } = {}) => runAdapterScan('web-full', 'https://example.com/', [id], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS, isBinaryAvailable: async () => true, runBinary: async () => ({ error, stdout, stderr, timedOut: false }),
+  }).then(({ runs, findings }) => ({ ...runs[id], titles: findings.map((f) => f.title) }));
+  const port = (service) => `<port protocol="tcp" portid="443"><state state="open" reason="syn-ack"/><service ${service}/></port>`;
+
+  const guessed = await run('nmap', port('name="http-proxy" method="table" conf="3"'));
+  assert.deepEqual([guessed.state, guessed.titles], ['ok', []], 'a name from the port table is not a disclosed version');
+  assert.deepEqual((await run('nmap', port('name="http" product="Apache httpd" version="2.4.49" method="probed" conf="10"'))).titles, ['Service Version Disclosure (nmap)']);
+
+  const nikto = await run('nikto', `- Nikto v2.6.1
++ Target IP:          127.0.0.1
++ Proxy:              127.0.0.1:44615
++ SSL Info:           Subject:  /CN=localhost
+                      Ciphers:  TLS_AES_256_GCM_SHA384
++ Platform:           Linux/Unix
++ Server: Apache/2.4.49 (Unix)
++ [999100] /: Uncommon header(s) 'x-ishastra-scope-block' found, with contents: true.
++ No CGI Directories found (use '-C all' to force check all possible dirs). CGI tests skipped.
++ [006609] /.git/HEAD: Git HEAD file found. Full repo details may be present.
++ 4213 requests: 0 errors and 10 items reported on the remote host
++ 1 host(s) tested
+`);
+  assert.deepEqual([nikto.state, nikto.titles], ['ok', ['Nikto: /.git/HEAD: Git HEAD file found. Full repo details may be present.']]);
+  const refused = await run('nikto', '- Nikto v2.6.1\n+ [FAIL] Unable to connect to example.com:443.\n');
+  assert.deepEqual([refused.state, refused.titles], ['error', []]);
+  assert.match(refused.detail, /Unable to connect/);
+  const cut = await run('nikto', '- Nikto v2.6.1\n+ Server: nginx\n+ ERROR: Host maximum execution time of 600 seconds reached\n');
+  assert.deepEqual([cut.state, cut.titles], ['timeout', []]);
+
+  const failed = await run('nuclei', '', { error: { code: 1 }, stderr: '[INF] Current version\n[FTL] Could not run nuclei: \x1b[31mno templates provided for scan\n' });
+  assert.equal(failed.state, 'error');
+  assert.match(failed.detail, /\(1\): \[FTL\] Could not run nuclei: \[31mno templates provided for scan$/);
+});

@@ -1,100 +1,51 @@
-# Contributing to IshAstra
+# Contributing
 
-IshAstra is a security assessment platform. All contributions must preserve the **default-deny Scope Gate**, **SSRF guard**, and accurate reporting rules.
+Thank you for helping. For a larger change please open an issue first.
 
-## License & Developer Certificate of Origin (DCO)
+## Set up
 
-IshAstra is open source under the **Apache License 2.0** ([LICENSE](LICENSE)). Every commit must include a `Signed-off-by` trailer certifying the [DCO](DCO) v1.1:
-
-```bash
-git commit -s
-```
-
-Pull requests without DCO sign-off are rejected by CI.
-
-## Development Setup
-
-Requirements: **Node.js 22 or newer** (Node.js 22 LTS recommended), `npm`, and optionally PostgreSQL 15+ (or Cloud SQL Proxy).
+You need Node.js 22 or newer.
 
 ```bash
 git clone https://github.com/hacker-194/IshAstra.git
 cd IshAstra
-cp .env.example .env
 npm ci
+npm run dev        # http://127.0.0.1:3000, data in memory, no sign-in
 ```
 
-### Run Locally
+Development needs no `.env`. A server without `ISHASTRA_API_KEY` and without a database accepts everybody, so do not make it reachable from outside.
 
-1. **In-Memory Preview Mode** (leave `SQL_*` and `ISHASTRA_API_KEY` empty in `.env`):
-   ```bash
-   npm start
-   ```
-   Opens on `http://127.0.0.1:3000`.
-
-2. **PostgreSQL + Auth Mode**:
-   Set `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`, and `SQL_ADMIN_PASSWORD` in `.env`, then run migrations:
-   ```bash
-   npm run db:migrate
-   npm start
-   ```
-
-## Code Quality & Hygiene Gates
-
-Run before opening a pull request:
+## Check your change
 
 ```bash
-npm run lint
+npm run lint       # ESLint and types
 npm test
-npm run demo:pilot
-npm run preflight   # when PostgreSQL and .env are configured
-npm run demo        # against a running local server
 ```
 
-CI (`.github/workflows/ci.yml`) also verifies:
-- No committed `.env`, `.db`, `.sqlite`, or `.pem`/`.key` secrets
-- Zero legacy branding (`strix`, `स्ट्रिक्स`, outdated `byelaw 2078` outside explicit notes, `Ishastra` casing)
-- Zero forbidden browser dialog APIs (`window.alert`, `window.confirm`, `window.prompt`, `window.open`)
-- Passing end-to-end API smoke tests (security headers, `20/20` compliance checks, Trust Passports, SSRF blocking, Safe-Harbor permit revocation, workspace reset, and audit chain integrity)
+The tests that need PostgreSQL are skipped unless you name a server on which they may create and drop their own databases:
 
-## Architecture & Security Standards
+```bash
+docker run -d --name ishastra-test-db -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=test postgres:16-alpine
+ISHASTRA_TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:55432/postgres npm test
+```
 
-### Never
-- Bypass `checkScopeGate()`, `withScopedNetworkPolicy()`, or the scoped egress proxy before opening outbound connections
-- Fetch user-supplied URLs without `validateExternalUrl()` and DNS private-IP validation (`runSafeHeaderProbe()` / `runSafeHttpGet()`)
-- Report `ok` or `completed` when zero probes could reach the target (return `unreachable`)
-- Construct raw SQL strings or use `DATABASE_URL` instead of parameterized Drizzle queries (`src/db/store.ts`)
-- Store auth tokens or API keys in `localStorage` / `sessionStorage` or expose secrets in API responses
-- Add `window.alert`, `window.confirm`, `window.prompt`, or `window.open` in frontend code
+The backup test also needs `pg_dump` of the same major version.
 
-### Always
-- Use `escapeHtml()` before inserting dynamic strings into HTML templates in `public/app.js`
-- Route frontend layout styling through `public/styles.css` and `public/design-tokens.css` (no inline style clutter)
-- Keep compliance rules, citations, and sample data disclosures accurate and verifiable (`npm run lint`, `/api/compliance/verify`)
-- Return structured JSON errors without stack traces (`status` + `detail`)
+## Rules
 
-## Key Files Reference
+- Every connection to a target goes through `checkScopeGate()` and the helpers in `lib/ssrf_guard.js`, or through the filtering proxy.
+- A check that did not reach its target is `unreachable`, never `ok`. A control is proven only by current evidence.
+- Invalid input gets a 400 with a sentence that helps. It is not changed silently.
+- Answers, logs and browser storage contain no secrets.
+- In the dashboard write HTML with the `html` template from `public/js/dom.js`, which escapes values. Do not use `window.alert`, `confirm`, `prompt` or `open`. CI checks this.
+- Write the product name `IshAstra`, and cite the NTA byelaw as 2077.
+- A fix comes with a test that failed before.
+- Do not change a file in `drizzle/` that was released. Add a new one.
 
-| Area | Files |
-|---|---|
-| Express API, CLI & Scope Gate | `server.js`, `bin/ishastra.mjs`, `lib/scope_gate.js`, `lib/config.js` |
-| Network Egress, SSRF & Scanner | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, `lib/network_guard.js`, `lib/network_guard_preload.mjs`, `lib/scanner.js` |
-| Adapters, Job Queue & RBAC | `lib/adapters.js`, `lib/job_queue.js`, `lib/permissions.js` |
-| Compliance & Signed Reports | `lib/compliance.js`, `lib/executive_report.js` |
-| TOTP MFA, Rate Limits & SIEM Audit | `lib/mfa.js`, `lib/rate_limit.js`, `lib/audit_chain.js` |
-| Trust Network & Permits | `lib/trust_network.js` |
-| PostgreSQL Schema & Store | `src/db/schema.ts`, `src/db/index.ts`, `src/db/store.ts`, `scripts/migrate.mjs` |
-| Firebase Auth Integration | `src/lib/firebase-admin.ts`, `public/auth.js`, `firebase-config.json` |
-| Bilingual SPA Frontend | `public/index.html`, `public/app.js`, `public/executive-report.js`, `public/styles.css`, `public/design-tokens.css` |
-| Ops Scripts, Examples & Tests | `scripts/`, `examples/`, `tests/` |
-| Container & CI/Release Workflows | `Dockerfile`, `docker-compose.yml`, `.github/workflows/` |
+## Pull requests
 
-## Looking for a Starter Task?
+1. Branch from `main`.
+2. Sign off each commit with `git commit -s`. This certifies the [Developer Certificate of Origin](DCO); CI requires it.
+3. Update the documents and [CHANGELOG.md](CHANGELOG.md) when behavior changes.
 
-Review [GOVERNANCE.md](GOVERNANCE.md) for maintainer paths and open issues on GitHub.
-
-## Pull Request Checklist
-
-1. Fork repository and create a topic branch from `main`.
-2. Commit with `git commit -s` (`Signed-off-by`).
-3. Ensure `npm run lint` and `npm test` succeed cleanly.
-4. Keep changes focused and update relevant documentation (`README.md`, `CLAIMS.md`, `CHANGELOG.md`) when behavior changes.
+Contributions are licensed under the [Apache License 2.0](LICENSE).

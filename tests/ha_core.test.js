@@ -4,7 +4,7 @@ import { checkScopeGate, hostMatchesPattern } from '../lib/scope_gate.js';
 import { isPrivateOrBlockedHost, normalizeDomainHost, runSafeHeaderProbe, validateExternalUrl } from '../lib/ssrf_guard.js';
 import { canonicalJson, computeChainHash, verifyAuditChainEntries } from '../lib/audit_chain.js';
 import { createRateLimiter } from '../lib/rate_limit.js';
-import { verifyComplianceAccuracy } from '../lib/compliance.js';
+import { formatBikramSambat } from '../public/js/bikram_sambat.js';
 import { issuePassport, issueTestingPermit, verifyPassportToken, verifyPermitToken } from '../lib/trust_network.js';
 
 test('Scope Gate enforces default-deny, wildcards, exclusions, and allowed ports', () => {
@@ -39,11 +39,25 @@ test('SSRF Guard blocks private networks, cloud metadata, numeric IP tricks, and
     'fe80::1',
     '::ffff:127.0.0.1',
     '::ffff:169.254.169.254',
+    '::ffff:a9fe:a9fe',
+    '::7f00:1',
+    'febf::1',
+    'fd00::1',
+    'ff02::1',
+    '64:ff9b::a9fe:a9fe',
+    '2002:7f00:1::',
+    '192.0.0.192',
+    '198.18.0.1',
+    '100.64.0.1',
+    '224.0.0.1',
+    'localhost.',
   ];
   for (const h of blockedHosts) {
     assert.equal(isPrivateOrBlockedHost(h), true, `Expected ${h} to be blocked`);
   }
-  assert.equal(isPrivateOrBlockedHost('8.8.8.8'), false);
+  for (const h of ['8.8.8.8', '93.184.216.34', '2606:4700:4700::1111', 'ffmpeg.org', 'fdic.gov', 'fc-bank.com.np', '192.0.1.1', '198.20.0.1']) {
+    assert.equal(isPrivateOrBlockedHost(h), false, `Expected ${h} to be public`);
+  }
   assert.equal(validateExternalUrl('http://user:pass@example.com').valid, false);
   assert.equal(validateExternalUrl('file:///etc/passwd').valid, false);
   assert.equal(validateExternalUrl('https://portal.bank.com.np/api').valid, true);
@@ -127,12 +141,21 @@ test('Sliding-window rate limiter enforces quota and emits standard headers', ()
   }
 });
 
-test('Compliance accuracy (20/20) and Trust Network signatures verify end-to-end', () => {
-  const comp = verifyComplianceAccuracy();
-  assert.equal(comp.valid, true);
-  assert.equal(comp.passed_checks, 20);
-  assert.equal(comp.total_checks, 20);
+test('Nepali dates are exact, follow the day in Nepal and end where the calendar is not published yet', () => {
+  const known = {
+    '2015-04-25T12:00:00Z': '2072 Baisakh 12 BS', // Gorkha earthquake
+    '2015-09-20T12:00:00Z': '2072 Ashwin 3 BS', // Constitution Day
+    '2023-04-14T00:00:00Z': '2080 Baisakh 1 BS',
+    '2026-04-13T18:14:00Z': '2082 Chaitra 30 BS',
+    '2026-04-13T18:15:00Z': '2083 Baisakh 1 BS', // midnight in Kathmandu
+    '2013-04-14T00:00:00Z': '2070 Baisakh 1 BS',
+  };
+  for (const [iso, bs] of Object.entries(known)) assert.equal(formatBikramSambat(new Date(iso)), bs, iso);
+  assert.equal(formatBikramSambat(new Date('2015-09-20T12:00:00Z'), 'ne'), '२०७२ असोज ३ वि.सं.');
+  for (const outside of ['2013-04-13T00:00:00Z', '2027-04-14T00:00:00Z', 'nonsense']) assert.equal(formatBikramSambat(new Date(outside)), null, outside);
+});
 
+test('Trust Network signatures verify end-to-end', () => {
   const p = issuePassport({
     orgName: 'Unit Test Bank',
     domain: 'bank.example.com',

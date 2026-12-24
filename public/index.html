@@ -3,51 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Run authorized, scope-gated security assessments with findings tracking, audit evidence, Trust Passports, and Nepal/Asia compliance mapping." />
-  <meta name="robots" content="index, follow" />
-  <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" content="#F7F4EE" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#0F0E0C" media="(prefers-color-scheme: dark)" />
-  <link rel="canonical" href="__PUBLIC_ORIGIN__/" />
-  <title>IshAstra — Security Assessment &amp; Compliance Platform</title>
-  <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="IshAstra" />
-  <meta property="og:url" content="__PUBLIC_ORIGIN__/" />
-  <meta property="og:title" content="IshAstra — Security Assessment &amp; Compliance Platform" />
-  <meta property="og:description" content="Run authorized, scope-gated security assessments with findings tracking, audit evidence, Trust Passports, and Nepal/Asia compliance mapping." />
-  <meta property="og:locale" content="en_US" />
-  <meta property="og:locale:alternate" content="ne_NP" />
-  <meta property="og:image" content="__PUBLIC_ORIGIN__/static/og-image.png" />
-  <meta property="og:image:type" content="image/png" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="IshAstra — Security Assessment and Compliance Platform" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="IshAstra — Security Assessment &amp; Compliance Platform" />
-  <meta name="twitter:description" content="Run authorized, scope-gated security assessments with findings tracking, audit evidence, Trust Passports, and Nepal/Asia compliance mapping." />
-  <meta name="twitter:image" content="__PUBLIC_ORIGIN__/static/og-image.png" />
-  <meta name="twitter:image:alt" content="IshAstra — Security Assessment and Compliance Platform" />
-  <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      "name": "IshAstra",
-      "alternateName": "इशअस्त्र",
-      "description": "Authorized, scope-gated security assessment and compliance workbench with findings tracking, tamper-evident audit evidence, Trust Passports, and Nepal/Asia compliance mapping.",
-      "applicationCategory": "BusinessApplication",
-      "applicationSubCategory": "Security Assessment Platform",
-      "operatingSystem": "Web browser",
-      "inLanguage": ["en", "ne"],
-      "featureList": [
-        "Default-deny Scope Gate for authorized security assessments",
-        "Findings tracking and remediation workflow",
-        "Tamper-evident hash-chained audit trail and signed evidence bundles",
-        "Supply-chain Trust Passports and Safe-Harbor testing permits",
-        "Nepal and Asia compliance framework mapping"
-      ],
-      "sameAs": "https://github.com/hacker-194/IshAstra"
-    }
-  </script>
+  <meta name="description" content="Authorized security assessments with findings, a tamper-evident audit log and signed evidence." />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>IshAstra</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Calistoga&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Serif+Devanagari:wght@500;600&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -55,2204 +13,1137 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="alternate icon" href="/favicon.ico" />
 </head>
-<body class="theme-light" data-theme="light">
+<body data-access="unknown">
+  <svg hidden>
+    <symbol id="icon-assessment" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+    <symbol id="icon-audit" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol>
+    <symbol id="icon-control" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></symbol>
+    <symbol id="icon-dashboard" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+    <symbol id="icon-evidence" viewBox="0 0 24 24"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/></symbol>
+    <symbol id="icon-finding" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01"/></symbol>
+    <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+    <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+    <symbol id="icon-passport" viewBox="0 0 24 24"><circle cx="12" cy="8" r="6"/><path d="M8.21 13.89L7 22l5-3 5 3-1.21-8.12"/></symbol>
+    <symbol id="icon-permit" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></symbol>
+    <symbol id="icon-policy" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+    <symbol id="icon-review" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M17 11l2 2 4-4"/><circle cx="8.5" cy="7" r="4"/></symbol>
+    <symbol id="icon-scope" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 7.26 19.7l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.09 14H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.17-2.8l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.09V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 2.8 1.17l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.91 10H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></symbol>
+    <symbol id="icon-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="5"/><path d="M12 12h.01"/></symbol>
+    <symbol id="icon-tenant" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/></symbol>
+  </svg>
+
   <a href="#main-content" class="skip-link">Skip to main content</a>
 
-
-  <header class="global-header" role="banner">
+  <header class="global-header">
     <div class="header-inner">
-
-      <div class="header-brand" aria-label="IshAstra">
-        <a href="/" class="brand-link" aria-label="IshAstra home">
-          <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true" width="26" height="26">
-            <rect width="28" height="28" rx="6" fill="currentColor"/>
-            <path d="M8.5 14.5L12.5 18.5L20 10" stroke="var(--action-primary-text)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span class="brand-name">IshAstra</span>
-        </a>
-        <span class="brand-tagline" data-i18n="tagline">Authorized Assurance</span>
-      </div>
-
-
+      <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="sidebar">
+        <svg class="icon" aria-hidden="true"><use href="#icon-menu"/></svg>
+      </button>
+      <a href="/" class="brand-link">
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true" width="30" height="30">
+          <path fill="var(--brand-gold)" d="M32 4 40.25 20.51 27 33.76 20.41 27.17Z"/>
+          <path fill="currentColor" d="M17.59 32.83 27 42.24 43.08 26.16 60 60 32 48 4 60Z"/>
+        </svg>
+        <span class="brand-name" id="brand-name">IshAstra</span>
+      </a>
+      <span class="brand-tagline" data-i18n="tagline">Authorized Assurance</span>
       <div class="header-actions">
-
-        <button class="btn btn-ghost btn-sm lang-switch-btn" id="lang-toggle" type="button" aria-label="Switch language" title="English / नेपाली">नेपाली</button>
-
-
-        <button class="icon-btn" id="theme-toggle" aria-label="Switch to dark mode" title="Toggle theme">
-          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="18" height="18">
-            <circle cx="12" cy="12" r="5"/>
-            <line x1="12" y1="1" x2="12" y2="3"/>
-            <line x1="12" y1="21" x2="12" y2="23"/>
-            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
-            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-            <line x1="1" y1="12" x2="3" y2="12"/>
-            <line x1="21" y1="12" x2="23" y2="12"/>
-            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
-            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-          </svg>
-          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="18" height="18">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-          </svg>
-        </button>
-
-
-        <button class="btn btn-primary btn-sm" id="btn-google-signin" type="button" data-i18n="signInBtn" hidden>
-          Sign in with Google
-        </button>
-
-
-        <div class="user-menu" id="user-menu" hidden>
-          <button class="icon-btn user-avatar" id="user-menu-trigger" aria-expanded="false" aria-haspopup="true" aria-label="User menu">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="18" height="18">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-              <circle cx="12" cy="7" r="4"/>
-            </svg>
-          </button>
-          <div class="user-dropdown" id="user-dropdown" role="menu" hidden>
-            <div class="dropdown-header">
-              <span class="dropdown-user-name" id="dropdown-user-name"></span>
-              <span class="dropdown-user-email" id="dropdown-user-email"></span>
-            </div>
-            <hr class="dropdown-divider"/>
-            <button class="dropdown-item" role="menuitem" id="btn-profile">Profile</button>
-            <button class="dropdown-item" role="menuitem" id="btn-api-keys">API Keys</button>
-            <hr class="dropdown-divider"/>
-            <button class="dropdown-item destructive" role="menuitem" id="btn-logout">Sign out</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-
-    <div class="tenant-bar" id="tenant-bar" hidden role="navigation" aria-label="Tenant context">
-      <div class="tenant-inner">
-        <label for="tenant-select" class="visually-hidden">Select tenant</label>
-        <select id="tenant-select" class="tenant-select" aria-label="Current tenant context">
-          <option value="" disabled>Select a tenant…</option>
-        </select>
-        <span class="tenant-divider" aria-hidden="true"></span>
-        <button class="btn btn-ghost btn-sm" id="btn-new-tenant">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-            <line x1="12" y1="5" x2="12" y2="19"/>
-            <line x1="5" y1="12" x2="19" y2="12"/>
-          </svg>
-          <span>New Tenant</span>
+        <button class="btn btn-sm lang-switch-btn" id="lang-toggle" type="button">नेपाली</button>
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Dark theme" aria-pressed="false">
+          <svg class="icon icon-sun" aria-hidden="true"><use href="#icon-sun"/></svg>
+          <svg class="icon icon-moon" aria-hidden="true"><use href="#icon-moon"/></svg>
         </button>
       </div>
     </div>
   </header>
 
-
   <div class="app-layout">
-
-    <aside class="sidebar" id="sidebar" role="navigation" aria-label="Main navigation">
-      <nav class="sidebar-nav">
-        <ul class="nav-list" role="list">
-          <li class="nav-section">
-            <span class="nav-section-label" data-i18n="navSecWorkspace">Workspace</span>
-          </li>
-          <li>
-            <button class="nav-item active" data-view="dashboard" aria-current="page">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
-                <rect x="3" y="3" width="7" height="7" rx="1"/>
-                <rect x="14" y="3" width="7" height="7" rx="1"/>
-                <rect x="3" y="14" width="7" height="7" rx="1"/>
-                <rect x="14" y="14" width="7" height="7" rx="1"/>
-              </svg>
-              <span class="nav-label">Dashboard</span>
-            </button>
-          </li>
-          <li>
-            <button class="nav-item" data-view="assessments">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
-                <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-                <line x1="17" y1="12" x2="22" y2="12"/>
-              </svg>
-              <span class="nav-label">Assessments</span>
-              <span class="nav-badge" id="nav-badge-assessments" aria-label="Active assessments" hidden>0</span>
-            </button>
-          </li>
-          <li>
-            <button class="nav-item" data-view="scopes">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
-                <rect x="2" y="3" width="20" height="14" rx="2"/>
-                <line x1="8" y1="21" x2="16" y2="21"/>
-                <line x1="12" y1="17" x2="12" y2="21"/>
-              </svg>
-              <span class="nav-label">Scope</span>
-            </button>
-          </li>
-
-          <li class="nav-section">
-            <span class="nav-section-label" data-i18n="navSecCompliance">Audit</span>
-          </li>
-          <li>
-            <button class="nav-item" data-view="audit">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14 2 14 8 20 8"/>
-                <line x1="16" y1="13" x2="8" y2="13"/>
-                <line x1="16" y1="17" x2="8" y2="17"/>
-                <polyline points="10 9 9 9 8 9"/>
-              </svg>
-              <span class="nav-label">Audit Log</span>
-            </button>
-          </li>
-          <li>
-            <button class="nav-item" data-view="controls">
-              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="20" height="20">
-                <path d="M9 11l3 3L22 4"/>
-                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-              </svg>
-              <span class="nav-label">Regulatory Controls</span>
-            </button>
-          </li>
-
+    <aside class="sidebar" id="sidebar">
+      <nav class="sidebar-nav" aria-label="Main navigation">
+        <ul class="nav-list">
+          <li class="nav-section" data-i18n="navSecWorkspace">Workspace</li>
+          <li><a class="nav-item" href="#dashboard" data-view="dashboard"><svg class="icon" aria-hidden="true"><use href="#icon-dashboard"/></svg><span>Dashboard</span></a></li>
+          <li><a class="nav-item" href="#assessments" data-view="assessments"><svg class="icon" aria-hidden="true"><use href="#icon-assessment"/></svg><span>Assessments</span></a></li>
+          <li><a class="nav-item" href="#targets" data-view="targets"><svg class="icon" aria-hidden="true"><use href="#icon-target"/></svg><span>Targets</span></a></li>
+          <li><a class="nav-item" href="#findings" data-view="findings"><svg class="icon" aria-hidden="true"><use href="#icon-finding"/></svg><span>Findings</span></a></li>
+          <li class="nav-section" data-i18n="navSecConfiguration">Configuration</li>
+          <li><a class="nav-item" href="#scopes" data-view="scopes"><svg class="icon" aria-hidden="true"><use href="#icon-scope"/></svg><span>Scope</span></a></li>
+          <li><a class="nav-item" href="#policies" data-view="policies"><svg class="icon" aria-hidden="true"><use href="#icon-policy"/></svg><span>Policies</span></a></li>
+          <li><a class="nav-item" href="#permits" data-view="permits"><svg class="icon" aria-hidden="true"><use href="#icon-permit"/></svg><span>Testing Permits</span></a></li>
+          <li><a class="nav-item" href="#passports" data-view="passports"><svg class="icon" aria-hidden="true"><use href="#icon-passport"/></svg><span>Trust Passports</span></a></li>
+          <li class="nav-section" data-i18n="navSecCompliance">Compliance</li>
+          <li><a class="nav-item" href="#controls" data-view="controls"><svg class="icon" aria-hidden="true"><use href="#icon-control"/></svg><span>Regulatory Controls</span></a></li>
+          <li><a class="nav-item" href="#evidence" data-view="evidence"><svg class="icon" aria-hidden="true"><use href="#icon-evidence"/></svg><span>Evidence</span></a></li>
+          <li><a class="nav-item" href="#reviews" data-view="reviews"><svg class="icon" aria-hidden="true"><use href="#icon-review"/></svg><span>Independent Reviews</span></a></li>
+          <li><a class="nav-item" href="#audit" data-view="audit"><svg class="icon" aria-hidden="true"><use href="#icon-audit"/></svg><span>Audit Log</span></a></li>
+          <li class="nav-section" data-i18n="navSecSettings">Settings</li>
+          <li data-admin-only><a class="nav-item" href="#tenants" data-view="tenants"><svg class="icon" aria-hidden="true"><use href="#icon-tenant"/></svg><span>Tenants</span></a></li>
+          <li><a class="nav-item" href="#settings" data-view="settings"><svg class="icon" aria-hidden="true"><use href="#icon-settings"/></svg><span>Settings</span></a></li>
         </ul>
-
-
-        <div class="sidebar-footer">
-          <div class="system-status" id="api-status" aria-live="polite">
-            <span class="status-indicator" data-status="unknown"></span>
-            <span class="status-text" id="api-status-text">Checking...</span>
-          </div>
-          <div class="version-info" id="version-info">v4.0.2</div>
-        </div>
       </nav>
+      <div class="sidebar-footer">
+        <div class="account">
+          <div class="account-copy">
+            <div class="account-name" id="account-name"></div>
+            <div class="account-workspace" id="account-workspace"></div>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btn-sign-out" type="button" data-i18n="signOut">Sign out</button>
+        </div>
+        <div class="version-info" id="version-info"></div>
+      </div>
     </aside>
+    <div class="sidebar-overlay" id="sidebar-overlay"></div>
 
+    <main class="main-content" id="main-content" tabindex="-1">
+      <div class="toast-container" id="toast-container"></div>
 
-    <div class="sidebar-overlay" id="sidebar-overlay" aria-hidden="true"></div>
-
-
-    <main class="main-content" id="main-content" role="main">
-
-      <header class="mobile-header" role="banner">
-        <button class="icon-btn" id="mobile-menu-btn" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="22" height="22">
-            <line x1="3" y1="6" x2="21" y2="6"/>
-            <line x1="3" y1="12" x2="21" y2="12"/>
-            <line x1="3" y1="18" x2="21" y2="18"/>
-          </svg>
-        </button>
-        <a href="/" class="mobile-brand" aria-label="IshAstra home">
-          <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true" width="22" height="22">
-            <rect width="28" height="28" rx="6" fill="currentColor"/>
-            <path d="M8.5 14.5L12.5 18.5L20 10" stroke="var(--action-primary-text)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span class="brand-name mobile-brand-name">IshAstra</span>
-        </a>
-        <div class="mobile-actions">
-          <button class="btn btn-ghost btn-sm lang-switch-btn" id="mobile-lang-toggle" type="button" aria-label="Switch language">नेपाली</button>
-          <button class="icon-btn" id="mobile-theme-toggle" aria-label="Toggle theme">
-            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="18" height="18">
-              <circle cx="12" cy="12" r="5"/>
-              <line x1="12" y1="1" x2="12" y2="3"/>
-              <line x1="12" y1="21" x2="12" y2="23"/>
-              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
-              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-              <line x1="1" y1="12" x2="3" y2="12"/>
-              <line x1="21" y1="12" x2="23" y2="12"/>
-              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
-              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-            </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="18" height="18">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-            </svg>
-          </button>
+      <section class="card sign-in" aria-labelledby="sign-in-title">
+        <div class="card-body">
+          <h1 id="sign-in-title" data-i18n="signInTitle">Sign in to IshAstra</h1>
+          <p class="card-subtitle" data-i18n="signInText">Sign in to see assessments, findings and the audit log.</p>
+          <p class="form-error" id="sign-in-problem" role="alert"></p>
+          <button class="btn btn-primary" id="btn-google-sign-in" type="button" data-i18n="signInBtn" hidden>Sign in with Google</button>
+          <form id="api-key-form" autocomplete="off">
+            <div class="form-group">
+              <label for="api-key-input" class="form-label" data-i18n="apiKeyLabel">API key</label>
+              <input type="password" class="input input-mono" id="api-key-input" autocomplete="off" required aria-describedby="api-key-hint">
+              <p class="form-hint" id="api-key-hint" data-i18n="apiKeyHint">This page forgets the key when you close or reload it.</p>
+            </div>
+            <div><button class="btn btn-secondary" type="submit" data-i18n="apiKeyBtn">Use API key</button></div>
+          </form>
         </div>
+      </section>
+
+      <header class="page-header">
+        <h1 class="page-title" id="page-title" tabindex="-1">Dashboard</h1>
+        <p class="page-description" id="page-description"></p>
+        <p class="form-error" id="view-problem" role="alert"></p>
       </header>
 
-
-      <header class="page-header" id="page-header">
-        <div class="page-header-inner">
-          <div class="page-title-group">
-            <h1 class="page-title" id="page-title">Dashboard</h1>
-            <p class="page-description" id="page-description">Overview of your security assessment activity</p>
-          </div>
-          <div class="page-actions" id="page-actions">
-            <button class="btn btn-secondary btn-sm" id="btn-header-executive-report" type="button" title="View &amp; Print Official Executive Audit Dossier">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14 2 14 8 20 8"/>
-                <line x1="16" y1="13" x2="8" y2="13"/>
-                <line x1="16" y1="17" x2="8" y2="17"/>
-              </svg>
-              <span>Executive Report</span>
-            </button>
-            <button class="btn btn-secondary btn-sm" id="btn-header-schedules" type="button" title="Continuous Posture &amp; Automated Audit Schedules">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
-                <circle cx="12" cy="12" r="10"/>
-                <polyline points="12 6 12 12 16 14"/>
-              </svg>
-              <span>Continuous Scans</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-
-      <div class="toast-container" id="toast-container" role="region" aria-label="Notifications" aria-live="polite"></div>
-
-
-
-      <section class="view-panel active" id="view-dashboard" aria-labelledby="page-title">
+      <section class="view-panel" id="view-dashboard" aria-labelledby="page-title" hidden>
         <div class="dashboard-grid">
-
-          <div class="auth-banner" id="auth-banner" hidden>
-            <div class="auth-banner-copy">
-              <div class="auth-banner-title" data-i18n="authBannerTitle">Connect your workspace</div>
-              <p class="auth-banner-desc" data-i18n="authBannerDesc">Sign in with Google to inspect Cloud SQL audit chains, compliance packs, Trust Passports, and run scope-gated checks.</p>
-            </div>
-            <div class="inline-actions">
-              <button class="btn btn-primary btn-sm" id="btn-banner-signin" type="button" data-i18n="signInBtn">Sign in with Google</button>
-              <button class="btn btn-secondary btn-sm" id="btn-banner-apikey" type="button" data-i18n="apiKeyShortcut">Use API Key</button>
-            </div>
-          </div>
-
-
-          <div class="kpi-row" role="region" aria-label="Key metrics">
-            <article class="kpi-card" data-kpi="assessments">
-              <div class="kpi-header">
-                <span class="kpi-label" data-i18n="kpiAssessments">Assessments</span>
-              </div>
-              <div class="kpi-value" id="kpi-assessments">0</div>
-              <div class="kpi-trend" id="kpi-assessments-trend">—</div>
+          <div class="kpi-row">
+            <article class="kpi-card">
+              <h2 class="kpi-label" data-i18n="kpiAssessments">Assessments</h2>
+              <div class="kpi-value" id="kpi-assessments">—</div>
+              <div class="kpi-trend" id="kpi-date"></div>
             </article>
-            <article class="kpi-card" data-kpi="findings">
-              <div class="kpi-header">
-                <span class="kpi-label" data-i18n="kpiFindings">Open Findings</span>
-              </div>
-              <div class="kpi-value" id="kpi-findings">0</div>
-              <div class="kpi-trend" id="kpi-findings-trend">—</div>
+            <article class="kpi-card">
+              <h2 class="kpi-label" data-i18n="kpiFindings">Open Findings</h2>
+              <div class="kpi-value" id="kpi-findings">—</div>
+              <div class="kpi-trend" id="kpi-findings-note"></div>
             </article>
-            <article class="kpi-card" data-kpi="targets">
-              <div class="kpi-header">
-                <span class="kpi-label" data-i18n="kpiTargets">Tracked Targets</span>
-              </div>
-              <div class="kpi-value" id="kpi-targets">0</div>
-              <div class="kpi-trend" id="kpi-targets-trend">—</div>
+            <article class="kpi-card">
+              <h2 class="kpi-label" data-i18n="kpiTargets">Targets</h2>
+              <div class="kpi-value" id="kpi-targets">—</div>
+              <div class="kpi-trend" id="kpi-region"></div>
             </article>
-            <article class="kpi-card" data-kpi="compliance">
-              <div class="kpi-header">
-                <span class="kpi-label" data-i18n="kpiCompliance">Compliance Score</span>
-              </div>
-              <div class="kpi-value" id="kpi-compliance">—</div>
-              <div class="kpi-trend" id="kpi-compliance-trend">—</div>
+            <article class="kpi-card">
+              <h2 class="kpi-label" data-i18n="kpiControls">Attested Controls</h2>
+              <div class="kpi-value" id="kpi-controls">—</div>
+              <div class="kpi-trend" id="kpi-audit"></div>
             </article>
           </div>
 
-
-          <section class="card trust-panel-card" aria-labelledby="trust-network-callout-title">
+          <section class="card trust-panel-card" aria-labelledby="trust-title">
             <div class="card-body trust-callout">
               <div class="trust-callout-copy">
-                <div class="trust-callout-head">
-                  <h2 class="card-title" id="trust-network-callout-title" data-i18n="calloutTitle">Supply-Chain Trust Passport &amp; Safe-Harbor Permits</h2>
-                  <span class="inline-meta-tag" id="dash-rollcall-badge" data-i18n="slaBadge">Scope Verified</span>
-                </div>
-                <p class="card-subtitle" id="dash-rollcall-summary" data-i18n="calloutDesc">Track authorized vendor readiness cards and time-boxed testing permits with instant kill-switch revocation.</p>
+                <h2 class="card-title" id="trust-title" data-i18n="trustTitle">Trust Passports and Testing Permits</h2>
+                <p class="card-subtitle" id="trust-summary"></p>
               </div>
               <div class="inline-actions">
-                <button class="btn btn-primary btn-sm" id="btn-dash-open-passports" type="button" data-i18n="openTrustBoard">Open Trust Board</button>
-                <button class="btn btn-secondary btn-sm" id="btn-dash-open-permits" type="button" data-i18n="issuePermit">Issue Testing Permit</button>
+                <a class="btn btn-secondary btn-sm" href="#passports" data-i18n="openPassports">Open passports</a>
+                <a class="btn btn-secondary btn-sm" href="#permits" data-i18n="openPermits">Open permits</a>
               </div>
             </div>
           </section>
 
-
           <div class="dashboard-main-row">
-            <section class="card card-quick-actions" aria-labelledby="quick-actions-title">
-              <header class="card-header">
-                <h2 class="card-title" id="quick-actions-title" data-i18n="quickActionsTitle">Quick Actions</h2>
-              </header>
-              <div class="card-body p-0">
-                <div class="action-list">
-                  <button class="action-row" data-action="new-assessment">
-                    <span class="action-row-icon">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                        <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-                      </svg>
-                    </span>
-                    <div class="action-row-copy">
-                      <h3 data-i18n="actNewAssessment">New Assessment</h3>
-                      <p data-i18n="actNewAssessmentDesc">Run a scope-gated security check with time budget</p>
-                    </div>
-                    <svg class="action-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                      <polyline points="9 18 15 12 9 6"/>
-                    </svg>
-                  </button>
-                  <button class="action-row" data-action="new-policy">
-                    <span class="action-row-icon">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                        <polyline points="14 2 14 8 20 8"/>
-                      </svg>
-                    </span>
-                    <div class="action-row-copy">
-                      <h3 data-i18n="actCreatePolicy">Create Policy</h3>
-                      <p data-i18n="actCreatePolicyDesc">Define assessment scope and port constraints</p>
-                    </div>
-                    <svg class="action-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                      <polyline points="9 18 15 12 9 6"/>
-                    </svg>
-                  </button>
-                  <button class="action-row" data-action="new-scope">
-                    <span class="action-row-icon">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                      </svg>
-                    </span>
-                    <div class="action-row-copy">
-                      <h3 data-i18n="actDefineScope">Define Scope</h3>
-                      <p data-i18n="actDefineScopeDesc">Register written authorization and verify Scope Gate</p>
-                    </div>
-                    <svg class="action-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                      <polyline points="9 18 15 12 9 6"/>
-                    </svg>
-                  </button>
-                  <button class="action-row" data-action="new-tenant">
-                    <span class="action-row-icon">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                        <circle cx="9" cy="7" r="4"/>
-                      </svg>
-                    </span>
-                    <div class="action-row-copy">
-                      <h3 data-i18n="actAddTenant">Add Tenant</h3>
-                      <p data-i18n="actAddTenantDesc">Onboard an isolated organization workspace</p>
-                    </div>
-                    <svg class="action-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                      <polyline points="9 18 15 12 9 6"/>
-                    </svg>
-                  </button>
-                </div>
-              </div>
+            <section class="card" aria-labelledby="quick-actions-title">
+              <header class="card-header"><h2 class="card-title" id="quick-actions-title" data-i18n="quickActionsTitle">Quick Actions</h2></header>
+              <button class="action-row" id="action-new-assessment" type="button">
+                <span class="action-row-icon"><svg class="icon" aria-hidden="true"><use href="#icon-assessment"/></svg></span>
+                <span class="action-row-copy"><strong data-i18n="actNewAssessment">New Assessment</strong><span data-i18n="actNewAssessmentDesc">Check a target inside the authorized scope</span></span>
+                <svg class="icon action-row-arrow" aria-hidden="true"><use href="#icon-chevron"/></svg>
+              </button>
+              <a class="action-row" href="#scopes">
+                <span class="action-row-icon"><svg class="icon" aria-hidden="true"><use href="#icon-scope"/></svg></span>
+                <span class="action-row-copy"><strong data-i18n="actDefineScope">Define Scope</strong><span data-i18n="actDefineScopeDesc">Record the written authorization</span></span>
+                <svg class="icon action-row-arrow" aria-hidden="true"><use href="#icon-chevron"/></svg>
+              </a>
+              <button class="action-row" id="action-new-policy" type="button">
+                <span class="action-row-icon"><svg class="icon" aria-hidden="true"><use href="#icon-policy"/></svg></span>
+                <span class="action-row-copy"><strong data-i18n="actCreatePolicy">Create Policy</strong><span data-i18n="actCreatePolicyDesc">Limit assessments to chosen hosts and ports</span></span>
+                <svg class="icon action-row-arrow" aria-hidden="true"><use href="#icon-chevron"/></svg>
+              </button>
             </section>
 
-            <section class="card card-recent-activity" aria-labelledby="recent-activity-title">
+            <section class="card" aria-labelledby="recent-activity-title">
               <header class="card-header">
                 <h2 class="card-title" id="recent-activity-title" data-i18n="recentActivityTitle">Recent Activity</h2>
-                <button class="btn btn-ghost btn-sm" id="btn-view-all-activity" data-i18n="viewAll">View all</button>
+                <a class="btn btn-ghost btn-sm" href="#audit" data-i18n="viewAll">View all</a>
               </header>
-              <div class="card-body p-0">
-                <div class="activity-list" id="activity-list">
-                  <div class="empty-state">
-                    <h3 data-i18n="noActivityYet">No activity yet</h3>
-                    <p data-i18n="noActivityDesc">Run an assessment or sign in to inspect recent audit activity.</p>
-                    <button class="btn btn-secondary btn-sm" data-action="new-assessment" data-i18n="runAssessmentBtn">Run Assessment</button>
-                  </div>
-                </div>
-              </div>
+              <ul class="activity-list" id="activity-list"></ul>
             </section>
           </div>
 
-
-          <section class="card card-trends" aria-labelledby="trends-title">
+          <section class="card" aria-labelledby="trends-title">
             <header class="card-header">
-              <h2 class="card-title" id="trends-title" data-i18n="trendsTitle">Finding Trends</h2>
-              <div class="card-header-actions">
-                <select class="select" id="trends-period" aria-label="Time period">
-                  <option value="7d" data-i18n="period7d">Last 7 days</option>
-                  <option value="30d" selected data-i18n="period30d">Last 30 days</option>
-                  <option value="90d" data-i18n="period90d">Last 90 days</option>
-                </select>
-              </div>
+              <h2 class="card-title" id="trends-title" data-i18n="trendsTitle">Findings by Day Last Seen</h2>
+              <select class="select select-auto" id="trends-days" aria-label="Period" data-filter>
+                <option value="7" data-i18n="period7d">Last 7 days</option>
+                <option value="30" selected data-i18n="period30d">Last 30 days</option>
+                <option value="90" data-i18n="period90d">Last 90 days</option>
+              </select>
             </header>
-            <div class="card-body">
-              <div class="chart-container" role="img" aria-label="Finding trends chart over time">
-                <div id="trends-chart"></div>
-                <div class="chart-legend" id="chart-legend" role="list" aria-label="Chart series legend"></div>
-              </div>
-            </div>
+            <div class="card-body chart-container" id="trends-chart"></div>
           </section>
 
-
-          <section class="card" aria-labelledby="trust-matrix-title">
-            <header class="card-header">
-              <h2 class="card-title" id="trust-matrix-title" data-i18n="trustMatrixTitle">Verification Guarantees &amp; Scope Boundaries</h2>
-              <span class="badge tag-neutral mono-xs" id="trust-region-badge">nepal-onprem</span>
-            </header>
-            <div class="card-body" id="dashboard-trust-panel">
-              <p class="card-subtitle">Loading verification matrix…</p>
+          <section class="card" aria-labelledby="statements-title">
+            <header class="card-header"><h2 class="card-title" id="statements-title" data-i18n="statementsTitle">What IshAstra Shows and What It Does Not</h2></header>
+            <div class="card-body trust-matrix-grid">
+              <ul class="trust-list" id="statements-proves"></ul>
+              <ul class="trust-list trust-list-limits" id="statements-limits"></ul>
             </div>
           </section>
         </div>
       </section>
-
 
       <section class="view-panel" id="view-assessments" aria-labelledby="page-title" hidden>
         <div class="view-toolbar">
           <div class="toolbar-filters">
-            <label for="assessment-status-filter" class="visually-hidden">Filter by status</label>
-            <select class="select" id="assessment-status-filter" aria-label="Assessment status">
-              <option value="all">All Statuses</option>
-              <option value="queued">Queued / pending</option>
+            <select class="select" id="assessment-state" aria-label="Status" data-filter>
+              <option value="all">All statuses</option>
+              <option value="queued">Queued</option>
               <option value="running">Running</option>
-              <option value="completed">Completed / succeeded</option>
+              <option value="completed">Completed</option>
               <option value="partial">Partial</option>
-              <option value="failed">Failed / skipped</option>
+              <option value="failed">Failed</option>
               <option value="cancelled">Cancelled</option>
             </select>
-            <label for="assessment-search" class="visually-hidden">Search assessments</label>
-            <input type="search" class="input" id="assessment-search" placeholder="Search assessments…" aria-label="Search assessments">
+            <input type="search" class="input" id="assessment-search" placeholder="Search assessments…" aria-label="Search assessments" data-filter>
           </div>
-          <div class="toolbar-actions toolbar-actions-row">
-            <button class="btn btn-secondary" id="btn-executive-report" type="button" title="View &amp; Print Official Executive Audit Dossier">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14 2 14 8 20 8"/>
-                <line x1="16" y1="13" x2="8" y2="13"/>
-                <line x1="16" y1="17" x2="8" y2="17"/>
-              </svg>
-              <span>Executive Report</span>
-            </button>
-            <button class="btn btn-secondary" id="btn-open-schedules" type="button" title="Configure continuous posture and automated assessment schedules">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                <circle cx="12" cy="12" r="10"/>
-                <polyline points="12 6 12 12 16 14"/>
-              </svg>
-              <span>Continuous Scans</span>
-            </button>
-            <button class="btn btn-primary" id="btn-run-assessment">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-              </svg>
-              <span>Run Assessment</span>
-            </button>
+          <div class="toolbar-actions">
+            <button class="btn btn-secondary" id="btn-report" type="button">Executive Report</button>
+            <button class="btn btn-secondary" id="btn-schedules" type="button" data-admin-only>Scheduled Scans</button>
+            <button class="btn btn-primary" id="btn-new-assessment" type="button">New Assessment</button>
           </div>
         </div>
-        <div class="card">
-          <div class="card-body p-0">
-            <div class="table-wrapper" role="region" aria-label="Assessments table" tabindex="0">
-              <table class="data-table" id="assessments-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Assessment</th>
-                    <th scope="col">Target</th>
-                    <th scope="col">Policy</th>
-                    <th scope="col">Profile</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Findings</th>
-                    <th scope="col">Duration</th>
-                    <th scope="col">Started</th>
-                    <th scope="col"><span class="visually-hidden">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody id="assessments-tbody">
-                  <tr class="table-empty-row">
-                    <td colspan="9" class="table-empty">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="48" height="48">
-                        <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-                      </svg>
-                      <h3>No assessments yet</h3>
-                      <p>Run your first security assessment to get started</p>
-                      <button class="btn btn-primary" id="btn-first-assessment">Run Assessment</button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
+        <div class="card table-wrapper" role="region" aria-label="Assessments" tabindex="0">
+          <table class="data-table">
+            <thead><tr><th scope="col">Assessment</th><th scope="col">Target</th><th scope="col">Profile</th><th scope="col">Status</th><th scope="col">Findings</th><th scope="col">Started</th><th scope="col">Actions</th></tr></thead>
+            <tbody id="assessments-rows"></tbody>
+          </table>
         </div>
       </section>
-
 
       <section class="view-panel" id="view-targets" aria-labelledby="page-title" hidden>
         <div class="view-toolbar">
           <div class="toolbar-filters">
-            <label for="target-search" class="visually-hidden">Search targets</label>
-            <input type="search" class="input" id="target-search" placeholder="Search targets…" aria-label="Search targets">
-            <label for="target-type-filter" class="visually-hidden">Filter by type</label>
-            <select class="select" id="target-type-filter" aria-label="Target type">
-              <option value="all">All Types</option>
-              <option value="web">Web Application</option>
-              <option value="api">API Endpoint</option>
-              <option value="network">Network Range</option>
+            <input type="search" class="input" id="target-search" placeholder="Search targets…" aria-label="Search targets" data-filter>
+            <select class="select" id="target-type-filter" aria-label="Type" data-filter>
+              <option value="all">All types</option>
+              <option value="web">Web application</option>
+              <option value="api">API</option>
+              <option value="mobile">Mobile app links</option>
+              <option value="cloud">Cloud configuration</option>
+              <option value="network">Network service</option>
             </select>
           </div>
-          <div class="toolbar-actions">
-            <button class="btn btn-primary" id="btn-add-target">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5" y1="12" x2="19" y2="12"/>
-              </svg>
-              <span>Add Target</span>
-            </button>
-          </div>
+          <div class="toolbar-actions"><button class="btn btn-primary" id="btn-add-target" type="button">Add Target</button></div>
         </div>
-        <div class="card">
-          <div class="card-body p-0">
-            <div class="table-wrapper" role="region" aria-label="Targets table" tabindex="0">
-              <table class="data-table" id="targets-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Target</th>
-                    <th scope="col">Type</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Last Scanned</th>
-                    <th scope="col">Findings</th>
-                    <th scope="col">Risk Score</th>
-                    <th scope="col"><span class="visually-hidden">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody id="targets-tbody">
-                  <tr class="table-empty-row">
-                    <td colspan="7" class="table-empty">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="48" height="48">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="12" y1="8" x2="12" y2="12"/>
-                        <line x1="12" y1="16" x2="12.01" y2="16"/>
-                      </svg>
-                      <h3>No targets configured</h3>
-                      <p>Add your first target to begin scanning</p>
-                      <button class="btn btn-primary" id="btn-first-target">Add Target</button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
+        <div class="card table-wrapper" role="region" aria-label="Targets" tabindex="0">
+          <table class="data-table">
+            <thead><tr><th scope="col">Target</th><th scope="col">Type</th><th scope="col">Criticality</th><th scope="col">Open / total findings</th><th scope="col">Owner</th><th scope="col">Last seen</th></tr></thead>
+            <tbody id="targets-rows"></tbody>
+          </table>
         </div>
       </section>
-
 
       <section class="view-panel" id="view-findings" aria-labelledby="page-title" hidden>
         <div class="view-toolbar">
           <div class="toolbar-filters">
-            <label for="finding-severity-filter" class="visually-hidden">Filter by severity</label>
-            <select class="select" id="finding-severity-filter" aria-label="Finding severity">
-              <option value="all">All Severities</option>
+            <select class="select" id="finding-severity" aria-label="Severity" data-filter>
+              <option value="all">All severities</option>
               <option value="critical">Critical</option>
               <option value="high">High</option>
               <option value="medium">Medium</option>
               <option value="low">Low</option>
               <option value="info">Info</option>
             </select>
-            <label for="finding-status-filter" class="visually-hidden">Filter by status</label>
-            <select class="select" id="finding-status-filter" aria-label="Finding status">
-              <option value="all">All Statuses</option>
+            <select class="select" id="finding-status" aria-label="Status" data-filter>
+              <option value="all">All statuses</option>
               <option value="open">Open</option>
-              <option value="in_progress">In Progress</option>
+              <option value="in_progress">In progress</option>
               <option value="resolved">Resolved</option>
-              <option value="false_positive">False Positive</option>
-              <option value="risk_accepted">Risk Accepted</option>
+              <option value="false_positive">False positive</option>
+              <option value="risk_accepted">Risk accepted</option>
             </select>
-            <label for="finding-search" class="visually-hidden">Search findings</label>
-            <input type="search" class="input" id="finding-search" placeholder="Search findings…" aria-label="Search findings">
+            <input type="search" class="input" id="finding-search" placeholder="Search findings…" aria-label="Search findings" data-filter>
           </div>
-          <div class="toolbar-actions">
-            <button class="btn btn-secondary" id="btn-export-findings">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="7 10 12 15 17 10"/>
-              </svg>
-              <span>Export</span>
-            </button>
-          </div>
+          <div class="toolbar-actions"><button class="btn btn-secondary" id="btn-export-findings" type="button">Export all (JSON)</button></div>
         </div>
         <div class="card">
-          <div class="card-body p-0">
-            <div class="table-wrapper" role="region" aria-label="Findings table" tabindex="0">
-              <table class="data-table" id="findings-table">
-                <thead>
-                  <tr>
-                    <th scope="col"><input type="checkbox" id="findings-select-all" aria-label="Select all findings"></th>
-                    <th scope="col">Finding</th>
-                    <th scope="col">Severity</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Target</th>
-                    <th scope="col">Assessment</th>
-                    <th scope="col">First Seen</th>
-                    <th scope="col">Last Seen</th>
-                    <th scope="col"><span class="visually-hidden">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody id="findings-tbody">
-                  <tr class="table-empty-row">
-                    <td colspan="9" class="table-empty">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="48" height="48">
-                        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-                        <line x1="12" y1="9" x2="12" y2="13"/>
-                        <line x1="12" y1="17" x2="12.01" y2="17"/>
-                      </svg>
-                      <h3>No findings recorded</h3>
-                      <p>Run an assessment to discover security findings</p>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+          <div class="table-wrapper" role="region" aria-label="Findings" tabindex="0">
+            <table class="data-table">
+              <thead><tr><th scope="col"><span class="visually-hidden">Select</span></th><th scope="col">Finding</th><th scope="col">Severity</th><th scope="col">Status</th><th scope="col">Target</th><th scope="col">First seen</th><th scope="col">Last seen</th><th scope="col">Actions</th></tr></thead>
+              <tbody id="findings-rows"></tbody>
+            </table>
           </div>
-
-          <div class="bulk-actions-bar" id="findings-bulk-actions" hidden>
-            <span class="bulk-count" id="bulk-selected-count">0 selected</span>
-            <div class="bulk-actions">
-              <button class="btn btn-secondary btn-sm" id="bulk-mark-resolved">Mark Resolved</button>
-              <button class="btn btn-secondary btn-sm" id="bulk-mark-fp">Mark False Positive</button>
-              <button class="btn btn-secondary btn-sm" id="bulk-export">Export Selected</button>
-              <button class="btn btn-ghost btn-sm" id="bulk-clear">Clear Selection</button>
+          <form class="bulk-actions-bar" id="bulk-form" hidden>
+            <span class="bulk-count" id="bulk-count" role="status"></span>
+            <div class="inline-actions">
+              <select class="select select-auto" id="bulk-status" aria-label="New status">
+                <option value="in_progress">In progress</option>
+                <option value="resolved">Resolved</option>
+                <option value="false_positive">False positive</option>
+                <option value="risk_accepted">Risk accepted</option>
+                <option value="open">Open</option>
+              </select>
+              <button class="btn btn-primary btn-sm" type="submit">Set status</button>
+              <button class="btn btn-secondary btn-sm" id="btn-export-selected" type="button">Export selected</button>
             </div>
-          </div>
+          </form>
         </div>
       </section>
 
+      <section class="view-panel" id="view-scopes" aria-labelledby="page-title" hidden>
+        <div class="dashboard-grid">
+          <div class="card">
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">Authorized scope</h2>
+                <p class="card-subtitle" id="scope-source"></p>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btn-edit-scope" type="button">Edit scope</button>
+            </header>
+            <div class="card-body" id="scope-content"></div>
+          </div>
+
+          <div class="card" id="scope-editor" hidden>
+            <header class="card-header"><h2 class="card-title">Edit scope</h2></header>
+            <form class="card-body" id="scope-form">
+              <p class="form-hint">Permits and approvals already issued are not changed. Running scans outside the new scope stop at once.</p>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="scope-program" class="form-label required">Program name</label>
+                  <input type="text" class="input" id="scope-program" required>
+                </div>
+                <div class="form-group">
+                  <label for="scope-authorized-by" class="form-label required">Authorized by</label>
+                  <input type="text" class="input" id="scope-authorized-by" required>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="scope-reference" class="form-label required">Authorization reference</label>
+                  <input type="text" class="input" id="scope-reference" required aria-describedby="scope-reference-hint">
+                  <p class="form-hint" id="scope-reference-hint">Number or name of the signed document</p>
+                </div>
+                <div class="form-group">
+                  <label for="scope-expires" class="form-label">Valid until</label>
+                  <input type="datetime-local" class="input" id="scope-expires" aria-describedby="scope-expires-hint">
+                  <p class="form-hint" id="scope-expires-hint">Empty: no end date. After this time every assessment is refused.</p>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="scope-include" class="form-label required">Authorized hosts</label>
+                <textarea class="textarea" id="scope-include" rows="4" required aria-describedby="scope-include-hint"></textarea>
+                <p class="form-hint" id="scope-include-hint">One host name, IP address or *.domain per line</p>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="scope-exclude" class="form-label">Excluded hosts</label>
+                  <textarea class="textarea" id="scope-exclude" rows="3"></textarea>
+                </div>
+                <div class="form-group">
+                  <label for="scope-ports" class="form-label">Allowed ports</label>
+                  <input type="text" class="input input-mono" id="scope-ports" placeholder="80, 443">
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-ghost" id="btn-cancel-scope">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save scope</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <header class="card-header"><h2 class="card-title">Is a target in scope?</h2></header>
+            <form class="card-body" id="scope-check-form">
+              <div class="inline-actions">
+                <input type="url" class="input inline-field-grow" id="scope-check-url" placeholder="https://api.example.com/" aria-label="Target URL" required>
+                <button class="btn btn-secondary" type="submit">Check</button>
+              </div>
+              <p class="check-result" id="scope-check-result" role="status"></p>
+            </form>
+          </div>
+        </div>
+      </section>
 
       <section class="view-panel" id="view-policies" aria-labelledby="page-title" hidden>
         <div class="view-toolbar">
-          <div class="toolbar-filters">
-            <label for="policy-search" class="visually-hidden">Search policies</label>
-            <input type="search" class="input" id="policy-search" placeholder="Search policies…" aria-label="Search policies">
-          </div>
-          <div class="toolbar-actions">
-            <button class="btn btn-primary" id="btn-create-policy">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5" y1="12" x2="19" y2="12"/>
-              </svg>
-              <span>Create Policy</span>
-            </button>
-          </div>
+          <div class="toolbar-actions"><button class="btn btn-primary" id="btn-new-policy" type="button">Create Policy</button></div>
         </div>
-        <div class="card">
-          <div class="card-body p-0">
-            <div class="table-wrapper" role="region" aria-label="Policies table" tabindex="0">
-              <table class="data-table" id="policies-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Policy</th>
-                    <th scope="col">Tenant</th>
-                    <th scope="col">Version</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Targets</th>
-                    <th scope="col">Ports</th>
-                    <th scope="col">Updated</th>
-                    <th scope="col"><span class="visually-hidden">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody id="policies-tbody">
-                  <tr class="table-empty-row">
-                    <td colspan="8" class="table-empty">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="48" height="48">
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                        <polyline points="14 2 14 8 20 8"/>
-                      </svg>
-                      <h3>No policies defined</h3>
-                      <p>Create a policy to define assessment scope and rules</p>
-                      <button class="btn btn-primary" id="btn-first-policy">Create Policy</button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
+        <div class="card table-wrapper" role="region" aria-label="Policies" tabindex="0">
+          <table class="data-table">
+            <thead><tr><th scope="col">Policy</th><th scope="col">Tenant</th><th scope="col">Status</th><th scope="col">Hosts</th><th scope="col">Ports</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
+            <tbody id="policies-rows"></tbody>
+          </table>
         </div>
       </section>
 
-
-      <section class="view-panel" id="view-scopes" aria-labelledby="page-title" hidden>
-        <div class="view-toolbar">
-          <div class="toolbar-filters">
-            <span class="badge tag-neutral" id="scope-status-badge">Checking</span>
-            <span id="scope-source" class="card-subtitle"></span>
-          </div>
-          <div class="toolbar-actions">
-            <button class="btn btn-primary" id="btn-upload-scope" type="button">Edit / Update Scope</button>
-          </div>
-        </div>
+      <section class="view-panel" id="view-permits" aria-labelledby="page-title" hidden>
         <div class="dashboard-grid">
           <div class="card">
-            <div class="card-body">
-              <div id="scope-content">
-                <div class="empty-state">
-                  <h3>Loading scope…</h3>
-                </div>
-              </div>
+            <header class="card-header"><h2 class="card-title">Issued permits</h2></header>
+            <div class="table-wrapper" role="region" aria-label="Issued permits" tabindex="0">
+              <table class="data-table">
+                <thead><tr><th scope="col">Permit</th><th scope="col">Tester</th><th scope="col">Hosts</th><th scope="col">Valid until</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+                <tbody id="permits-rows"></tbody>
+              </table>
             </div>
           </div>
 
           <div class="card">
             <header class="card-header">
-              <h2 class="card-title">Scope Gate Live Tester</h2>
-            </header>
-            <div class="card-body">
-              <p class="card-subtitle">Test any URL against the default-deny Scope Gate before running an assessment.</p>
-              <div class="inline-actions section-gap-sm">
-                <input type="url" class="input inline-field-grow" id="scope-test-url" placeholder="https://api.example.com/health">
-                <button class="btn btn-secondary" id="btn-test-scope" type="button">Check Scope Gate</button>
-              </div>
-              <div id="scope-test-result" class="section-gap-sm"></div>
-            </div>
-          </div>
-
-          <div class="card" id="scope-editor-card" hidden>
-            <header class="card-header">
-              <h2 class="card-title">Update Authorized Scope</h2>
-            </header>
-            <div class="card-body">
-              <form id="scope-editor-form" class="settings-form">
-                <div class="form-row">
-                  <div class="form-group">
-                    <label for="scope-program" class="form-label required">Program Name</label>
-                    <input type="text" class="input" id="scope-program" placeholder="Q1 Nepal Bank VAPT" required>
-                  </div>
-                  <div class="form-group">
-                    <label for="scope-auth-by" class="form-label required">Authorized By</label>
-                    <input type="text" class="input" id="scope-auth-by" placeholder="CISO / Board Committee" required>
-                  </div>
-                </div>
-                <div class="form-row">
-                  <div class="form-group">
-                    <label for="scope-auth-ref" class="form-label required">Authorization Reference</label>
-                    <input type="text" class="input" id="scope-auth-ref" placeholder="AUTH-2083-Q1-001" required>
-                  </div>
-                  <div class="form-group">
-                    <label for="scope-ports" class="form-label">Allowed Ports</label>
-                    <input type="text" class="input" id="scope-ports" value="80, 443">
-                  </div>
-                </div>
-                <div class="form-group">
-                  <label for="scope-include" class="form-label required">In-Scope Hosts (one per line)</label>
-                  <textarea class="textarea textarea-mono" id="scope-include" rows="3" placeholder="example.com&#10;*.example.com" required></textarea>
-                </div>
-                <div class="form-group">
-                  <label for="scope-exclude" class="form-label">Excluded Hosts (one per line)</label>
-                  <textarea class="textarea textarea-mono" id="scope-exclude" rows="2" placeholder="payments-prod.example.com"></textarea>
-                </div>
-                <div class="form-actions">
-                  <button type="button" class="btn btn-ghost" id="btn-cancel-scope-edit">Cancel</button>
-                  <button type="submit" class="btn btn-primary">Save Authorized Scope</button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-      </section>
-
-
-      <section class="view-panel" id="view-tenants" aria-labelledby="page-title" hidden>
-        <div class="view-toolbar">
-          <div class="toolbar-filters">
-            <label for="tenant-search" class="visually-hidden">Search tenants</label>
-            <input type="search" class="input" id="tenant-search" placeholder="Search tenants…" aria-label="Search tenants">
-          </div>
-          <div class="toolbar-actions">
-            <button class="btn btn-primary" id="btn-create-tenant">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5" y1="12" x2="19" y2="12"/>
-              </svg>
-              <span>Create Tenant</span>
-            </button>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-body p-0">
-            <div class="table-wrapper" role="region" aria-label="Tenants table" tabindex="0">
-              <table class="data-table" id="tenants-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Tenant</th>
-                    <th scope="col">Display Name</th>
-                    <th scope="col">Tier</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Assessments</th>
-                    <th scope="col">Members</th>
-                    <th scope="col">Created</th>
-                    <th scope="col"><span class="visually-hidden">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody id="tenants-tbody">
-                  <tr class="table-empty-row">
-                    <td colspan="8" class="table-empty">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="48" height="48">
-                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
-                        <circle cx="9" cy="7" r="4"/>
-                      </svg>
-                      <h3>No tenants configured</h3>
-                      <p>Create your first tenant to get started</p>
-                      <button class="btn btn-primary" id="btn-first-tenant">Create Tenant</button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
-
-
-      <section class="view-panel" id="view-organizations" aria-labelledby="page-title" hidden>
-        <div class="view-toolbar">
-          <div class="toolbar-filters">
-            <label for="org-search" class="visually-hidden">Search organizations</label>
-            <input type="search" class="input" id="org-search" placeholder="Search organizations…" aria-label="Search organizations">
-          </div>
-          <div class="toolbar-actions">
-            <button class="btn btn-primary" id="btn-create-org">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5" y1="12" x2="19" y2="12"/>
-              </svg>
-              <span>New Organization</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-body p-0">
-            <div class="table-wrapper" role="region" aria-label="Organizations table" tabindex="0">
-              <table class="data-table" id="orgs-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Organization</th>
-                    <th scope="col">Slug</th>
-                    <th scope="col">Created</th>
-                    <th scope="col"><span class="visually-hidden">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody id="orgs-tbody">
-                  <tr class="table-empty-row">
-                    <td colspan="4" class="table-empty">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="48" height="48">
-                        <path d="M3 21h18"/>
-                        <path d="M5 21V7l7-4 7 4v14"/>
-                        <path d="M9 21v-4h6v4"/>
-                      </svg>
-                      <h3>No organizations</h3>
-                      <p>Create an organization to share assessments and findings with your team.</p>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        <div id="org-detail" hidden>
-          <div class="card">
-            <div class="card-header">
               <div>
-                <h2 class="card-title" id="org-detail-name">Organization</h2>
-                <p class="card-subtitle" id="org-detail-meta"></p>
+                <h2 class="card-title">Issue a testing permit</h2>
+                <p class="card-subtitle">Names a tester, hosts inside your scope and an end time. A permit does not replace a written contract.</p>
               </div>
-              <div class="toolbar-actions">
-                <button class="btn btn-ghost" id="btn-edit-org">Edit</button>
-                <button class="btn btn-danger" id="btn-delete-org">Delete</button>
+            </header>
+            <form class="card-body" id="permit-form">
+              <div class="form-grid-auto">
+                <div class="form-group">
+                  <label for="permit-tester" class="form-label required">Tester name</label>
+                  <input type="text" class="input" id="permit-tester" required>
+                </div>
+                <div class="form-group">
+                  <label for="permit-org" class="form-label">Tester organization</label>
+                  <input type="text" class="input" id="permit-org">
+                </div>
+                <div class="form-group">
+                  <label for="permit-program" class="form-label">Program</label>
+                  <input type="text" class="input" id="permit-program">
+                </div>
+                <div class="form-group">
+                  <label for="permit-hours" class="form-label required">Valid for (hours)</label>
+                  <input type="number" class="input" id="permit-hours" value="72" min="1" max="8760" required>
+                </div>
+                <div class="form-group">
+                  <label for="permit-contact" class="form-label required">Emergency stop contact</label>
+                  <input type="text" class="input" id="permit-contact" placeholder="soc@example.com or phone number" required>
+                </div>
               </div>
-            </div>
+              <div class="form-grid-wide">
+                <div class="form-group">
+                  <label for="permit-hosts" class="form-label required">Hosts, one per line</label>
+                  <textarea class="textarea textarea-mono" id="permit-hosts" rows="3" required></textarea>
+                </div>
+                <div class="form-group">
+                  <label for="permit-rules" class="form-label">Rules of engagement</label>
+                  <textarea class="textarea" id="permit-rules" rows="3">Non-destructive testing only. No denial of service and no copying of data. Stop at once when personal data is reached.</textarea>
+                </div>
+              </div>
+              <div class="form-actions"><button class="btn btn-primary" type="submit">Issue permit</button></div>
+            </form>
           </div>
 
-          <div class="org-detail-grid">
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Teams</h2>
-                <button class="btn btn-secondary btn-sm" id="btn-create-team" hidden>New Team</button>
+          <div class="card">
+            <header class="card-header"><h2 class="card-title">Testing Permit Verifier</h2></header>
+            <form class="card-body" id="permit-verify-form">
+              <div class="form-group">
+                <label for="permit-token" class="form-label required">Permit token</label>
+                <textarea class="textarea textarea-mono" id="permit-token" rows="3" placeholder="PERMIT.…" required></textarea>
               </div>
-              <div class="card-body p-0">
-                <div class="table-wrapper" role="region" aria-label="Teams table" tabindex="0">
-                  <table class="data-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Team</th>
-                        <th scope="col">Slug</th>
-                        <th scope="col">Created</th>
-                        <th scope="col"><span class="visually-hidden">Actions</span></th>
-                      </tr>
-                    </thead>
-                    <tbody id="teams-tbody"></tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Members</h2>
-                <button class="btn btn-secondary btn-sm" id="btn-add-member" hidden>Add Member</button>
-              </div>
-              <div class="card-body p-0">
-                <div class="table-wrapper" role="region" aria-label="Members table" tabindex="0">
-                  <table class="data-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">User</th>
-                        <th scope="col">Role</th>
-                        <th scope="col">Status</th>
-                        <th scope="col">Team</th>
-                        <th scope="col"><span class="visually-hidden">Actions</span></th>
-                      </tr>
-                    </thead>
-                    <tbody id="members-tbody"></tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+              <button class="btn btn-secondary" type="submit">Verify permit</button>
+              <p class="check-result" id="permit-verify-result" role="status"></p>
+            </form>
           </div>
         </div>
       </section>
 
-
-      <section class="view-panel" id="view-audit" aria-labelledby="page-title" hidden>
-        <div class="view-toolbar">
-          <div class="toolbar-filters">
-            <label for="audit-search" class="visually-hidden">Search audit log</label>
-            <input type="search" class="input" id="audit-search" placeholder="Search audit events…" aria-label="Search audit events">
-            <label for="audit-event-filter" class="visually-hidden">Filter by event type</label>
-            <select class="select" id="audit-event-filter" aria-label="Event type">
-              <option value="all">All Events</option>
-              <option value="assessment_started">Assessment Started</option>
-              <option value="assessment_completed">Assessment Completed</option>
-              <option value="finding_created">Finding Created</option>
-              <option value="policy_changed">Policy Changed</option>
-              <option value="tenant_created">Tenant Created</option>
-              <option value="user_login">User Login</option>
-            </select>
-          </div>
-          <div class="toolbar-actions">
-            <button class="btn btn-secondary" id="btn-verify-audit" type="button">Verify Chain</button>
-            <button class="btn btn-secondary" id="btn-export-siem" type="button">Export SIEM (NDJSON)</button>
-            <button class="btn btn-secondary" id="btn-export-audit" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="7 10 12 15 17 10"/>
-              </svg>
-              <span>Export JSON</span>
-            </button>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-body p-0">
-            <div class="table-wrapper" role="region" aria-label="Audit log table" tabindex="0">
-              <table class="data-table" id="audit-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Timestamp</th>
-                    <th scope="col">Event</th>
-                    <th scope="col">Actor</th>
-                    <th scope="col">Target</th>
-                    <th scope="col">Details</th>
-                    <th scope="col">Integrity</th>
-                  </tr>
-                </thead>
-                <tbody id="audit-tbody">
-                  <tr class="table-empty-row">
-                    <td colspan="6" class="table-empty">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="48" height="48">
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                        <polyline points="14 2 14 8 20 8"/>
-                      </svg>
-                      <h3>No audit events</h3>
-                      <p>Audit events will appear here as actions are performed</p>
-                    </td>
-                  </tr>
-                </tbody>
+      <section class="view-panel" id="view-passports" aria-labelledby="page-title" hidden>
+        <div class="dashboard-grid">
+          <div class="card">
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">Issued passports</h2>
+                <p class="card-subtitle" id="passports-summary"></p>
+              </div>
+            </header>
+            <div class="table-wrapper" role="region" aria-label="Issued passports" tabindex="0">
+              <table class="data-table">
+                <thead><tr><th scope="col">Organization</th><th scope="col">Category</th><th scope="col">Score</th><th scope="col">Last header check</th><th scope="col">Valid until</th><th scope="col">Actions</th></tr></thead>
+                <tbody id="passports-rows"></tbody>
               </table>
             </div>
           </div>
+
+          <div class="card">
+            <header class="card-header"><h2 class="card-title">Issue a trust passport</h2></header>
+            <form class="card-body" id="passport-form">
+              <div class="form-grid-auto">
+                <div class="form-group">
+                  <label for="passport-org" class="form-label required">Organization</label>
+                  <input type="text" class="input" id="passport-org" minlength="2" required>
+                </div>
+                <div class="form-group">
+                  <label for="passport-domain" class="form-label required">Domain</label>
+                  <input type="text" class="input input-mono" id="passport-domain" placeholder="vendor.example.com" required>
+                </div>
+                <div class="form-group">
+                  <label for="passport-category" class="form-label">Category</label>
+                  <select class="select" id="passport-category">
+                    <option>Hosting / Data Center</option>
+                    <option>Payment Gateway / PSP</option>
+                    <option>Core Banking / ERP</option>
+                    <option>SMS / OTP Gateway</option>
+                    <option>Cloud / SaaS Vendor</option>
+                    <option>Security / Audit Partner</option>
+                    <option>IT Exporter / Agency</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="passport-country" class="form-label">Country</label>
+                  <input type="text" class="input" id="passport-country" value="Nepal" autocomplete="country-name">
+                </div>
+              </div>
+              <fieldset class="form-fieldset">
+                <legend class="fieldset-legend">Controls that the organization reports itself (65 of 100 points)</legend>
+                <div class="form-grid-wide">
+                  <label class="check-label"><input type="checkbox" id="passport-backup"> Backup and recovery tested (20)</label>
+                  <label class="check-label"><input type="checkbox" id="passport-patching"> Critical patches within 24 hours (15)</label>
+                  <label class="check-label"><input type="checkbox" id="passport-mfa"> Second factor for administrators (15)</label>
+                  <label class="check-label"><input type="checkbox" id="passport-review"> Review by an independent person (15)</label>
+                </div>
+                <p class="form-hint">IshAstra adds the other points itself: 15 when the domain is in your authorized scope, 20 when it checked the domain in the last 90 days.</p>
+              </fieldset>
+              <div class="form-actions"><button class="btn btn-primary" type="submit">Issue passport</button></div>
+            </form>
+          </div>
+
+          <div class="card">
+            <header class="card-header"><h2 class="card-title">Trust Passport Verifier</h2></header>
+            <form class="card-body" id="passport-verify-form">
+              <div class="form-group">
+                <label for="passport-token" class="form-label required">Passport token</label>
+                <textarea class="textarea textarea-mono" id="passport-token" rows="3" placeholder="PASSPORT.…" required></textarea>
+              </div>
+              <button class="btn btn-secondary" type="submit">Verify passport</button>
+              <p class="check-result" id="passport-verify-result" role="status"></p>
+            </form>
+          </div>
         </div>
       </section>
-
-
-      <section class="view-panel" id="view-compliance" aria-labelledby="page-title" hidden>
-        <div class="view-toolbar">
-          <div class="toolbar-filters">
-            <select class="select" id="compliance-region-filter" aria-label="Jurisdiction filter">
-              <option value="all">All Regions (Nepal + Asia + Global)</option>
-              <option value="nepal">Nepal (NTA 2077, NRB CRG 2023, NCSP 2080)</option>
-              <option value="asia">Asia (SG, MY, ID, PH, TH, IN, VN)</option>
-              <option value="global">Global Crosswalks (PCI, ISO, SOC 2, NIST)</option>
-            </select>
-          </div>
-          <div class="toolbar-actions">
-            <button class="btn btn-secondary" id="btn-verify-compliance" type="button">Verify Mapping Accuracy</button>
-          </div>
-        </div>
-        <div class="dashboard-grid" id="compliance-controls">
-          <div class="empty-state"><h3>Loading compliance frameworks…</h3></div>
-        </div>
-      </section>
-
 
       <section class="view-panel" id="view-controls" aria-labelledby="page-title" hidden>
-        <p class="card-subtitle">Informational control mapping. A qualified compliance officer must confirm the clause text before regulatory use.</p>
         <div class="view-toolbar">
-          <div class="toolbar-filters">
-            <span class="badge tag-neutral" id="controls-registry-badge">Registry</span>
-          </div>
-          <div class="toolbar-actions">
-            <button class="btn btn-primary" id="btn-attest-controls" type="button">Run Evidence Scan &amp; Attest</button>
-            <button class="btn btn-secondary" id="btn-verify-control-bundle" type="button" disabled>Verify Signed Bundle</button>
-          </div>
+          <p class="card-subtitle toolbar-note">Informational mapping. A qualified compliance officer must confirm the clause text before regulatory use.</p>
+          <div class="toolbar-actions"><button class="btn btn-primary" id="btn-attest" type="button">Sign current status</button></div>
         </div>
-        <div class="card" id="controls-bundle-card" hidden>
-          <header class="card-header">
-            <h2 class="card-title">Latest Signed Control Bundle</h2>
-            <span class="badge tag-neutral" id="controls-bundle-verified">SIGNED</span>
-          </header>
-          <div class="card-body">
-            <p class="card-subtitle" id="controls-bundle-line">—</p>
-            <pre class="modal-code-block" id="controls-bundle-digest">—</pre>
+        <div class="dashboard-grid">
+          <div class="card" id="control-bundle" hidden>
+            <header class="card-header"><h2 class="card-title">Signed control bundle</h2></header>
+            <form class="card-body" id="control-verify-form">
+              <div class="form-group">
+                <label for="control-token" class="form-label required">Bundle token for the auditor</label>
+                <textarea class="textarea textarea-mono" id="control-token" rows="4" required></textarea>
+              </div>
+              <button class="btn btn-secondary" type="submit">Verify bundle</button>
+              <p class="check-result" id="control-verify-result" role="status"></p>
+            </form>
           </div>
-        </div>
-        <div class="dashboard-grid" id="controls-panel">
-          <div class="empty-state"><h3>Loading regulatory controls…</h3></div>
+          <div class="card">
+            <header class="card-header">
+              <p class="card-subtitle" id="controls-summary"></p>
+              <p class="card-subtitle">Clauses: <a href="https://www.nrb.org.np/contents/uploads/2023/08/Cyber-Resilience-Guidelines-2023.pdf" target="_blank" rel="noopener noreferrer">NRB guidelines</a>, <a href="https://database.cyberpolicyportal.org/api/files/1664278722828uzjbq7hmnsg.pdf" target="_blank" rel="noopener noreferrer">NTA byelaw</a></p>
+            </header>
+            <div class="table-wrapper" role="region" aria-label="Regulatory controls" tabindex="0">
+              <table class="data-table">
+                <thead><tr><th scope="col">Clause</th><th scope="col">Control</th><th scope="col">Status</th><th scope="col">Still needed</th></tr></thead>
+                <tbody id="controls-rows"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
 
       <section class="view-panel" id="view-evidence" aria-labelledby="page-title" hidden>
         <div class="dashboard-grid">
           <div class="card">
-            <header class="card-header">
-              <h2 class="card-title">Generate Signed Evidence Bundle</h2>
-              <span class="badge tag-neutral" id="evidence-status-badge">READY</span>
-            </header>
-            <div class="card-body">
-              <div class="form-grid-auto-end">
-                <div class="form-group">
-                  <label for="evidence-framework" class="form-label">Framework Pack</label>
-                  <select class="select" id="evidence-framework">
-                    <option value="nta-2077">NTA Byelaw 2077 (Clauses 53–56)</option>
-                    <option value="nrb-crg-2023">NRB CRG 2023 (§§141, 145–159)</option>
-                    <option value="ncsp-2023">NCSP 2023 (2080 BS)</option>
-                    <option value="mas-trm">Singapore MAS TRM §13.2.4</option>
-                    <option value="bnm-rmit">Malaysia BNM RMiT</option>
-                    <option value="ojk-indonesia">Indonesia OJK / SEOJK 29/2022</option>
-                    <option value="bsp-philippines">Philippines BSP M-2024-029</option>
-                    <option value="bot-thailand">Thailand BOT SorKorChor 5/2566</option>
-                    <option value="india-rbi-certin-sebi">India RBI / CERT-In / SEBI / DPDP</option>
-                    <option value="vietnam-116-2025">Vietnam Law 116/2025</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label for="evidence-locale" class="form-label">Report Language</label>
-                  <select class="select" id="evidence-locale">
-                    <option value="en">English (EN)</option>
-                    <option value="ne">नेपाली (इशअस्त्र / BS)</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <button class="btn btn-primary" id="btn-generate-evidence" type="button">Generate Signed Bundle</button>
-                </div>
+            <header class="card-header"><h2 class="card-title">Create a signed bundle</h2></header>
+            <form class="card-body form-grid-auto-end" id="evidence-form">
+              <div class="form-group">
+                <label for="evidence-framework" class="form-label">Framework</label>
+                <select class="select" id="evidence-framework">
+                  <option value="nta-2077">Nepal: NTA Cyber Security Byelaw 2077</option>
+                  <option value="nrb-crg-2023">Nepal: NRB Cyber Resilience Guidelines 2023</option>
+                  <option value="mas-trm">Singapore: MAS TRM Guidelines</option>
+                  <option value="bnm-rmit">Malaysia: BNM RMiT</option>
+                  <option value="ojk-indonesia">Indonesia: OJK SEOJK 29/2022</option>
+                  <option value="bsp-philippines">Philippines: BSP Memorandum M-2024-029</option>
+                  <option value="bot-thailand">Thailand: BOT SorKorChor 5/2566</option>
+                  <option value="india-rbi-certin-sebi">India: RBI, CERT-In and SEBI CSCRF</option>
+                  <option value="pci-dss-4">PCI DSS 4.0.1</option>
+                  <option value="iso-27001-2022">ISO/IEC 27001:2022</option>
+                  <option value="soc2-type2">SOC 2</option>
+                  <option value="nist-csf-2">NIST CSF 2</option>
+                </select>
               </div>
+              <div class="form-group">
+                <label for="evidence-locale" class="form-label">Language</label>
+                <select class="select" id="evidence-locale">
+                  <option value="en">English</option>
+                  <option value="ne" lang="ne">नेपाली</option>
+                </select>
+              </div>
+              <div class="form-group"><button class="btn btn-primary" type="submit">Create bundle</button></div>
+            </form>
+          </div>
+
+          <div class="card">
+            <header class="card-header"><h2 class="card-title">Evidence bundles</h2></header>
+            <div class="table-wrapper" role="region" aria-label="Evidence bundles" tabindex="0">
+              <table class="data-table">
+                <thead><tr><th scope="col">Bundle</th><th scope="col">Target</th><th scope="col">Framework</th><th scope="col">Region</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead>
+                <tbody id="evidence-rows"></tbody>
+              </table>
             </div>
           </div>
 
           <div class="card">
-            <header class="card-header">
-              <h2 class="card-title">Evidence Bundles</h2>
-            </header>
-            <div class="card-body p-0">
-              <div class="table-wrapper" role="region" aria-label="Evidence bundles table" tabindex="0">
-                <table class="data-table" id="evidence-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Bundle ID</th>
-                      <th scope="col">Target</th>
-                      <th scope="col">Framework</th>
-                      <th scope="col">Residency</th>
-                      <th scope="col">Generated (BS)</th>
-                      <th scope="col">Signature</th>
-                      <th scope="col">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody id="evidence-tbody">
-                    <tr class="table-empty-row">
-                      <td colspan="7" class="table-empty"><h3>No evidence bundles yet</h3><p>Run an assessment, then click Generate Signed Bundle.</p></td>
-                    </tr>
-                  </tbody>
-                </table>
+            <header class="card-header"><h2 class="card-title">Evidence Bundle Verifier</h2></header>
+            <form class="card-body" id="evidence-verify-form">
+              <div class="form-group">
+                <label for="evidence-bundle" class="form-label required">Bundle (JSON)</label>
+                <textarea class="textarea textarea-mono" id="evidence-bundle" rows="6" required aria-describedby="evidence-bundle-hint"></textarea>
+                <p class="form-hint" id="evidence-bundle-hint">Checks the signature and the digest of every member. Any changed character makes the check fail.</p>
               </div>
-            </div>
-          </div>
-
-          <div class="card">
-            <header class="card-header">
-              <h2 class="card-title">Offline Tamper-Detection Verifier</h2>
-            </header>
-            <div class="card-body">
-              <p class="card-subtitle">Load or paste a signed bundle JSON to verify its HMAC manifest signature and SHA-256 member digests. Modify any single character to test tamper rejection.</p>
-              <textarea class="textarea textarea-mono section-gap-sm" id="evidence-verify-input" rows="6" placeholder='{"manifest": ..., "members": ..., "signature": "..."}'></textarea>
-              <div class="inline-actions section-gap-sm">
-                <button class="btn btn-primary" id="btn-verify-bundle" type="button">Verify Integrity</button>
-                <span id="evidence-verify-result"></span>
-              </div>
-            </div>
+              <button class="btn btn-secondary" type="submit">Verify bundle</button>
+              <p class="check-result" id="evidence-verify-result" role="status"></p>
+            </form>
           </div>
         </div>
       </section>
 
-
-      <section class="view-panel" id="view-ptaas" aria-labelledby="page-title" hidden>
-        <div class="dashboard-grid">
-          <div class="card">
-            <header class="card-header">
-              <h2 class="card-title">Human Validation &amp; PTaaS Review Queue</h2>
-              <span class="badge tag-info" id="ptaas-credits-badge">Retest Credits: 5</span>
-            </header>
-            <div class="card-body">
-              <form id="ptaas-form" class="form-grid-auto-end">
-                <div class="form-group">
-                  <label for="ptaas-target" class="form-label required">Target / Scope</label>
-                  <input type="text" class="input" id="ptaas-target" placeholder="https://api.example.com" required>
-                </div>
-                <div class="form-group">
-                  <label for="ptaas-reviewer" class="form-label required">Independent Reviewer</label>
-                  <input type="text" class="input" id="ptaas-reviewer" placeholder="auditor@firm.example.test" required>
-                </div>
-                <div class="form-group">
-                  <label for="ptaas-credentials" class="form-label">Credentials</label>
-                  <input type="text" class="input" id="ptaas-credentials" placeholder="OSCP / CISA / NTA Auditor">
-                </div>
-                <div class="form-group">
-                  <button class="btn btn-primary" type="submit">Assign Review</button>
-                </div>
-              </form>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-body p-0">
-              <div class="table-wrapper">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Review ID</th>
-                      <th>Target</th>
-                      <th>Reviewer</th>
-                      <th>Status</th>
-                      <th>Notes</th>
-                      <th>Attestation Hash</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody id="ptaas-tbody">
-                    <tr class="table-empty-row"><td colspan="7" class="table-empty"><p>No human validation reviews assigned yet.</p></td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-
-      <section class="view-panel" id="view-passports" aria-labelledby="page-title" hidden>
-        <div class="dashboard-grid">
-          <div class="kpi-row" role="region" aria-label="Trust Passport metrics">
-            <article class="kpi-card">
-              <div class="kpi-header"><span class="kpi-label">Verified Passports</span></div>
-              <div class="kpi-value" id="pst-kpi-verified">0</div>
-              <div class="kpi-trend" id="pst-kpi-total">0 total vendors</div>
-            </article>
-            <article class="kpi-card">
-              <div class="kpi-header"><span class="kpi-label">Avg Due-Care Score</span></div>
-              <div class="kpi-value" id="pst-kpi-avg">0</div>
-              <div class="kpi-trend" id="pst-kpi-action">0 action required</div>
-            </article>
-          </div>
-
-
-          <div class="card">
-            <header class="card-header">
-              <div>
-                <h2 class="card-title">Supply-Chain Vendor Trust Passport Board</h2>
-                <p class="card-subtitle">Shareable cryptographic readiness cards proving authorization, backup/DR, patch SLA, MFA &amp; review posture. Seeded rows are clearly marked <strong>Sample</strong>.</p>
-              </div>
-              <button class="btn btn-secondary btn-sm" id="btn-refresh-passports" type="button">Refresh Board</button>
-            </header>
-            <div class="card-body p-0">
-              <div class="table-wrapper" role="region" aria-label="Trust Passports table" tabindex="0">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Vendor / Domain</th>
-                      <th scope="col">Category</th>
-                      <th scope="col">Score &amp; Tier</th>
-                      <th scope="col">Backup/DR</th>
-                      <th scope="col">Patch SLA</th>
-                      <th scope="col">Safe Probe</th>
-                      <th scope="col">Expires (BS)</th>
-                      <th scope="col">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody id="passports-tbody">
-                    <tr class="table-empty-row"><td colspan="8" class="table-empty"><p>Loading Trust Passports…</p></td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-
-          <div class="card">
-            <header class="card-header">
-              <h2 class="card-title">Issue Cyber Trust Passport</h2>
-            </header>
-            <div class="card-body">
-              <form id="passport-form">
-                <div class="form-grid-auto">
-                  <div class="form-group">
-                    <label for="pst-org" class="form-label required">Organization Name</label>
-                    <input type="text" class="input" id="pst-org" placeholder="Himalayan Payment Switch Pvt. Ltd." required>
-                  </div>
-                  <div class="form-group">
-                    <label for="pst-domain" class="form-label required">Primary Domain</label>
-                    <input type="text" class="input input-mono" id="pst-domain" placeholder="status.vendor.com.np" required>
-                  </div>
-                  <div class="form-group">
-                    <label for="pst-category" class="form-label">Vendor Category</label>
-                    <select class="select" id="pst-category">
-                      <option value="Hosting / Data Center">Hosting / Data Center</option>
-                      <option value="Payment Gateway / PSP">Payment Gateway / PSP</option>
-                      <option value="Core Banking / ERP">Core Banking / ERP</option>
-                      <option value="SMS / OTP Gateway">SMS / OTP Gateway</option>
-                      <option value="Cloud / SaaS Vendor">Cloud / SaaS Vendor</option>
-                      <option value="Security / Audit Partner">Security / Audit Partner</option>
-                      <option value="IT Exporter / Agency">IT Exporter / Agency</option>
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label for="pst-country" class="form-label">Country</label>
-                    <select class="select" id="pst-country">
-                      <option value="Nepal">Nepal</option>
-                      <option value="India">India</option>
-                      <option value="Singapore">Singapore</option>
-                      <option value="Malaysia">Malaysia</option>
-                      <option value="Indonesia">Indonesia</option>
-                      <option value="Philippines">Philippines</option>
-                      <option value="Thailand">Thailand</option>
-                      <option value="Vietnam">Vietnam</option>
-                    </select>
-                  </div>
-                </div>
-                <fieldset class="form-fieldset section-gap-sm">
-                  <legend class="fieldset-legend">Verifiable Due-Care Controls (100 Points Total)</legend>
-                  <div class="form-grid-wide">
-                    <label class="form-label"><input type="checkbox" id="pst-sig-scope" checked> Written Scope / Safe-Harbor Permit (+15)</label>
-                    <label class="form-label"><input type="checkbox" id="pst-sig-assessment" checked> Recent Security Check ≤90d (+20)</label>
-                    <label class="form-label"><input type="checkbox" id="pst-sig-dr"> Backup &amp; DR Recovery Tested (+20)</label>
-                    <label class="form-label"><input type="checkbox" id="pst-sig-patch" checked> Critical CVE Patch SLA ≤24h/6h (+15)</label>
-                    <label class="form-label"><input type="checkbox" id="pst-sig-mfa" checked> Admin MFA Enforced (+15)</label>
-                    <label class="form-label"><input type="checkbox" id="pst-sig-review"> Independent Human Review Sign-off (+15)</label>
-                  </div>
-                </fieldset>
-                <div class="section-gap-sm">
-                  <button class="btn btn-primary" type="submit">Issue Signed Trust Passport</button>
-                </div>
-              </form>
-            </div>
-          </div>
-
-
-          <div class="card">
-            <header class="card-header">
-              <h2 class="card-title">Offline Trust Passport Token Verifier</h2>
-            </header>
-            <div class="card-body">
-              <p class="card-subtitle">Paste any <code>PASSPORT.&lt;payload&gt;.&lt;sig&gt;</code> token to confirm its HMAC-SHA256 signature and expiry. Edit a single character to verify tamper detection.</p>
-              <textarea class="textarea textarea-mono" id="pst-verify-input" rows="3" placeholder="PASSPORT.eyJ..."></textarea>
-              <div class="inline-actions section-gap-sm">
-                <button class="btn btn-secondary" id="btn-verify-passport" type="button">Verify Passport Token</button>
-                <span id="pst-verify-result" aria-live="polite"></span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-
-      <section class="view-panel" id="view-permits" aria-labelledby="page-title" hidden>
+      <section class="view-panel" id="view-reviews" aria-labelledby="page-title" hidden>
         <div class="dashboard-grid">
           <div class="card">
             <header class="card-header">
               <div>
-                <h2 class="card-title">Issue Safe-Harbor Digital Testing Permit</h2>
-                <p class="card-subtitle">Cryptographically signed, time-boxed legal authorization for researchers, auditors, and vendors—with instant kill-switch revocation.</p>
+                <h2 class="card-title">Record a review</h2>
+                <p class="card-subtitle">The reviewer does not sign in here. You record who reviewed what, and later the result.</p>
               </div>
             </header>
-            <div class="card-body">
-              <form id="permit-form">
-                <div class="form-grid-auto">
-                  <div class="form-group">
-                    <label for="prm-program" class="form-label">Assessment Program</label>
-                    <input type="text" class="input" id="prm-program" placeholder="Q1 NRB CRG External VAPT">
-                  </div>
-                  <div class="form-group">
-                    <label for="prm-tester" class="form-label required">Authorized Tester Name</label>
-                    <input type="text" class="input" id="prm-tester" placeholder="Sita Sharma" required>
-                  </div>
-                  <div class="form-group">
-                    <label for="prm-org" class="form-label">Tester Firm / Independent</label>
-                    <input type="text" class="input" id="prm-org" placeholder="Kathmandu Security Lab">
-                  </div>
-                  <div class="form-group">
-                    <label for="prm-hours" class="form-label">Valid Window (Hours)</label>
-                    <input type="number" class="input" id="prm-hours" value="72" min="1" max="8760">
-                  </div>
-                  <div class="form-group">
-                    <label for="prm-contact" class="form-label required">Emergency Stop Contact</label>
-                    <input type="text" class="input" id="prm-contact" placeholder="soc@org.com.np / +977-1-..." required>
-                  </div>
-                </div>
-                <div class="form-grid-wide section-gap-sm">
-                  <div class="form-group">
-                    <label for="prm-hosts" class="form-label required">Authorized Hosts (comma or newline separated)</label>
-                    <textarea class="textarea textarea-mono" id="prm-hosts" rows="2" placeholder="staging.example.com.np, api-uat.example.com.np" required></textarea>
-                  </div>
-                  <div class="form-group">
-                    <label for="prm-rules" class="form-label">Rules of Engagement</label>
-                    <textarea class="textarea" id="prm-rules" rows="2">Non-destructive testing only. No DoS, no data exfiltration, stop immediately upon accessing sensitive PII.</textarea>
-                  </div>
-                </div>
-                <div class="section-gap-sm">
-                  <button class="btn btn-primary" type="submit">Issue Signed Safe-Harbor Permit</button>
-                </div>
-              </form>
-            </div>
+            <form class="card-body form-grid-auto-end" id="review-form">
+              <div class="form-group">
+                <label for="review-target" class="form-label required">Target</label>
+                <input type="text" class="input" id="review-target" placeholder="https://api.example.com/" required>
+              </div>
+              <div class="form-group">
+                <label for="review-reviewer" class="form-label required">Reviewer</label>
+                <input type="text" class="input" id="review-reviewer" required>
+              </div>
+              <div class="form-group">
+                <label for="review-credentials" class="form-label">Qualification</label>
+                <input type="text" class="input" id="review-credentials" placeholder="OSCP, CISA">
+              </div>
+              <div class="form-group"><button class="btn btn-primary" type="submit">Record review</button></div>
+              <p class="form-hint" id="review-finding"></p>
+            </form>
           </div>
-
-          <div class="card">
-            <header class="card-header">
-              <h2 class="card-title">Issued Permits &amp; Instant Kill-Switch</h2>
-            </header>
-            <div class="card-body p-0">
-              <div class="table-wrapper" role="region" aria-label="Safe-Harbor Permits table" tabindex="0">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Permit ID</th>
-                      <th scope="col">Tester / Firm</th>
-                      <th scope="col">Authorized Hosts</th>
-                      <th scope="col">Expires (BS)</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody id="permits-tbody">
-                    <tr class="table-empty-row"><td colspan="6" class="table-empty"><p>No Safe-Harbor Permits issued yet.</p></td></tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <div class="card">
-            <header class="card-header">
-              <h2 class="card-title">Offline Safe-Harbor Permit Verifier</h2>
-            </header>
-            <div class="card-body">
-              <p class="card-subtitle">Paste a <code>PERMIT.&lt;payload&gt;.&lt;sig&gt;</code> token to verify scope, signature, expiry, and kill-switch revocation status.</p>
-              <textarea class="textarea textarea-mono" id="prm-verify-input" rows="3" placeholder="PERMIT.eyJ..."></textarea>
-              <div class="inline-actions section-gap-sm">
-                <button class="btn btn-secondary" id="btn-verify-permit" type="button">Verify Permit</button>
-                <span id="prm-verify-result" aria-live="polite"></span>
-              </div>
-            </div>
+          <div class="card table-wrapper" role="region" aria-label="Reviews" tabindex="0">
+            <table class="data-table">
+              <thead><tr><th scope="col">Target</th><th scope="col">Reviewer</th><th scope="col">Status</th><th scope="col">Result</th><th scope="col">Signature</th><th scope="col">Actions</th></tr></thead>
+              <tbody id="reviews-rows"></tbody>
+            </table>
           </div>
         </div>
       </section>
 
+      <section class="view-panel" id="view-audit" aria-labelledby="page-title" hidden>
+        <div class="view-toolbar">
+          <div class="toolbar-filters">
+            <select class="select" id="audit-event" aria-label="Event" data-filter>
+              <option value="all">All events</option>
+              <option value="assessment_started">Assessment started</option>
+              <option value="assessment_job">Assessment finished</option>
+              <option value="scheduled_assessment_job">Scheduled assessment finished</option>
+              <option value="ci_gate_assessment">CI gate assessment</option>
+              <option value="scope_updated">Scope changed</option>
+              <option value="scope_gate_denied">Target refused</option>
+              <option value="policy_created">Policy created</option>
+              <option value="policy_deleted">Policy deleted</option>
+              <option value="tenant_created">Tenant created</option>
+              <option value="tenant_updated">Tenant changed</option>
+              <option value="api_key_created">API key created</option>
+              <option value="api_key_revoked">API key revoked</option>
+              <option value="settings_updated">Settings changed</option>
+              <option value="permission_denied">Permission denied</option>
+              <option value="sign_in_refused">Sign-in refused</option>
+            </select>
+            <input type="search" class="input" id="audit-search" placeholder="Search the audit log…" aria-label="Search the audit log" data-filter>
+          </div>
+          <div class="toolbar-actions">
+            <button class="btn btn-secondary" id="btn-export-audit" type="button">Export</button>
+            <button class="btn btn-secondary" id="btn-verify-audit" type="button">Verify log</button>
+          </div>
+        </div>
+        <p class="check-result" id="audit-verify-result" role="status"></p>
+        <div class="card table-wrapper" role="region" aria-label="Audit log" tabindex="0">
+          <table class="data-table">
+            <thead><tr><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Tenant</th><th scope="col">Target</th><th scope="col">Details</th></tr></thead>
+            <tbody id="audit-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="view-panel" id="view-tenants" aria-labelledby="page-title" hidden>
+        <div class="view-toolbar">
+          <div class="toolbar-actions"><button class="btn btn-primary" id="btn-new-tenant" type="button">Add Tenant</button></div>
+        </div>
+        <div class="card table-wrapper" role="region" aria-label="Tenants" tabindex="0">
+          <table class="data-table">
+            <thead><tr><th scope="col">Tenant</th><th scope="col">Contact</th><th scope="col">Tier</th><th scope="col">Status</th><th scope="col">Assessments</th><th scope="col">Targets</th><th scope="col">Actions</th></tr></thead>
+            <tbody id="tenants-rows"></tbody>
+          </table>
+        </div>
+      </section>
 
       <section class="view-panel" id="view-settings" aria-labelledby="page-title" hidden>
-        <div class="settings-layout">
-          <nav class="settings-nav" aria-label="Settings sections">
-            <ul role="list">
-              <li><button class="settings-nav-item active" data-setting="general">General</button></li>
-              <li><button class="settings-nav-item" data-setting="api">API Keys</button></li>
-              <li><button class="settings-nav-item" data-setting="integrations">Integrations</button></li>
-              <li><button class="settings-nav-item" data-setting="notifications">Notifications</button></li>
-              <li><button class="settings-nav-item" data-setting="security">Security</button></li>
-              <li><button class="settings-nav-item" data-setting="advanced">Advanced</button></li>
-            </ul>
-          </nav>
-          <div class="settings-content">
+        <div class="dashboard-grid">
+          <div class="card">
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">API keys</h2>
+                <p class="card-subtitle">For scripts and pipelines. A key works until you revoke it.</p>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btn-new-key" type="button">Create API key</button>
+            </header>
+            <div class="table-wrapper" role="region" aria-label="API keys" tabindex="0">
+              <table class="data-table">
+                <thead><tr><th scope="col">Name</th><th scope="col">Starts with</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Last used</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead>
+                <tbody id="keys-rows"></tbody>
+              </table>
+            </div>
+          </div>
 
-            <div class="settings-panel active" id="setting-general" role="tabpanel" aria-labelledby="general-title">
-              <h2 id="general-title" class="settings-panel-title">General Settings</h2>
-              <form class="settings-form" id="general-form">
+          <div class="card">
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">Second factor (TOTP)</h2>
+                <p class="card-subtitle" id="mfa-status"></p>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btn-mfa-setup" type="button" hidden>Set up</button>
+              <button class="btn btn-danger btn-sm" id="btn-mfa-disable" type="button" hidden>Disable</button>
+            </header>
+            <form class="card-body" id="mfa-enable-form" hidden>
+              <p>Add this secret to an authenticator app, then enter the 6-digit code that it shows.</p>
+              <pre class="code-block-pre" id="mfa-secret"></pre>
+              <p><a id="mfa-uri" href="#settings">Open in an authenticator app on this device</a></p>
+              <div class="form-group">
+                <label for="mfa-first-code" class="form-label required">6-digit code</label>
+                <input type="text" class="input input-mono inline-code-input" id="mfa-first-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required>
+              </div>
+              <button class="btn btn-primary" type="submit">Enable</button>
+            </form>
+            <div class="card-body" id="mfa-recovery" hidden>
+              <p><strong>Save these recovery codes now.</strong> They are shown only once, and each one replaces a 6-digit code one time.</p>
+              <pre class="code-block-pre" id="mfa-recovery-codes"></pre>
+            </div>
+          </div>
+
+          <div class="card" data-admin-only>
+            <header class="card-header"><h2 class="card-title">Platform</h2></header>
+            <form class="card-body" id="settings-form">
+              <div class="form-row">
                 <div class="form-group">
-                  <label for="setting-org-name" class="form-label">Organization Name</label>
-                  <input type="text" class="input" id="setting-org-name" placeholder="Your organization name">
+                  <label for="settings-org" class="form-label">Organization name</label>
+                  <input type="text" class="input" id="settings-org">
                 </div>
                 <div class="form-group">
-                  <label for="setting-timezone" class="form-label">Timezone</label>
-                  <select class="select" id="setting-timezone">
-                    <option value="Asia/Kathmandu" selected>Asia/Kathmandu (Nepal Time +05:45)</option>
-                    <option value="Asia/Kolkata">Asia/Kolkata (IST +05:30)</option>
-                    <option value="Asia/Singapore">Asia/Singapore (+08:00)</option>
-                    <option value="Asia/Kuala_Lumpur">Asia/Kuala_Lumpur (+08:00)</option>
-                    <option value="Asia/Jakarta">Asia/Jakarta (+07:00)</option>
-                    <option value="Asia/Bangkok">Asia/Bangkok (+07:00)</option>
-                    <option value="Asia/Manila">Asia/Manila (+08:00)</option>
-                    <option value="Asia/Ho_Chi_Minh">Asia/Ho_Chi_Minh (+07:00)</option>
-                    <option value="UTC">UTC</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label for="setting-date-format" class="form-label">Date Format</label>
-                  <select class="select" id="setting-date-format">
-                    <option value="BS" selected>Bikram Sambat (BS / वि.सं.)</option>
-                    <option value="ISO">ISO 8601 (YYYY-MM-DD)</option>
-                    <option value="EU">EU (DD/MM/YYYY)</option>
-                    <option value="US">US (MM/DD/YYYY)</option>
-                  </select>
-                </div>
-                <div class="form-group">
-                  <label for="setting-residency" class="form-label">Data Residency Region</label>
-                  <select class="select" id="setting-residency">
-                    <option value="nepal-onprem" selected>Nepal On-Premises / Local DC</option>
-                    <option value="airgap">Air-Gapped Isolated Network</option>
+                  <label for="settings-region" class="form-label">Declared data region</label>
+                  <select class="select" id="settings-region" aria-describedby="settings-region-hint">
+                    <option value="nepal-onprem">Nepal, on premises</option>
+                    <option value="airgap">Isolated network</option>
                     <option value="india-mumbai">India (Mumbai)</option>
                     <option value="singapore">Singapore</option>
-                    <option value="indonesia-jakarta">Indonesia (Jakarta — OJK Residency)</option>
+                    <option value="indonesia-jakarta">Indonesia (Jakarta)</option>
                   </select>
-                </div>
-                <div class="form-actions">
-                  <button type="submit" class="btn btn-primary">Save Changes</button>
-                </div>
-              </form>
-            </div>
-
-
-            <div class="settings-panel" id="setting-api" role="tabpanel" aria-labelledby="api-title" hidden>
-              <h2 id="api-title" class="settings-panel-title">API Keys</h2>
-              <div class="settings-panel-header">
-                <p class="settings-panel-desc">Manage API keys for programmatic access. Keys are shown only once upon creation.</p>
-              </div>
-              <div class="card">
-                <div class="card-body p-0">
-                  <div class="table-wrapper">
-                    <table class="data-table" id="api-keys-table">
-                      <thead>
-                        <tr>
-                          <th scope="col">Name</th>
-                          <th scope="col">Prefix</th>
-                          <th scope="col">Tier</th>
-                          <th scope="col">Status</th>
-                          <th scope="col">Last Used</th>
-                          <th scope="col">Created</th>
-                          <th scope="col"><span class="visually-hidden">Actions</span></th>
-                        </tr>
-                      </thead>
-                      <tbody id="api-keys-tbody">
-                        <tr class="table-empty-row">
-                          <td colspan="7" class="table-empty">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="48" height="48">
-                              <rect x="2" y="3" width="20" height="14" rx="2"/>
-                              <line x1="8" y1="21" x2="16" y2="21"/>
-                              <line x1="12" y1="17" x2="12" y2="21"/>
-                            </svg>
-                            <h3>No API keys</h3>
-                            <p>Create an API key to enable programmatic access</p>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
+                  <p class="form-hint" id="settings-region-hint">Written into reports and evidence. It does not move any data.</p>
                 </div>
               </div>
+              <label class="check-label"><input type="checkbox" id="settings-require-mfa"> Require a second factor for sensitive actions in every workspace</label>
+              <div class="form-actions"><button type="submit" class="btn btn-primary">Save settings</button></div>
+            </form>
+          </div>
 
-
-              <div class="card section-gap-lg" id="manual-api-key-card">
-                <div class="card-header">
-                  <h3 class="card-title">Manual API Key Entry</h3>
-                </div>
-                <div class="card-body">
-                  <p class="card-subtitle">If you have an existing API key (from CLI or another deployment), enter it here to authenticate this session.</p>
-                  <div class="inline-actions section-gap-sm">
-                    <div class="inline-field-grow">
-                      <label for="api-key-input" class="form-label">API Key</label>
-                      <input type="password" class="input" id="api-key-input" placeholder="ishastra_..." autocomplete="off" aria-describedby="api-key-help">
-                      <span class="form-hint" id="api-key-help">Paste your full API key (starts with <code>ishastra_</code>). Stored in session only.</span>
-                    </div>
-                    <button class="btn btn-primary" id="btn-save-api-key" type="button">Save Key</button>
-                    <button class="btn btn-ghost" id="btn-clear-api-key" type="button">Clear</button>
-                  </div>
-                </div>
+          <div class="card card-danger" data-admin-only>
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">Delete the records of the administrator workspace</h2>
+                <p class="card-subtitle">Assessments, targets, findings, policies, evidence, reviews, passports, permits and approvals. Other tenants, API keys, scopes and the audit log stay.</p>
               </div>
-
-              <div class="form-actions">
-                <button class="btn btn-primary" id="btn-create-api-key" type="button">Create API Key</button>
-              </div>
-            </div>
-
-
-            <div class="settings-panel" id="setting-integrations" role="tabpanel" aria-labelledby="integrations-title" hidden>
-              <h2 id="integrations-title" class="settings-panel-title">Native Integrations &amp; HMAC Webhooks</h2>
-              <p class="settings-panel-desc">Configure Jira, GitHub Issues, GitLab Issues, Slack, and signed webhooks. All URLs are validated to block private/loopback SSRF targets.</p>
-              <div id="integrations-list" class="stack-grid section-gap-md"></div>
-            </div>
-
-
-            <div class="settings-panel" id="setting-notifications" role="tabpanel" aria-labelledby="notifications-title" hidden>
-              <h2 id="notifications-title" class="settings-panel-title">Notifications</h2>
-              <form class="settings-form" id="notifications-form">
-                <fieldset class="form-fieldset">
-                  <legend class="fieldset-legend">Email Notifications</legend>
-                  <div class="toggle-group">
-                    <div class="toggle-item">
-                      <div class="toggle-info">
-                        <h4>Assessment Complete</h4>
-                        <p>Notify when an assessment finishes</p>
-                      </div>
-                      <label class="toggle-switch">
-                        <input type="checkbox" id="notify-assessment-complete" checked>
-                        <span class="toggle-slider"></span>
-                      </label>
-                    </div>
-                    <div class="toggle-item">
-                      <div class="toggle-info">
-                        <h4>Critical Findings</h4>
-                        <p>Immediate alert for critical severity findings</p>
-                      </div>
-                      <label class="toggle-switch">
-                        <input type="checkbox" id="notify-critical" checked>
-                        <span class="toggle-slider"></span>
-                      </label>
-                    </div>
-                    <div class="toggle-item">
-                      <div class="toggle-info">
-                        <h4>Weekly Digest</h4>
-                        <p>Summary of weekly assessment activity</p>
-                      </div>
-                      <label class="toggle-switch">
-                        <input type="checkbox" id="notify-weekly">
-                        <span class="toggle-slider"></span>
-                      </label>
-                    </div>
-                  </div>
-                </fieldset>
-                <div class="form-actions">
-                  <button type="submit" class="btn btn-primary">Save Preferences</button>
-                </div>
-              </form>
-            </div>
-
-
-            <div class="settings-panel" id="setting-security" role="tabpanel" aria-labelledby="security-title" hidden>
-              <h2 id="security-title" class="settings-panel-title">Security &amp; Multi-Factor Authentication (TOTP)</h2>
-              <div class="stack-grid">
-                <div class="card">
-                  <div class="card-body">
-                    <div class="rollcall-header">
-                      <div>
-                        <h3 class="card-title">Built-in TOTP MFA (RFC 6238)</h3>
-                        <p class="card-subtitle">Compatible with Google Authenticator, Authy, and 1Password.</p>
-                      </div>
-                      <span class="badge tag-neutral" id="mfa-status-badge">Not enabled</span>
-                    </div>
-                    <div class="inline-actions section-gap-md">
-                      <button class="btn btn-primary" id="btn-mfa-setup" type="button">Setup TOTP MFA</button>
-                      <input type="text" class="input input-mono inline-code-input" id="mfa-disable-code" placeholder="TOTP / recovery code" hidden>
-                      <button class="btn btn-danger" id="btn-mfa-disable" type="button" hidden>Disable MFA</button>
-                    </div>
-                    <div id="mfa-setup-box" class="mfa-box" hidden>
-                      <p><strong>Secret Key (Base32):</strong> <code id="mfa-secret-text"></code></p>
-                      <p class="form-hint word-break-all"><strong>OTPAuth URI:</strong> <code id="mfa-uri-text"></code></p>
-                      <div class="inline-actions section-gap-sm">
-                        <input type="text" class="input input-mono inline-code-input" id="mfa-enable-code" placeholder="123456" maxlength="6">
-                        <button class="btn btn-primary" id="btn-mfa-enable" type="button">Verify &amp; Enable MFA</button>
-                      </div>
-                    </div>
-                    <div id="mfa-recovery-box" class="mfa-box mfa-box-warning" hidden>
-                      <p><strong>Save your one-time recovery codes now:</strong></p>
-                      <pre id="mfa-recovery-codes" class="code-block-pre"></pre>
-                    </div>
-                  </div>
-                </div>
-                <div class="card">
-                  <div class="card-body">
-                    <h3 class="card-title">Session Management</h3>
-                    <div class="form-group section-gap-sm">
-                      <label for="setting-session-timeout" class="form-label">Session Timeout (minutes)</label>
-                      <input type="number" class="input" id="setting-session-timeout" value="60" min="15" max="480">
-                    </div>
-                    <div class="form-group">
-                      <label class="form-label">
-                        <input type="checkbox" id="setting-require-mfa"> Require MFA for sensitive actions
-                      </label>
-                    </div>
-                  </div>
-                </div>
-                <div class="card">
-                  <div class="card-body">
-                    <h3 class="card-title">Data Retention</h3>
-                    <div class="form-group section-gap-sm">
-                      <label for="setting-retention-days" class="form-label">Assessment Data Retention (days)</label>
-                      <input type="number" class="input" id="setting-retention-days" value="365" min="30" max="2555">
-                    </div>
-                    <div class="form-group">
-                      <label for="setting-audit-retention" class="form-label">Audit Log Retention (days)</label>
-                      <input type="number" class="input" id="setting-audit-retention" value="2555" min="365" max="3650">
-                    </div>
-                    <div class="form-actions">
-                      <button class="btn btn-primary" id="btn-save-security-settings" type="button">Save Security Policy</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-
-            <div class="settings-panel" id="setting-advanced" role="tabpanel" aria-labelledby="advanced-title" hidden>
-              <h2 id="advanced-title" class="settings-panel-title">Advanced</h2>
-              <div class="card card-danger">
-                <div class="card-body">
-                  <h3 class="card-title">Danger Zone</h3>
-                  <p>Clears all assessments, findings, permits, and custom records and resets workspace to a clean initial state.</p>
-                  <div class="danger-actions">
-                    <button class="btn btn-danger" id="btn-reset-data" type="button">Reset Workspace Data</button>
-                  </div>
-                </div>
-              </div>
-            </div>
+              <button class="btn btn-danger btn-sm" id="btn-reset" type="button">Delete records</button>
+            </header>
           </div>
         </div>
       </section>
     </main>
   </div>
 
-
-
-  <dialog class="modal" id="modal-assessment" aria-modal="true" aria-labelledby="modal-assessment-title">
-    <form class="modal-form" method="dialog">
+  <dialog class="modal" id="modal-assessment" aria-labelledby="modal-assessment-title">
+    <form class="modal-form" id="assessment-form">
       <header class="modal-header">
-        <h2 id="modal-assessment-title">Run New Assessment</h2>
-        <button class="modal-close" value="cancel" formnovalidate aria-label="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
-            <line x1="18" y1="6" x2="6" y2="18"/>
-            <line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
+        <h2 id="modal-assessment-title">New Assessment</h2>
+        <button class="modal-close" type="button" data-modal-close aria-label="Close">×</button>
       </header>
       <div class="modal-body">
         <div class="form-group">
           <label for="assess-target" class="form-label required">Target URL</label>
           <input type="url" class="input" id="assess-target" placeholder="https://example.com/" required aria-describedby="assess-target-hint">
-          <p id="assess-target-hint" class="form-hint">Must be within the authorized scope for the selected tenant</p>
+          <p id="assess-target-hint" class="form-hint">Must be inside your authorized scope</p>
         </div>
         <div class="form-group">
-          <label for="assess-policy" class="form-label required">Policy</label>
-          <select class="select" id="assess-policy" required>
-            <option value="" disabled selected>Select a policy…</option>
-          </select>
+          <label for="assess-policy" class="form-label">Policy</label>
+          <select class="select" id="assess-policy"></select>
         </div>
         <div class="form-group">
-          <label for="assess-profile" class="form-label required">Profile (with time budget)</label>
-          <select class="select" id="assess-profile" required>
-            <option value="quick-evidence" selected>Quick Evidence (15s budget — recommended)</option>
-            <option value="web">Web — Baseline Headers &amp; Config (20s)</option>
-            <option value="api">API — OpenAPI &amp; Baseline (25s)</option>
-            <option value="mobile">Mobile — APK/IPA Manifest Review (30s · NRB CRG §159)</option>
-            <option value="cloud-config">Cloud Config — AWS/Azure/GCP Posture (25s)</option>
-            <option value="network">Network — Web + TCP/Nmap (90s)</option>
-            <option value="web-deep">Web Deep — Full DAST + External Tools (120s)</option>
+          <label for="assess-profile" class="form-label">Profile and time limit</label>
+          <select class="select" id="assess-profile">
+            <option value="quick-evidence">Quick evidence: headers, exposed files (up to 40 s)</option>
+            <option value="web-crawl">Web with crawl (up to 100 s)</option>
+            <option value="web-deep">Web deep, external tools (up to 1020 s)</option>
+            <option value="web-full">Web full, all external tools (up to 1140 s)</option>
+            <option value="api">API (up to 70 s)</option>
+            <option value="api-deep">API deep (up to 215 s)</option>
+            <option value="api-full">API full, all external tools (up to 1235 s)</option>
+            <option value="mobile">Mobile: app link files, OpenAPI (up to 50 s)</option>
+            <option value="cloud-config">Cloud: exposed configuration (up to 60 s)</option>
+            <option value="ports">TCP ports (up to 70 s)</option>
+            <option value="network">Network: headers, ports, exposed files (up to 110 s)</option>
           </select>
         </div>
-        <div class="form-group">
-          <label for="assess-priority" class="form-label">Priority</label>
-          <select class="select" id="assess-priority">
-            <option value="normal" selected>Normal</option>
-            <option value="high">High</option>
-            <option value="low">Low</option>
-          </select>
-        </div>
+        <p class="form-error" role="alert"></p>
       </div>
       <footer class="modal-footer">
-        <button class="btn btn-ghost" value="cancel" formnovalidate>Cancel</button>
-        <button class="btn btn-primary" id="btn-confirm-assessment" value="default">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="16" height="16">
-            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-          </svg>
-          <span>Start Assessment</span>
-        </button>
+        <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Start assessment</button>
       </footer>
     </form>
   </dialog>
 
-
-  <dialog class="modal" id="modal-policy" aria-modal="true" aria-labelledby="modal-policy-title">
-    <form class="modal-form" method="dialog">
+  <dialog class="modal modal-wide" id="modal-assessment-detail" aria-labelledby="modal-assessment-detail-title">
+    <div class="modal-form">
       <header class="modal-header">
-        <h2 id="modal-policy-title">Create Policy</h2>
-        <button class="modal-close" value="cancel" formnovalidate aria-label="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
-            <line x1="18" y1="6" x2="6" y2="18"/>
-            <line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
+        <h2 id="modal-assessment-detail-title">Assessment</h2>
+        <button class="modal-close" type="button" data-modal-close aria-label="Close">×</button>
+      </header>
+      <div class="modal-body" id="assessment-detail"></div>
+      <footer class="modal-footer">
+        <p class="form-error" role="alert"></p>
+        <button class="btn btn-secondary" id="btn-sarif" type="button">Download SARIF</button>
+        <button class="btn btn-ghost" type="button" data-modal-close>Close</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="modal-target" aria-labelledby="modal-target-title">
+    <form class="modal-form" id="target-form">
+      <header class="modal-header">
+        <h2 id="modal-target-title">Add Target</h2>
+        <button class="modal-close" type="button" data-modal-close aria-label="Close">×</button>
       </header>
       <div class="modal-body">
         <div class="form-group">
-          <label for="policy-name" class="form-label required">Policy Name</label>
-          <input type="text" class="input" id="policy-name" placeholder="Web Application Assessment" required>
-        </div>
-        <div class="form-group">
-          <label for="policy-description" class="form-label">Description</label>
-          <textarea class="textarea" id="policy-description" rows="3" placeholder="Describe the assessment scope and rules…"></textarea>
+          <label for="target-url" class="form-label required">URL</label>
+          <input type="url" class="input" id="target-url" placeholder="https://example.com/" required>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label for="policy-tenant" class="form-label required">Tenant</label>
-            <select class="select" id="policy-tenant" required>
-              <option value="" disabled selected>Select tenant…</option>
+            <label for="target-type" class="form-label">Type</label>
+            <select class="select" id="target-type">
+              <option value="web">Web application</option>
+              <option value="api">API</option>
+              <option value="mobile">Mobile app links</option>
+              <option value="cloud">Cloud configuration</option>
+              <option value="network">Network service</option>
             </select>
           </div>
           <div class="form-group">
-            <label for="policy-version" class="form-label">Version</label>
-            <input type="number" class="input" id="policy-version" value="1" min="1" max="999">
+            <label for="target-criticality" class="form-label">Criticality</label>
+            <select class="select" id="target-criticality">
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium" selected>Medium</option>
+              <option value="low">Low</option>
+            </select>
           </div>
         </div>
-        <fieldset class="form-fieldset">
-          <legend class="fieldset-legend">Network Scope</legend>
+        <div class="form-row">
           <div class="form-group">
-            <label for="policy-include" class="form-label">Include (CIDR or hostname, one per line)</label>
-            <textarea class="textarea textarea-mono" id="policy-include" rows="4" placeholder="10.0.0.0/8&#10;*.example.com&#10;api.example.com"></textarea>
+            <label for="target-owner" class="form-label">Owner</label>
+            <input type="text" class="input" id="target-owner">
           </div>
           <div class="form-group">
-            <label for="policy-exclude" class="form-label">Exclude (CIDR or hostname, one per line)</label>
-            <textarea class="textarea textarea-mono" id="policy-exclude" rows="3" placeholder="10.0.0.1/32&#10;admin.example.com"></textarea>
+            <label for="target-tags" class="form-label">Tags, separated by commas</label>
+            <input type="text" class="input" id="target-tags">
           </div>
-        </fieldset>
-        <fieldset class="form-fieldset">
-          <legend class="fieldset-legend">Ports & Protocols</legend>
-          <div class="form-row">
-            <div class="form-group">
-              <label for="policy-ports" class="form-label">Allowed Ports (comma-separated)</label>
-              <input type="text" class="input" id="policy-ports" placeholder="80, 443, 8080, 8443">
-            </div>
-            <div class="form-group">
-              <label class="form-label">
-                <input type="checkbox" id="policy-broad-networks"> Allow broad network ranges
-              </label>
-            </div>
-          </div>
-        </fieldset>
+        </div>
+        <p class="form-error" role="alert"></p>
       </div>
       <footer class="modal-footer">
-        <button class="btn btn-ghost" value="cancel" formnovalidate>Cancel</button>
-        <button class="btn btn-primary" id="btn-confirm-policy" value="default">Create Policy</button>
+        <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Add target</button>
       </footer>
     </form>
   </dialog>
 
-
-  <dialog class="modal" id="modal-tenant" aria-modal="true" aria-labelledby="modal-tenant-title">
-    <form class="modal-form" method="dialog">
+  <dialog class="modal" id="modal-policy" aria-labelledby="modal-policy-title">
+    <form class="modal-form" id="policy-form">
       <header class="modal-header">
-        <h2 id="modal-tenant-title">Create Tenant</h2>
-        <button class="modal-close" value="cancel" formnovalidate aria-label="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
-            <line x1="18" y1="6" x2="6" y2="18"/>
-            <line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
+        <h2 id="modal-policy-title">Create Policy</h2>
+        <button class="modal-close" type="button" data-modal-close aria-label="Close">×</button>
       </header>
       <div class="modal-body">
         <div class="form-group">
-          <label for="tenant-name" class="form-label required">Tenant ID</label>
-          <input type="text" class="input" id="tenant-name" placeholder="acme-corp" pattern="^[a-z0-9-]+$" required aria-describedby="tenant-name-hint">
-          <p id="tenant-name-hint" class="form-hint">Lowercase, alphanumeric and hyphens only. Used in API calls.</p>
+          <label for="policy-name" class="form-label required">Name</label>
+          <input type="text" class="input" id="policy-name" required>
         </div>
         <div class="form-group">
-          <label for="tenant-display" class="form-label required">Display Name</label>
-          <input type="text" class="input" id="tenant-display" placeholder="Acme Corporation" required>
+          <label for="policy-description" class="form-label">Description</label>
+          <input type="text" class="input" id="policy-description">
+        </div>
+        <div class="form-group" data-admin-only>
+          <label for="policy-tenant" class="form-label">Tenant</label>
+          <select class="select" id="policy-tenant"></select>
         </div>
         <div class="form-group">
-          <label for="tenant-email" class="form-label required">Contact Email</label>
-          <input type="email" class="input" id="tenant-email" placeholder="security@acme.com" required>
+          <label for="policy-include" class="form-label required">Hosts</label>
+          <textarea class="textarea textarea-mono" id="policy-include" rows="3" required aria-describedby="policy-include-hint"></textarea>
+          <p class="form-hint" id="policy-include-hint">One host name, IP address or *.domain per line. The workspace scope still applies.</p>
         </div>
-        <div class="form-group">
-          <label for="tenant-tier" class="form-label">Tier</label>
-          <select class="select" id="tenant-tier">
-            <option value="standard" selected>Standard</option>
-            <option value="pro">Professional</option>
-            <option value="enterprise">Enterprise</option>
-          </select>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="policy-exclude" class="form-label">Excluded hosts</label>
+            <textarea class="textarea textarea-mono" id="policy-exclude" rows="2"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="policy-ports" class="form-label">Allowed ports</label>
+            <input type="text" class="input input-mono" id="policy-ports" value="80, 443">
+          </div>
         </div>
+        <p class="form-error" role="alert"></p>
       </div>
       <footer class="modal-footer">
-        <button class="btn btn-ghost" value="cancel" formnovalidate>Cancel</button>
-        <button class="btn btn-primary" id="btn-confirm-tenant" value="default">Create Tenant</button>
+        <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Create policy</button>
       </footer>
     </form>
   </dialog>
 
-
-  <dialog class="modal" id="modal-org" aria-modal="true" aria-labelledby="modal-org-title">
-    <form class="modal-form" id="org-form">
+  <dialog class="modal" id="modal-tenant" aria-labelledby="modal-tenant-title">
+    <form class="modal-form" id="tenant-form">
       <header class="modal-header">
-        <h2 id="modal-org-title">New Organization</h2>
-        <button class="modal-close" type="button" data-modal-close="modal-org" aria-label="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
-            <line x1="18" y1="6" x2="6" y2="18"/>
-            <line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
+        <h2 id="modal-tenant-title">Add Tenant</h2>
+        <button class="modal-close" type="button" data-modal-close aria-label="Close">×</button>
       </header>
       <div class="modal-body">
         <div class="form-group">
-          <label for="org-name" class="form-label required">Name</label>
-          <input type="text" class="input" id="org-name" placeholder="Acme Security" required maxlength="128">
+          <label for="tenant-id" class="form-label required">Tenant ID</label>
+          <input type="text" class="input input-mono" id="tenant-id" pattern="[a-z0-9]+(-[a-z0-9]+)*" required aria-describedby="tenant-id-hint">
+          <p class="form-hint" id="tenant-id-hint">Lowercase letters, digits and single hyphens. It cannot be changed later.</p>
         </div>
         <div class="form-group">
-          <label for="org-slug" class="form-label">Slug</label>
-          <input type="text" class="input" id="org-slug" placeholder="acme-security" pattern="[a-z0-9-]+" maxlength="64" aria-describedby="org-slug-hint">
-          <p id="org-slug-hint" class="form-hint">Optional. Lowercase letters, digits and hyphens; generated from the name when omitted.</p>
+          <label for="tenant-name" class="form-label required">Name</label>
+          <input type="text" class="input" id="tenant-name" required>
         </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="tenant-email" class="form-label">Contact e-mail</label>
+            <input type="email" class="input" id="tenant-email" aria-describedby="tenant-email-hint">
+            <p class="form-hint" id="tenant-email-hint">Gives no access. Create an API key for the tenant instead.</p>
+          </div>
+          <div class="form-group">
+            <label for="tenant-tier" class="form-label">Tier</label>
+            <select class="select" id="tenant-tier">
+              <option value="free">free</option>
+              <option value="standard" selected>standard</option>
+              <option value="pro">pro</option>
+              <option value="enterprise">enterprise</option>
+              <option value="unlimited">unlimited</option>
+            </select>
+          </div>
+        </div>
+        <p class="form-error" role="alert"></p>
       </div>
       <footer class="modal-footer">
-        <button class="btn btn-ghost" type="button" data-modal-close="modal-org">Cancel</button>
+        <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Add tenant</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="modal-key" aria-labelledby="modal-key-title">
+    <form class="modal-form" id="key-form">
+      <header class="modal-header">
+        <h2 id="modal-key-title">Create API Key</h2>
+        <button class="modal-close" type="button" data-modal-close aria-label="Close">×</button>
+      </header>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="key-name" class="form-label required">Name</label>
+          <input type="text" class="input" id="key-name" placeholder="CI pipeline" required>
+        </div>
+        <div class="form-group">
+          <label for="key-role" class="form-label">Role</label>
+          <select class="select" id="key-role" aria-describedby="key-role-hint"></select>
+          <p class="form-hint" id="key-role-hint">viewer reads. operator also runs assessments. policy_manager and approver also change policies, scope and approvals.</p>
+        </div>
+        <div class="form-group" data-admin-only>
+          <label for="key-tenant" class="form-label">Tenant</label>
+          <select class="select" id="key-tenant"></select>
+        </div>
+        <p class="form-error" role="alert"></p>
+      </div>
+      <footer class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Create key</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="modal-key-created" aria-labelledby="modal-key-created-title">
+    <div class="modal-form">
+      <header class="modal-header"><h2 id="modal-key-created-title">API Key Created</h2></header>
+      <div class="modal-body">
+        <p>Copy the key now. It is not shown again.</p>
+        <pre class="code-block-pre" id="new-key"></pre>
+        <p class="form-error" role="alert"></p>
+      </div>
+      <footer class="modal-footer">
+        <button class="btn btn-secondary" id="btn-copy-key" type="button">Copy</button>
+        <button class="btn btn-primary" type="button" data-modal-close>Close</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog class="modal modal-wide" id="modal-passport" aria-labelledby="modal-passport-title">
+    <div class="modal-form">
+      <header class="modal-header">
+        <h2 id="modal-passport-title">Trust Passport</h2>
+        <button class="modal-close" type="button" data-modal-close aria-label="Close">×</button>
+      </header>
+      <div class="modal-body" id="passport-card"></div>
+      <footer class="modal-footer">
+        <p class="form-error" role="alert"></p>
+        <button class="btn btn-secondary" id="btn-copy-passport" type="button">Copy public link</button>
+        <button class="btn btn-secondary" id="btn-print-passport" type="button">Print or save as PDF</button>
+        <button class="btn btn-ghost" type="button" data-modal-close>Close</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog class="modal modal-report" id="modal-report" aria-labelledby="modal-report-title">
+    <div class="modal-form">
+      <header class="modal-header">
+        <h2 id="modal-report-title">Executive Security Report</h2>
+        <button class="modal-close" type="button" data-modal-close aria-label="Close">×</button>
+      </header>
+      <iframe class="report-frame" id="report-frame" title="Executive Security Report" sandbox="allow-same-origin allow-modals"></iframe>
+      <footer class="modal-footer">
+        <p class="form-error" role="alert"></p>
+        <button class="btn btn-secondary" id="btn-download-report" type="button">Download signed JSON</button>
+        <button class="btn btn-primary" id="btn-print-report" type="button">Print or save as PDF</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="modal-schedules" aria-labelledby="modal-schedules-title">
+    <form class="modal-form" id="schedule-form">
+      <header class="modal-header">
+        <h2 id="modal-schedules-title">Scheduled Scans</h2>
+        <button class="modal-close" type="button" data-modal-close aria-label="Close">×</button>
+      </header>
+      <div class="modal-body">
+        <p class="card-subtitle">Assesses the registered targets of the administrator workspace that are inside its scope.</p>
+        <div class="form-group"><label class="check-label"><input type="checkbox" id="sched-enabled"> Run scheduled scans</label></div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="sched-frequency" class="form-label">Frequency</label>
+            <select class="select" id="sched-frequency">
+              <option value="hourly">Every hour</option>
+              <option value="daily">Every day</option>
+              <option value="weekly">Every week</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="sched-profile" class="form-label">Profile and time limit per target</label>
+            <select class="select" id="sched-profile">
+              <option value="quick-evidence">Quick evidence (up to 40 s)</option>
+              <option value="web-crawl">Web with crawl (up to 100 s)</option>
+              <option value="web-deep">Web deep (up to 1020 s)</option>
+              <option value="api">API (up to 70 s)</option>
+              <option value="network">Network (up to 110 s)</option>
+            </select>
+          </div>
+        </div>
+        <p class="form-hint" id="sched-times" role="status"></p>
+        <p class="form-error" role="alert"></p>
+      </div>
+      <footer class="modal-footer">
+        <button class="btn btn-secondary" id="btn-run-schedule" type="button">Run now</button>
         <button class="btn btn-primary" type="submit">Save</button>
       </footer>
     </form>
   </dialog>
 
-
-  <dialog class="modal" id="modal-team" aria-modal="true" aria-labelledby="modal-team-title">
-    <form class="modal-form" id="team-form">
-      <header class="modal-header">
-        <h2 id="modal-team-title">New Team</h2>
-        <button class="modal-close" type="button" data-modal-close="modal-team" aria-label="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
-            <line x1="18" y1="6" x2="6" y2="18"/>
-            <line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
-      </header>
-      <div class="modal-body">
-        <div class="form-group">
-          <label for="team-name" class="form-label required">Team Name</label>
-          <input type="text" class="input" id="team-name" placeholder="Red Team" required maxlength="128">
-        </div>
-        <div class="form-group">
-          <label for="team-slug" class="form-label">Slug</label>
-          <input type="text" class="input" id="team-slug" placeholder="red-team" pattern="[a-z0-9-]+" maxlength="64" aria-describedby="team-slug-hint">
-          <p id="team-slug-hint" class="form-hint">Optional. Generated from the team name when omitted.</p>
-        </div>
-      </div>
-      <footer class="modal-footer">
-        <button class="btn btn-ghost" type="button" data-modal-close="modal-team">Cancel</button>
-        <button class="btn btn-primary" type="submit">Create Team</button>
-      </footer>
-    </form>
-  </dialog>
-
-
-  <dialog class="modal" id="modal-member" aria-modal="true" aria-labelledby="modal-member-title">
-    <form class="modal-form" id="member-form">
-      <header class="modal-header">
-        <h2 id="modal-member-title">Add Member</h2>
-        <button class="modal-close" type="button" data-modal-close="modal-member" aria-label="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
-            <line x1="18" y1="6" x2="6" y2="18"/>
-            <line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
-      </header>
-      <div class="modal-body">
-        <div class="form-group">
-          <label for="member-user" class="form-label required">User ID</label>
-          <input type="text" class="input" id="member-user" placeholder="user@example.com" required maxlength="128" aria-describedby="member-user-hint">
-          <p id="member-user-hint" class="form-hint">The identifier the user signs in with.</p>
-        </div>
-        <div class="form-group">
-          <label for="member-role" class="form-label">Role</label>
-          <select class="select" id="member-role">
-            <option value="org_member" selected>org_member</option>
-            <option value="org_admin">org_admin</option>
-            <option value="team_lead">team_lead</option>
-            <option value="team_member">team_member</option>
-            <option value="viewer">viewer</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label for="member-team" class="form-label">Team</label>
-          <select class="select" id="member-team">
-            <option value="">No team</option>
-          </select>
-        </div>
-      </div>
-      <footer class="modal-footer">
-        <button class="btn btn-ghost" type="button" data-modal-close="modal-member">Cancel</button>
-        <button class="btn btn-primary" type="submit">Add Member</button>
-      </footer>
-    </form>
-  </dialog>
-
-
-  <dialog class="modal" id="modal-target" aria-modal="true" aria-labelledby="modal-target-title">
+  <dialog class="modal" id="modal-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <form class="modal-form" method="dialog">
-      <header class="modal-header">
-        <h2 id="modal-target-title">Add Target</h2>
-        <button class="modal-close" value="cancel" formnovalidate aria-label="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
-            <line x1="18" y1="6" x2="6" y2="18"/>
-            <line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
-      </header>
-      <div class="modal-body">
-        <div class="form-group">
-          <label for="target-url" class="form-label required">Target URL</label>
-          <input type="url" class="input" id="target-url" placeholder="https://app.example.com" required>
-        </div>
-        <div class="form-group">
-          <label for="target-type" class="form-label required">Type</label>
-          <select class="select" id="target-type" required>
-            <option value="web" selected>Web Application</option>
-            <option value="api">API Endpoint</option>
-            <option value="network">Network Range</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label for="target-tags" class="form-label">Tags (comma-separated)</label>
-          <input type="text" class="input" id="target-tags" placeholder="production, pci-dss, external">
-        </div>
-      </div>
+      <header class="modal-header"><h2 id="confirm-title">Confirm</h2></header>
+      <div class="modal-body"><p id="confirm-text"></p></div>
       <footer class="modal-footer">
-        <button class="btn btn-ghost" value="cancel" formnovalidate>Cancel</button>
-        <button class="btn btn-primary" id="btn-confirm-target" value="default">Add Target</button>
+        <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+        <button class="btn btn-danger" id="confirm-ok" type="submit" value="ok">Confirm</button>
       </footer>
     </form>
   </dialog>
 
-
-  <dialog class="modal" id="modal-api-key" aria-modal="true" aria-labelledby="modal-api-key-title">
+  <dialog class="modal" id="modal-note" aria-labelledby="modal-note-title">
     <form class="modal-form" method="dialog">
-      <header class="modal-header">
-        <h2 id="modal-api-key-title">Create API Key</h2>
-        <button class="modal-close" value="cancel" formnovalidate aria-label="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
-            <line x1="18" y1="6" x2="6" y2="18"/>
-            <line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-        </button>
-      </header>
+      <header class="modal-header"><h2 id="modal-note-title">Result of the review</h2></header>
       <div class="modal-body">
         <div class="form-group">
-          <label for="apikey-name" class="form-label required">Key Name</label>
-          <input type="text" class="input" id="apikey-name" placeholder="CI/CD Pipeline" required>
-        </div>
-        <div class="form-group">
-          <label for="apikey-tier" class="form-label required">Tier</label>
-          <select class="select" id="apikey-tier" required>
-            <option value="standard" selected>Standard (60 req/min)</option>
-            <option value="elevated">Elevated (300 req/min)</option>
-            <option value="unlimited">Unlimited</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label for="apikey-expires" class="form-label">Expires In (days, 0 = never)</label>
-          <input type="number" class="input" id="apikey-expires" value="90" min="0" max="3650">
+          <label for="review-note" class="form-label required">What did the reviewer find?</label>
+          <textarea class="textarea" id="review-note" rows="4" required></textarea>
         </div>
       </div>
       <footer class="modal-footer">
-        <button class="btn btn-ghost" value="cancel" formnovalidate>Cancel</button>
-        <button class="btn btn-primary" id="btn-confirm-api-key" value="default">Create Key</button>
+        <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+        <button class="btn btn-primary" type="submit" value="ok">Save result</button>
       </footer>
     </form>
   </dialog>
 
-
-  <dialog class="modal" id="modal-api-key-created" aria-modal="true" aria-labelledby="modal-api-key-created-title">
-    <div class="modal-form">
-      <header class="modal-header">
-        <h2 id="modal-api-key-created-title">API Key Created</h2>
-      </header>
+  <dialog class="modal" id="modal-mfa" aria-labelledby="modal-mfa-title">
+    <form class="modal-form" method="dialog">
+      <header class="modal-header"><h2 id="modal-mfa-title">Enter MFA Code</h2></header>
       <div class="modal-body">
-        <div class="alert alert-success">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="24" height="24">
-            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
-            <polyline points="22 4 12 14.01 9 11.01"/>
-          </svg>
-          <div>
-            <h3>Your API key is ready</h3>
-            <p>Copy it now — you won't be able to see it again.</p>
-          </div>
-        </div>
         <div class="form-group">
-          <label for="apikey-value" class="form-label">API Key</label>
-          <div class="input-with-copy">
-            <input type="text" class="input input-mono" id="apikey-value" readonly aria-describedby="apikey-copy-hint">
-            <button class="btn btn-ghost btn-icon" id="btn-copy-apikey" aria-label="Copy API key">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="18" height="18">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-              </svg>
-            </button>
-          </div>
-          <p id="apikey-copy-hint" class="form-hint">Click the copy button or select and copy manually</p>
+          <label for="mfa-code" class="form-label required">6-digit code or recovery code</label>
+          <input type="text" class="input input-mono" id="mfa-code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required aria-describedby="mfa-problem">
         </div>
+        <p class="form-error" id="mfa-problem" role="alert"></p>
       </div>
       <footer class="modal-footer">
-        <button class="btn btn-primary" id="btn-apikey-done" value="default">Done</button>
+        <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+        <button class="btn btn-primary" type="submit" value="ok">Continue</button>
       </footer>
-    </div>
-  </dialog>
-
-
-  <dialog class="modal modal-confirm" id="modal-confirm" aria-modal="true" aria-labelledby="modal-confirm-title">
-    <div class="modal-form">
-      <header class="modal-header">
-        <h2 id="modal-confirm-title">Confirm Action</h2>
-      </header>
-      <div class="modal-body">
-        <p id="modal-confirm-message"></p>
-      </div>
-      <footer class="modal-footer">
-        <button class="btn btn-ghost" value="cancel" formnovalidate>Cancel</button>
-        <button class="btn btn-danger" id="modal-confirm-ok" value="default">Confirm</button>
-      </footer>
-    </div>
-  </dialog>
-
-
-  <dialog class="modal" id="assessment-detail-modal" aria-modal="true" aria-labelledby="assessment-detail-title">
-    <div class="modal-form">
-      <header class="modal-header">
-        <h2 id="assessment-detail-title">Assessment Details</h2>
-        <button class="modal-close" type="button" data-modal-close="assessment-detail-modal" aria-label="Close">×</button>
-      </header>
-      <div class="modal-body" id="assessment-detail-content"></div>
-      <footer class="modal-footer">
-        <button class="btn btn-ghost" type="button" data-modal-close="assessment-detail-modal">Close</button>
-      </footer>
-    </div>
-  </dialog>
-
-
-  <dialog class="modal" id="asset-detail-modal" aria-modal="true" aria-labelledby="asset-detail-title">
-    <div class="modal-form">
-      <header class="modal-header">
-        <h2 id="asset-detail-title">Target Details</h2>
-        <button class="modal-close" type="button" data-modal-close="asset-detail-modal" aria-label="Close">×</button>
-      </header>
-      <div class="modal-body" id="asset-detail-content"></div>
-      <footer class="modal-footer">
-        <button class="btn btn-ghost" type="button" data-modal-close="asset-detail-modal">Close</button>
-      </footer>
-    </div>
-  </dialog>
-
-
-  <dialog class="modal" id="modal-passport-public" aria-modal="true" aria-labelledby="passport-public-title">
-    <div class="modal-form">
-      <header class="modal-header">
-        <h2 id="passport-public-title">Shareable Trust Passport Card</h2>
-        <button class="modal-close" type="button" data-modal-close="modal-passport-public" aria-label="Close">×</button>
-      </header>
-      <div class="modal-body" id="passport-public-content"></div>
-      <footer class="modal-footer modal-footer-split">
-        <div class="inline-actions">
-          <button class="btn btn-secondary btn-sm" id="btn-copy-passport-url" type="button">Copy Public URL</button>
-          <button class="btn btn-secondary btn-sm" id="btn-print-passport" type="button">Print / Save PDF</button>
-        </div>
-        <button class="btn btn-ghost" type="button" data-modal-close="modal-passport-public">Close</button>
-      </footer>
-    </div>
-  </dialog>
-
-
-  <dialog class="modal" id="modal-signin" aria-modal="true" aria-labelledby="signin-modal-title">
-    <div class="modal-form">
-      <header class="modal-header">
-        <h2 id="signin-modal-title">Sign in to IshAstra</h2>
-        <button class="modal-close" type="button" data-modal-close="modal-signin" aria-label="Close">×</button>
-      </header>
-      <div class="modal-body signin-body">
-        <p class="signin-copy">Sign in with your Google account to access your organization's persistent workspace, audit logs, Trust Passports, and Safe-Harbor Permits.</p>
-        <button class="btn btn-primary" id="btn-modal-google-signin" type="button">Continue with Google</button>
-      </div>
-    </div>
-  </dialog>
-
-
-  <dialog class="modal" id="modal-executive-report" aria-modal="true" aria-labelledby="executive-report-title">
-    <div class="modal-form modal-form-wide">
-      <header class="modal-header">
-        <h2 id="executive-report-title">Official Executive Security Audit Dossier</h2>
-        <button class="modal-close" type="button" data-modal-close="modal-executive-report" aria-label="Close">×</button>
-      </header>
-      <div class="modal-body modal-body-scroll" id="executive-report-content">
-        <div class="modal-loading-state">Loading report metrics…</div>
-      </div>
-      <footer class="modal-footer modal-footer-split">
-        <div class="inline-actions">
-          <button class="btn btn-primary btn-sm" id="btn-print-executive-report" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-            <span>Open &amp; Print PDF</span>
-          </button>
-          <button class="btn btn-secondary btn-sm" id="btn-download-executive-json" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span>Export JSON</span>
-          </button>
-        </div>
-        <button class="btn btn-ghost" type="button" data-modal-close="modal-executive-report">Close</button>
-      </footer>
-    </div>
-  </dialog>
-
-  <dialog class="modal" id="modal-schedules" aria-modal="true" aria-labelledby="schedules-title">
-    <div class="modal-form modal-form-medium">
-      <header class="modal-header">
-        <h2 id="schedules-title">Continuous Posture &amp; Automated Scans</h2>
-        <button class="modal-close" type="button" data-modal-close="modal-schedules" aria-label="Close">×</button>
-      </header>
-      <div class="modal-body modal-body-scroll" id="schedules-modal-body">
-        <p class="modal-intro-copy">
-          IshAstra runs authorized in-scope checks on a recurring schedule and records every run in PostgreSQL.
-        </p>
-        <form id="form-schedule-settings" class="modal-stack-form">
-          <div class="form-group modal-switch-row">
-            <label for="sched-enabled" class="modal-switch-label">Enable Automated Continuous Audits</label>
-            <input type="checkbox" id="sched-enabled" class="modal-switch-input">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="sched-frequency">Audit Frequency</label>
-            <select class="select" id="sched-frequency">
-              <option value="hourly">Hourly (Critical Production &amp; Real-Time)</option>
-              <option value="daily">Daily (Standard Operational Assurance)</option>
-              <option value="weekly">Weekly (Periodic Compliance Baseline)</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="sched-profile">Assessment Profile</label>
-            <select class="select" id="sched-profile">
-              <option value="quick-evidence">quick-evidence (Headers, Git &amp; Config Exposure — 15s)</option>
-              <option value="web">web (Baseline HTTP/TLS Headers &amp; Config — 20s)</option>
-              <option value="web-crawl">web-crawl (Same-Origin Crawl &amp; Headers — 35s)</option>
-              <option value="api">api (OpenAPI &amp; Baseline Security — 25s)</option>
-              <option value="ports">ports (Authorized TCP Port Probe — 60s)</option>
-              <option value="network">network (Web + TCP/Nmap + Exposure — 90s)</option>
-            </select>
-          </div>
-          <div id="sched-status-box" class="modal-status-panel">
-            <div><strong>Next Automated Run:</strong> <span id="sched-next-run">—</span></div>
-            <div><strong>Last Scan Run:</strong> <span id="sched-last-run">—</span></div>
-            <div><strong>Storage Engine:</strong> <span id="sched-storage-engine">PostgreSQL</span></div>
-          </div>
-          <div class="form-actions modal-actions-split">
-            <button class="btn btn-secondary btn-sm" id="btn-trigger-schedule-now" type="button">Trigger Scan Now</button>
-            <button class="btn btn-primary btn-sm" type="submit">Save Configuration</button>
-          </div>
-        </form>
-
-        <hr class="modal-divider">
-        <h4 class="modal-section-heading">CI/CD Pipeline Security Gate</h4>
-        <p class="modal-section-copy">
-          Enforce automated build blocking in GitHub Actions, GitLab CI, or Jenkins:
-        </p>
-        <pre class="modal-code-block">curl -X POST https://your-domain/api/ci/gate \
-  -H "Authorization: Bearer $ISHASTRA_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"target":"https://app.example.test/","fail_on":"high"}'</pre>
-      </div>
-      <footer class="modal-footer">
-        <button class="btn btn-ghost" type="button" data-modal-close="modal-schedules">Close</button>
-      </footer>
-    </div>
+    </form>
   </dialog>
 
   <script type="module" src="/static/app.js"></script>

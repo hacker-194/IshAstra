@@ -1,8 +1,17 @@
+name: ishastra # volumes belong to this name, whatever the folder is called
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:16-alpine
     container_name: ishastra-postgres
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: ${SQL_DB_NAME:-ishastra}
       POSTGRES_USER: ${SQL_USER:-ishastra_app}
@@ -23,9 +32,11 @@ services:
   ishastra:
     build:
       context: .
-      dockerfile: Dockerfile
+      args:
+        ISHASTRA_EXTERNAL_SCANNERS: ${ISHASTRA_EXTERNAL_SCANNERS:-0}
     container_name: ishastra-app
-    image: ishastra:4.0.2
+    image: ishastra
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -43,13 +54,25 @@ services:
       ISHASTRA_ADMIN_EMAILS: ${ISHASTRA_ADMIN_EMAILS:-}
       ISHASTRA_SCOPE_FILE: ${ISHASTRA_SCOPE_FILE:-}
       ISHASTRA_REQUIRE_APPROVAL: ${ISHASTRA_REQUIRE_APPROVAL:-0}
+      ISHASTRA_REQUIRE_INDEPENDENT_APPROVER: ${ISHASTRA_REQUIRE_INDEPENDENT_APPROVER:-0}
+      ISHASTRA_REQUIRE_MFA: ${ISHASTRA_REQUIRE_MFA:-0}
+      ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: ${ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE:-0}
+      ISHASTRA_EXTERNAL_SCANNERS: ${ISHASTRA_EXTERNAL_SCANNERS:-0}
+      ISHASTRA_WEBHOOK_ALLOWLIST: ${ISHASTRA_WEBHOOK_ALLOWLIST:-}
       ISHASTRA_ERROR_WEBHOOK_URL: ${ISHASTRA_ERROR_WEBHOOK_URL:-}
+      ISHASTRA_RATE_LIMIT_MAX: ${ISHASTRA_RATE_LIMIT_MAX:-}
+      ISHASTRA_BURST_LIMIT_MAX: ${ISHASTRA_BURST_LIMIT_MAX:-}
       SQL_HOST: ${SQL_HOST:-postgres}
       SQL_PORT: ${SQL_PORT:-5432}
       SQL_DB_NAME: ${SQL_DB_NAME:-ishastra}
       SQL_USER: ${SQL_USER:-ishastra_app}
       SQL_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set in .env}
-      SQL_SSL: ${SQL_SSL:-false}
+      SQL_POOL_MAX: ${SQL_POOL_MAX:-}
+      SQL_SSL: ${SQL_SSL:-}
+      SQL_SSL_REJECT_UNAUTHORIZED: ${SQL_SSL_REJECT_UNAUTHORIZED:-}
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+    volumes:
+      - ./secrets:/app/secrets:ro
     networks:
       - ishastra-net
     restart: unless-stopped
@@ -68,6 +91,28 @@ services:
       retries: 3
       start_period: 15s
 
+  caddy:
+    image: caddy:2-alpine
+    container_name: ishastra-caddy
+    logging: *logging
+    depends_on:
+      ishastra:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:443:443"
+    volumes:
+      - ./examples/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      - ishastra-net
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+
+  # docker compose --profile backup run --rm backup
   backup:
     image: postgres:16-alpine
     profiles: ["backup"]
@@ -75,18 +120,21 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      SQL_HOST: postgres
-      SQL_PORT: "5432"
+      SQL_HOST: ${SQL_HOST:-postgres}
+      SQL_PORT: ${SQL_PORT:-5432}
       SQL_DB_NAME: ${SQL_DB_NAME:-ishastra}
       SQL_USER: ${SQL_USER:-ishastra_app}
       SQL_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set in .env}
+      SQL_SSL: ${SQL_SSL:-}
+      SQL_SSL_REJECT_UNAUTHORIZED: ${SQL_SSL_REJECT_UNAUTHORIZED:-}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
     volumes:
       - ./scripts:/scripts:ro
       - ishastra-backups:/backups
     networks:
       - ishastra-net
-    entrypoint: ["sh", "-c", "bash /scripts/backup-db.sh /backups/ishastra-$$(date -u +%Y%m%dT%H%M%SZ).dump"]
+    working_dir: /backups
+    entrypoint: ["bash", "/scripts/backup-db.sh"]
 
 volumes:
   ishastra-pgdata:

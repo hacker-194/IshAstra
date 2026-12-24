@@ -171,6 +171,7 @@ test('CI security gate workflow removes third-party URLs and uses safe jq payloa
   assert.ok(workflow.includes('ISHASTRA_SERVER_URL secret is required'));
   assert.ok(workflow.includes('ISHASTRA_API_KEY secret is required'));
   assert.ok(workflow.includes('has_sarif'));
+  assert.ok(!/passed=true/.test(workflow), 'a run without configuration must not claim a pass');
 });
 
 test('Production config validator warns on unsafe test overrides and missing webhook allowlist', () => {
@@ -187,12 +188,10 @@ test('Production config validator warns on unsafe test overrides and missing web
     ISHASTRA_ALLOWED_DOMAINS: 'pilot.example.com',
     ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1',
     ISHASTRA_RATE_LIMIT_DISABLED: '1',
-    ISHASTRA_AUDIT_FAILURE_MODE: 'throw',
   });
   assert.equal(res.ok, true);
   assert.ok(res.warnings.some((w) => w.includes('ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE')));
   assert.ok(res.warnings.some((w) => w.includes('ISHASTRA_RATE_LIMIT_DISABLED')));
-  assert.ok(res.warnings.some((w) => w.includes('ISHASTRA_AUDIT_FAILURE_MODE')));
   assert.ok(res.warnings.some((w) => w.includes('ISHASTRA_WEBHOOK_ALLOWLIST')));
 });
 

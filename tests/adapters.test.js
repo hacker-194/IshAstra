@@ -7,7 +7,7 @@ import {
   buildCiSummary,
   buildSarifReport,
   evaluateAdapterRuns,
-  synthesizeRawFindings,
+  findingsFromProbe,
 } from '../lib/adapters.js';
 
 test('Every declared profile maps strictly to registered adapters with explicit time budgets', () => {
@@ -69,7 +69,7 @@ test('evaluateAdapterRuns reports unavailable adapters honestly and never fakes 
   assert.throws(() => evaluateAdapterRuns('does-not-exist'), /Unknown assessment profile/);
 });
 
-test('synthesizeRawFindings generates accurate findings for insecure HTTP, missing headers, full headers, mobile, and cloud-config', () => {
+test('findingsFromProbe reports what the probe saw and nothing else', () => {
   const insecureProbe = {
     mode: 'live_checked',
     target: 'http://portal.example.com',
@@ -78,11 +78,7 @@ test('synthesizeRawFindings generates accurate findings for insecure HTTP, missi
     headers_score: 0,
     headers: {},
   };
-  const insecureFindings = synthesizeRawFindings({
-    target: 'http://portal.example.com',
-    profile: 'quick-evidence',
-    probeResult: insecureProbe,
-  });
+  const insecureFindings = findingsFromProbe(insecureProbe);
   assert.ok(insecureFindings.some((f) => f.severity === 'high' && f.cwe === 'CWE-319'));
   assert.ok(insecureFindings.some((f) => f.title.includes('Content-Security-Policy')));
 
@@ -100,30 +96,44 @@ test('synthesizeRawFindings generates accurate findings for insecure HTTP, missi
       referrer_policy: 'strict-origin-when-cross-origin',
     },
   };
-  const cleanBaseline = synthesizeRawFindings({
+  assert.deepEqual(findingsFromProbe(hardenedProbe), [], 'a good result is no finding');
+  assert.deepEqual(findingsFromProbe({ mode: 'challenge_blocked', reason: 'Vercel anti-bot challenge detected (HTTP 403).' }), []);
+  assert.deepEqual(findingsFromProbe({ mode: 'unreachable', reason: 'No answer.' }), [], 'what was not checked is no finding');
+  assert.deepEqual(findingsFromProbe(null), []);
+});
+
+test('findingsFromProbe reports weak CSP and HSTS policies, not only missing headers', () => {
+  const weakProbe = {
+    mode: 'live_checked',
     target: 'https://portal.example.com',
-    profile: 'quick-evidence',
-    probeResult: hardenedProbe,
-  });
-  assert.equal(cleanBaseline.length, 1);
-  assert.equal(cleanBaseline[0].severity, 'info');
-
-  const blockedFindings = synthesizeRawFindings({
-    target: 'https://portal.example.com',
-    profile: 'quick-evidence',
-    probeResult: { mode: 'challenge_blocked', reason: 'Vercel anti-bot challenge detected (HTTP 403).' },
-  });
-  assert.equal(blockedFindings.length, 0);
-
-  const mobileFindings = synthesizeRawFindings({ target: 'https://app.example.com', profile: 'mobile' });
-  assert.ok(mobileFindings.some((f) => f.category === 'mobile' && f.cwe === 'CWE-295'));
-
-  const cloudFindings = synthesizeRawFindings({
-    target: 'https://cloud.example.com',
-    profile: 'cloud-config',
-    residencyRegion: 'nepal-onprem',
-  });
-  assert.ok(cloudFindings.some((f) => f.category === 'residency' && f.evidence.includes('nepal-onprem')));
+    https_ok: true,
+    status_code: 200,
+    headers_score: 100,
+    headers: {
+      strict_transport_security: 'max-age=300',
+      content_security_policy: "default-src 'self'; script-src 'unsafe-inline'",
+      x_frame_options: 'SAMEORIGIN',
+      x_content_type_options: 'nosniff',
+      referrer_policy: 'unsafe-url',
+      hsts_max_age: 300,
+      hsts_include_subdomains: false,
+      content_security_policy_report_only_value: '',
+      csp_has_script_src: true,
+      csp_has_default_src: true,
+      csp_has_frame_ancestors: false,
+      csp_allows_unsafe_inline: true,
+      csp_allows_unsafe_eval: false,
+      csp_allows_wildcard: false,
+      referrer_policy_value: 'unsafe-url',
+      x_frame_options_value: 'SAMEORIGIN',
+    },
+  };
+  const findings = findingsFromProbe(weakProbe);
+  assert.ok(findings.some((f) => f.title.includes('HSTS max-age Is Too Short')));
+  assert.ok(findings.some((f) => f.title.includes('CSP Allows Unsafe Inline Scripts')));
+  assert.ok(findings.some((f) => f.title.includes('Weak Referrer-Policy')));
+  assert.ok(findings.some((f) => f.title.includes('CSP Allows Unsafe Inline Scripts')));
+  assert.ok(findings.every((f) => f.verification === 'live_http_probe'));
 });
 
 test('SARIF 2.1.0 builder and CI gate summary align with finding severity levels', () => {
@@ -132,6 +142,8 @@ test('SARIF 2.1.0 builder and CI gate summary align with finding severity levels
     target: 'https://app.example.com',
     profile: 'api',
     sarif_url: '/api/assess/job_test123/sarif',
+    state: 'completed',
+    coverage: { ok: 3, total: 3 },
     findings: [
       { title: 'TLS Weak Cipher', severity: 'high', cwe: 'CWE-326', evidence: 'TLS 1.0 accepted' },
       { title: 'Missing CSP', severity: 'medium', cwe: 'CWE-693', evidence: 'Header absent' },
@@ -151,4 +163,7 @@ test('SARIF 2.1.0 builder and CI gate summary align with finding severity levels
 
   const passSummary = buildCiSummary({ ...job, findings: [job.findings[1]] });
   assert.equal(passSummary.ci_gate, 'pass');
+  for (const change of [{ state: 'running' }, { state: 'cancelled' }, { coverage: { ok: 0, total: 3 } }]) {
+    assert.equal(buildCiSummary({ ...job, findings: [], ...change }).ci_gate, 'inconclusive', JSON.stringify(change));
+  }
 });

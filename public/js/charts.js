@@ -1,8 +1,7 @@
 import { escapeHtml, safeNum } from '/static/js/dom.js';
 
-export function renderTrendsSvg(buckets, lang = 'en') {
-  const container = document.getElementById('trends-chart');
-  if (!container || !Array.isArray(buckets) || !buckets.length) return;
+/** Draws how many findings were last seen on each day. */
+export function renderTrendsSvg(container, buckets, lang) {
   const total = buckets.reduce((sum, b) => sum + safeNum(b.observations, 0), 0);
   if (total === 0) {
     const isNe = lang === 'ne';
@@ -30,14 +29,14 @@ export function renderTrendsSvg(buckets, lang = 'en') {
   const areaPts = `${x(0).toFixed(1)},${(pad.top + ch).toFixed(1)} ${pts} ${x(buckets.length - 1).toFixed(1)},${(pad.top + ch).toFixed(1)}`;
   const ticks = max <= 2 ? [max, 0] : [max, Math.round(max / 2), 0];
   container.innerHTML = `
-    <svg width="100%" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Finding trend">
+    <svg width="100%" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${total} finding(s) last seen from ${escapeHtml(buckets[0].bucket)} to ${escapeHtml(buckets.at(-1).bucket)}, at most ${max} on one day">
       <defs>
         <linearGradient id="trend-area-grad" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="var(--brand-gold)" stop-opacity="0.2"/>
           <stop offset="100%" stop-color="var(--brand-gold)" stop-opacity="0"/>
         </linearGradient>
       </defs>
-      ${ticks.map((v) => `<line x1="${pad.left}" y1="${y(v).toFixed(1)}" x2="${width - pad.right}" y2="${y(v).toFixed(1)}" stroke="var(--border-subtle)"${v ? ' stroke-dasharray="3 5"' : ' stroke="var(--border-medium)"'} />`).join('')}
+      ${ticks.map((v) => `<line x1="${pad.left}" y1="${y(v).toFixed(1)}" x2="${width - pad.right}" y2="${y(v).toFixed(1)}" ${v ? 'stroke="var(--border-subtle)" stroke-dasharray="3 5"' : 'stroke="var(--border-medium)"'} />`).join('')}
       <polygon points="${areaPts}" fill="url(#trend-area-grad)" />
       <polyline points="${pts}" fill="none" stroke="var(--brand-gold)" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" />
       ${buckets.length <= 32 ? buckets.map((b, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(safeNum(b.observations, 0)).toFixed(1)}" r="2.2" fill="var(--bg-surface)" stroke="var(--brand-gold)" stroke-width="1.5" />`).join('') : ''}

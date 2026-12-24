@@ -10,9 +10,9 @@ import { boot, bootServer, startTarget } from './helpers/server.js';
 const LOOPBACK = { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' };
 const inAnHour = () => new Date(Date.now() + 3600_000).toISOString();
 
-function temporaryDirectory(t) {
+function temporaryDirectory() {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-authorization-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  process.once('exit', () => rmSync(dir, { recursive: true, force: true })); // a server that stops still writes into it
   return dir;
 }
 
@@ -132,7 +132,7 @@ test('a restart does not resume a scan whose approval was revoked', async (t) =>
   const env = {
     ...LOOPBACK,
     ISHASTRA_REQUIRE_APPROVAL: '1',
-    ISHASTRA_JOB_QUEUE_FILE: path.join(temporaryDirectory(t), 'queue.json'),
+    ISHASTRA_JOB_QUEUE_FILE: path.join(temporaryDirectory(), 'queue.json'),
   };
   let requests = 0;
   const target = await startTarget(t, () => { requests += 1; }); // never answers, so the scan is running at the restart
@@ -154,8 +154,8 @@ test('a restart does not resume a scan whose approval was revoked', async (t) =>
   assert.equal(requests, 0);
 });
 
-test('a restart applies an edited scope file and otherwise keeps the scope saved in the dashboard', async (t) => {
-  const dir = temporaryDirectory(t);
+test('a restart applies an edited scope file and otherwise keeps the scope saved in the dashboard', async () => {
+  const dir = temporaryDirectory();
   const file = path.join(dir, 'scope.json');
   const env = { ISHASTRA_SCOPE_FILE: file, ISHASTRA_JOB_QUEUE_FILE: path.join(dir, 'queue.json') };
   const writeFile = (host) => writeFileSync(file, JSON.stringify({ program: 'Pilot', include: [host] }));

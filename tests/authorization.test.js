@@ -1,7 +1,7 @@
 // Scans may only do what the workspace scope, the policy and the customer's approval allow at that moment.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -274,4 +274,21 @@ test('scheduled runs scan what the scope names, on the ports it allows', async (
   assert.deepEqual(summary.results.map((r) => [r.target, r.error]), [[`http://127.0.0.1:${target.port}/`, undefined]]);
   const denied = await api('GET', '/api/audit?event=scope_gate_denied');
   assert.deepEqual(denied.json.audit_logs, [], 'the scheduler does not try targets it may not scan');
+});
+
+test('every route needs a key, and a read-only key changes nothing', async (t) => {
+  const forEverybody = ['/api/health', '/api/ready', '/api/auth/client-config', '/api/public/signing-key', '/api/public/proofs/verify',
+    '/api/public/passport/:id', '/api/controls/auditor/:token', '/api/controls/auditor/verify'];
+  const onlyReads = ['/api/scope/check', '/api/compliance/packs/load', '/api/evidence/verify', '/api/passports/verify', '/api/permits/verify', '/api/reports/executive/verify'];
+  const source = ['server.js', ...readdirSync('routes').map((file) => `routes/${file}`)].map((file) => readFileSync(file, 'utf8')).join('\n');
+  const routes = [...source.matchAll(/app\.(get|post|put|patch|delete)\('(\/api\/[^']+)'/g)].map((m) => [m[1].toUpperCase(), m[2]]);
+  assert.ok(routes.length > 90, 'the routes are read from the source, so that a new one is checked too');
+
+  const { api } = await boot(t);
+  const { json: { api_key: viewer } } = await api('POST', '/api/auth/api-keys', { name: 'reader', role: 'viewer' });
+  for (const [method, route] of routes.filter(([, path]) => !forEverybody.includes(path))) {
+    const call = (key) => api(method, route.replace(/:\w+/g, 'x'), method === 'GET' ? undefined : {}, { key });
+    assert.equal((await call('')).status, 401, `${method} ${route} without a key`);
+    if (method !== 'GET' && !onlyReads.includes(route)) assert.equal((await call(viewer)).status, 403, `${method} ${route} with a read-only key`);
+  }
 });

@@ -67,7 +67,7 @@ IshAstra uses Supabase as an ordinary PostgreSQL. It needs the database password
    `BACKUP_POSTGRES_VERSION` is the major version of the database. A backup warns when it does not fit.
 5. `docker compose up -d --build`, then `docker compose exec ishastra npm run preflight`.
 
-- Supabase can serve tables over the internet to anyone with the publishable key. Every migration and every restore takes these rights away from the tables of IshAstra and fails if that does not work. Do not grant them again.
+- Supabase can serve tables over the internet to anyone with the publishable key. Every migration and every restore takes these rights away from the tables of IshAstra and fails if that does not work. Row level security is a second lock: without the rights, or with them granted again by mistake, the roles `anon` and `authenticated` see no rows.
 - Supabase pauses projects of its free plan after a week with little activity. IshAstra does not work until you resume the project.
 - To move existing data, make a [backup](#backup) before step 4, stop the application after step 4 with `docker compose stop ishastra`, restore the backup, and go on with step 5. `ISHASTRA_AUDIT_HMAC_KEY` must stay the same.
 - The container `ishastra-postgres` still starts and keeps its old data, but is not used.

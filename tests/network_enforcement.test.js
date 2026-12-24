@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
+import { execFileSync } from 'node:child_process';
 import dns from 'node:dns/promises';
+import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { createScopedEgressProxy } from '../lib/egress_proxy.js';
 import { ADAPTER_LIST } from '../lib/adapters.js';
 import { withScopedNetworkPolicy } from '../lib/network_guard.js';
@@ -124,11 +129,10 @@ test('Network #3a: Scoped Egress Proxy enforces Scope Gate on HTTP, CONNECT tunn
     assert.equal(redirRes.status, 403);
     assert.match(redirRes.body, /SCOPE_GATE_REDIRECT_BLOCKED/);
 
-    // 4. CONNECT tunnel to forbidden port fails 403; CONNECT to allowed port succeeds 200
-    const connectDenied = await sendRawConnect(proxy.port, `127.0.0.1:${forbiddenPort}`);
-    assert.match(connectDenied, /^HTTP\/1\.1 403 Forbidden/);
-    const connectOk = await sendRawConnect(proxy.port, `127.0.0.1:${allowedSrv.port}`);
-    assert.match(connectOk, /^HTTP\/1\.1 200 Connection Established/);
+    // 4. Nobody could see the requests inside a tunnel, so there are none, not even to an allowed port
+    for (const port of [forbiddenPort, allowedSrv.port]) {
+      assert.match(await sendRawConnect(proxy.port, `127.0.0.1:${port}`), /^HTTP\/1\.1 403 Forbidden/);
+    }
 
     assert.equal(forbiddenHits.length, 0, 'Forbidden server must never receive a single connection');
     assert.ok(blocked.length >= 3);
@@ -244,36 +248,52 @@ test('Network #4: code inside a scoped policy cannot fetch, resolve or connect o
   });
 });
 
-test('Network #5: external tools reach an HTTPS host by name and send only approved methods', async (t) => {
-  const seen = [];
-  const { server, port } = await startLocalServer((req, res) => { seen.push(req.method); res.end('ok'); });
-  t.after(() => { server.close(); server.closeAllConnections(); });
+test('Network #5: external tools send only approved methods, also to an HTTPS host', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ishastra-tls-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const [key, cert] = ['key.pem', 'cert.pem'].map((name) => path.join(dir, name));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=app.test', '-keyout', key, '-out', cert], { stdio: 'ignore' });
   const outside = new AsyncResource('external tool'); // a real tool is another process, which has no policy
-  const scan = async (methods, use) => {
-    const answers = [];
-    const { runs } = await runAdapterScan('web-full', `http://app.test:${port}/`, ['nuclei'], ADAPTER_LIST, {
-      scopeDoc: { include: ['app.test'], exclude: [], allowed_ports: [port], ...(methods && { methods }) },
-      allowLoopback: true,
-      dnsLookup: async () => [{ address: '127.0.0.1', family: 4 }],
-      isBinaryAvailable: async () => true,
-      runBinary: async (_binary, args) => {
-        answers.push(await outside.runInAsyncScope(use, null, Number(new URL(args[args.indexOf('-proxy') + 1]).port)));
-        return { error: null, stdout: '', stderr: '' };
-      },
-    });
-    return { run: runs.nuclei, answer: answers[0] };
-  };
-  const send = (method) => (proxyPort) => new Promise((resolve, reject) => {
-    http.request({ host: '127.0.0.1', port: proxyPort, path: `http://app.test:${port}/`, method, agent: false }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject).end();
-  });
 
-  const tunnel = await scan(null, (proxyPort) => sendRawConnect(proxyPort, `app.test:${port}`));
-  assert.match(tunnel.answer ?? tunnel.run.detail, /^HTTP\/1\.1 200/);
-  assert.equal((await scan(null, send('DELETE'))).answer, 200);
-  assert.equal((await scan(['GET', 'POST'], send('POST'))).answer, 200);
-  assert.equal((await scan(['GET', 'POST'], send('DELETE'))).answer, 403);
-  const readOnly = await scan(['GET', 'HEAD'], send('GET'));
-  assert.equal(readOnly.run.state, 'blocked', 'these tools also send POST requests');
-  assert.match(readOnly.run.detail, /approval/);
-  assert.deepEqual(seen, ['DELETE', 'POST']);
+  for (const protocol of ['http', 'https']) {
+    const seen = [];
+    const answer = (req, res) => { seen.push(`${req.method} ${req.headers.host}`); res.end('ok'); };
+    const server = protocol === 'http' ? http.createServer(answer) : https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, answer);
+    await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    t.after(() => { server.close(); server.closeAllConnections(); });
+    const { port } = server.address();
+
+    const scan = async (methods, use) => {
+      const answers = [];
+      const { runs, findings } = await runAdapterScan('web-full', `${protocol}://app.test:${port}/`, ['nuclei'], ADAPTER_LIST, {
+        scopeDoc: { include: ['app.test'], exclude: [], allowed_ports: [port], ...(methods && { methods }) },
+        allowLoopback: true,
+        dnsLookup: async () => [{ address: '127.0.0.1', family: 4 }],
+        isBinaryAvailable: async () => true,
+        runBinary: async (_binary, args) => {
+          const [target, proxy] = ['-u', '-proxy'].map((name) => new URL(args[args.indexOf(name) + 1]));
+          answers.push(await outside.runInAsyncScope(use, null, Number(proxy.port), target.href));
+          return { error: null, stdout: JSON.stringify({ info: { name: 'Example', severity: 'low' }, 'template-id': 'x', 'matched-at': `${target.href}page` }), stderr: '' };
+        },
+      });
+      return { run: runs.nuclei, answer: answers[0], findings };
+    };
+    const send = (method) => (proxyPort, target) => new Promise((resolve, reject) => {
+      http.request({ host: '127.0.0.1', port: proxyPort, path: target, method, agent: false }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject).end();
+    });
+
+    const allowed = await scan(['GET', 'POST'], send('POST'));
+    assert.equal(allowed.answer, 200, protocol);
+    assert.match(allowed.findings[0].evidence, new RegExp(`${protocol}://app\\.test:${port}/page`), 'the real address is reported');
+    assert.equal((await scan(['GET', 'POST'], send('DELETE'))).answer, 403, protocol);
+    assert.equal((await scan(['GET', 'POST', 'DELETE'], send('DELETE'))).answer, 200, protocol);
+    assert.equal((await scan(null, send('OPTIONS'))).answer, 200, protocol);
+    for (const method of ['PUT', 'DELETE', 'PATCH']) assert.equal((await scan(null, send(method))).answer, 403, `${protocol} ${method} without an approval`);
+    assert.match((await scan(null, (proxyPort) => sendRawConnect(proxyPort, `app.test:${port}`))).answer, /^HTTP\/1\.1 403/);
+    assert.deepEqual(seen, ['POST', 'DELETE', 'OPTIONS'].map((method) => `${method} app.test:${port}`));
+
+    const readOnly = await scan(['GET', 'HEAD'], send('GET'));
+    assert.equal(readOnly.run.state, 'blocked');
+    assert.equal(readOnly.answer, undefined, 'a program that also sends POST does not start');
+  }
 });

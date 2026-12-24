@@ -37,14 +37,13 @@ The audit entry is written before the first connection to a target. If it cannot
 1. A target must match `include` (a host name or `*.example.com`), must not match `exclude`, must use an allowed port, and the scope must not have ended. A policy can narrow this further. Every refusal is written to the audit log.
 2. The host name is resolved once and every address is checked. Private, loopback, link-local, carrier-grade NAT and cloud metadata addresses are refused, as are excluded addresses behind an allowed name. The connection then uses the checked address.
 3. Redirects are checked in the same way before they are followed.
-4. External scanners get a filtering proxy that applies the same rules. `nmap` gets the checked address and does no name lookups.
+4. External scanners get a filtering proxy that applies the same rules to every request. The proxy makes the HTTPS connections itself, so that it also sees the requests to HTTPS sites, and refuses tunnels. It lets `GET`, `HEAD`, `OPTIONS` and `POST` through, or the methods that the customer approved. `nmap` gets the checked address and does no name lookups.
 5. Changing or withdrawing a scope, a policy or an approval stops running scans: at once on the same server, within about a second on others.
 
 If a site answers with an anti-bot page (Vercel, Cloudflare, AWS WAF), the header check is reported as `blocked`, the assessment as `partial`, and the headers of that page are not judged.
 
 Limits that you should know:
 
-- Inside an HTTPS connection of an external scanner the proxy sees the host but not the request.
 - External scanners are native programs. Only a firewall can stop connections that they open on their own.
 - Checks for out-of-band callbacks, app packages (APK, IPA) and cloud accounts are not included.
 

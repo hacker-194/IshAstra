@@ -151,6 +151,16 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
     assert.notEqual(script('restore-db.sh', '--verify', file).status, 0, 'the archive is cut off');
   });
 
+  it('an auditor link shows when somebody changed the audit log', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const { api } = await boot(t, env);
+    const { token } = (await api('POST', '/api/controls/auditor/link', {})).json;
+    await db.query("UPDATE audit_entries SET payload = payload || '{\"actor\": \"somebody else\"}' WHERE seq = 1");
+    const { json } = await api('GET', `/api/controls/auditor/${token}`);
+    assert.deepEqual([json.audit_chain_valid, json.summary.attested], [false, 0]);
+    assert.match((await api('GET', '/api/reports/executive?format=json')).json.cryptographic_integrity.verdict, /failed its integrity check/);
+  });
+
   it('SQL_SSL is used for every connection', async (t) => {
     const { env } = await createScratchDatabase(t); // this server offers no TLS
     const secure = { ...env, SQL_SSL: 'require' };

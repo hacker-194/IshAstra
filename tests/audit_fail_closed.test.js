@@ -89,7 +89,7 @@ test('Audit fail-closed: failed audit write aborts assessment with 503 BEFORE an
   }
 });
 
-test('Tenant isolation: overview audit_events, audit verify count, compliance pack audit tenant, and per-tenant retest credits', async () => {
+test('Tenant isolation: overview audit_events, audit verify count, compliance pack audit tenant, and reviews', async () => {
   const { child, baseUrl, apiKey } = await bootServer();
   const adminHeaders = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 
@@ -133,17 +133,9 @@ test('Tenant isolation: overview audit_events, audit verify count, compliance pa
     assert.equal(verifyB.scope, 'workspace');
     assert.equal(verifyB.entries, 1, 'Non-admin tenant B must see only its workspace audit entry count');
 
-    // Retest credits are per-tenant: tenant A requesting a retest does not decrement tenant B credits
-    const revA = await (await fetch(`${baseUrl}/api/ptaas/reviews`, {
-      method: 'POST', headers: hA, body: JSON.stringify({ reviewer: 'Alice' }),
-    })).json();
-    const updatedA = await (await fetch(`${baseUrl}/api/ptaas/reviews/${revA.id}`, {
-      method: 'PATCH', headers: hA, body: JSON.stringify({ status: 'retest_requested' }),
-    })).json();
-    assert.equal(updatedA.retest_credits, 4);
-
-    const ptaasB = await (await fetch(`${baseUrl}/api/ptaas/reviews`, { headers: hB })).json();
-    assert.equal(ptaasB.retest_credits, 5, 'Tenant B retest credits must stay isolated from Tenant A');
+    await fetch(`${baseUrl}/api/ptaas/reviews`, { method: 'POST', headers: hA, body: JSON.stringify({ reviewer: 'Alice' }) });
+    const reviewsOf = async (headers) => (await (await fetch(`${baseUrl}/api/ptaas/reviews`, { headers })).json()).total;
+    assert.deepEqual([await reviewsOf(hA), await reviewsOf(hB)], [1, 0]);
   } finally {
     child.kill('SIGTERM');
     await sleep(100);

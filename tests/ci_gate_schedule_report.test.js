@@ -24,12 +24,12 @@ test('Executive report scoring and HTML XSS escaping', () => {
     findingsList,
     assetsList: [{ asset: 'https://x.test/<img src=x onerror=alert(1)>', asset_type: 'web<svg>', open_finding_count: 1 }],
     activeScope: { include: ['*.example.com', '<script>xss</script>'], exclude: [], allowed_ports: [80, 443] },
-    platformSettings: { residency_region: 'nepal-onprem', audit_retention_days: 2555 },
+    platformSettings: { residency_region: 'nepal-onprem' },
     scheduleSettings: { enabled: true, frequency: 'daily', profile: 'quick-evidence' },
     dbActive: false,
     auditCheck: { valid: true, length: 4 },
     lastAuditHash: 'abc123',
-    evaluatedFrameworks: [{ id: 'nta-2077', name: 'NTA Byelaw', category: 'Reg<script>', controls: 10, passing: 8, failing: 1, pending: 1 }],
+    evaluatedFrameworks: [{ id: 'nta-2077', name: 'NTA Byelaw', jurisdiction: 'Reg<script>', controls: 10, passing: 8, failing: 1, pending: 1, not_assessed: 0 }],
     mfaEnabled: true,
     version: '4.0.2',
     signFn: () => 'deadbeef'.repeat(8),
@@ -39,7 +39,8 @@ test('Executive report scoring and HTML XSS escaping', () => {
   assert.ok(!html.includes('<script>alert(1)</script>'));
   assert.ok(!html.includes('<script>xss</script>'));
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
-  assert.ok(html.includes('Sovereign Workspace Ledger'));
+  assert.ok(html.includes('Reg&lt;script&gt;'));
+  assert.ok(!html.includes('<img src=x') && !html.includes('web<svg>'));
 });
 
 test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', async () => {
@@ -174,8 +175,7 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.equal(reportHtmlRes.status, 200);
     assert.ok(reportHtmlRes.headers.get('content-type').includes('text/html'));
     const reportHtml = await reportHtmlRes.text();
-    assert.ok(reportHtml.includes('EXECUTIVE SECURITY AUDIT DOSSIER'));
-    assert.ok(reportHtml.includes('Posture Index'));
+    assert.ok(reportHtml.includes('Executive Security Report'));
     assert.ok(reportHtml.includes('id="btn-exec-print"'));
     assert.ok(reportHtml.includes('/static/executive-report.js'));
     assert.ok(!reportHtml.includes('onclick="window.print()"'));

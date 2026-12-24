@@ -9,11 +9,11 @@
 //   POST /api/controls/auditor/verify   verify an auditor bundle token independently
 //   GET  /api/posture                   regulatory posture score + history
 //   GET  /api/drift                     drift alerts vs. previous attestation
-//   POST /api/incidents                 log an NRB incident (signed, hash-chained)
+//   POST /api/incidents                 log an incident
 //   GET  /api/incidents                 list incidents
 //   GET  /api/incidents/:id             one incident + its signed report
-//   GET  /api/incidents/:id/report      NRB-ready incident report (JSON/HTML)
-//   GET  /api/evidence/crosswalk        one evidence item across frameworks (evidence reuse)
+//   GET  /api/incidents/:id/report      incident report draft (JSON/HTML)
+//   GET  /api/controls/crosswalk        one evidence item across frameworks (evidence reuse)
 //
 // The auditor route is intentionally unauthenticated but protected by an
 // unguessable, expiring token and read-only.
@@ -32,7 +32,6 @@ import {
 import { buildControlBundle, verifyBundle, bundleDigest } from '../lib/control_bundle.js';
 import { canonicalJson, safeEqual } from '../lib/audit_chain.js';
 import { loadCompliancePack } from '../lib/compliance_packs.js';
-
 
 function signAuditorToken(payload, secret) {
   const encoded = Buffer.from(canonicalJson(payload), 'utf-8').toString('base64url');
@@ -59,28 +58,6 @@ function verifyAuditorToken(token, secret) {
   return { valid: true, payload };
 }
 
-function collectEvidence({ jobs = [], findings = [], reviews = [], bundles = [], mfaEnabled = false, scopeDoc = null, incidentCount = 0 }) {
-  const evidence = [];
-  const hasCompleted = jobs.some((j) => ['completed', 'succeeded', 'partial'].includes(j.state));
-  if (hasCompleted) {
-    evidence.push({ type: 'assessment_job', source: 'live_scanner' });
-    evidence.push({ type: 'sarif', source: 'sarif_export' });
-  }
-  if (findings.some((f) => f.status === 'resolved' || f.status === 'false_positive')) {
-    evidence.push({ type: 'retest', source: 'retest' });
-  }
-  if (reviews.some((r) => r.status === 'verified' || r.status === 'approved')) {
-    evidence.push({ type: 'reviewer_attestation', source: 'reviewer_attestation', manual: true });
-  }
-  if (bundles.length > 0) evidence.push({ type: 'signed_evidence_bundle', source: 'bundle_export' });
-  if (mfaEnabled) evidence.push({ type: 'mfa_status', source: 'mfa_status' });
-  if (scopeDoc && Array.isArray(scopeDoc.include) && scopeDoc.include.length > 0) {
-    evidence.push({ type: 'scope_policy', source: 'scope_gate' });
-  }
-  if (incidentCount > 0) evidence.push({ type: 'incident_report', source: 'incident_report' });
-  return evidence;
-}
-
 const EVIDENCE_FRAMEWORKS = {
   live_scanner: ['nrb-crg-2023', 'nta-2077'],
   sarif: ['nrb-crg-2023', 'nta-2077'],
@@ -91,57 +68,39 @@ const EVIDENCE_FRAMEWORKS = {
   scope_policy: ['nta-2077'],
 };
 
-
 export function registerRegulatoryRoutes(app, ctx) {
   const {
     requireAuth,
     visibleValues,
-    jobs,
-    findings,
-    ptaasReviews,
+    getVisibleRecord,
+    tenants,
     evidenceBundles,
     incidents,
-    getTenantScope,
-    getMfaState,
+    computeComplianceContext,
     appendAudit,
     commitWorkspaceChanges,
-    verifyAuditChain,
     nowEpoch,
     auditHmacSecret,
-    isAdmin,
   } = ctx;
 
-  const auditorSecret = auditHmacSecret || process.env.ISHASTRA_AUDIT_HMAC_KEY || crypto.randomBytes(32).toString('hex');
+  const auditorSecret = auditHmacSecret || crypto.randomBytes(32).toString('hex'); // without a key only in development
 
-  // Single evaluation path for every endpoint: signals, evidence, and controls
-  // for the requesting tenant. Keeps attest and status from disagreeing.
-  function evaluateTenant(req, controls = ALL_CONTROLS) {
-    const tenantId = req.tenant.tenant_id;
-    const mfaEnabled = getMfaState(tenantId).enabled;
-    const scopeDoc = getTenantScope(req).doc;
-    const auditValid = verifyAuditChain().valid;
-    const tenantJobs = visibleValues(jobs, req);
-    const tenantFindings = visibleValues(findings, req);
-    const tenantReviews = visibleValues(ptaasReviews, req);
-    const tenantBundles = visibleValues(evidenceBundles, req);
-    const signals = deriveSignals({
-      jobs: tenantJobs,
-      reviews: tenantReviews,
-      bundles: tenantBundles,
-      mfaEnabled,
-      scopeAuthorized: Boolean(scopeDoc && Array.isArray(scopeDoc.include) && scopeDoc.include.length > 0),
-    });
-    const evidence = collectEvidence({
-      jobs: tenantJobs,
-      findings: tenantFindings,
-      reviews: tenantReviews,
-      bundles: tenantBundles,
-      mfaEnabled,
-      scopeDoc,
-      incidentCount: 0,
-    });
-    const results = controls.map((control) => evaluateControl(control, signals, auditValid, evidence));
-    return { tenantId, signals, evidence, auditValid, results };
+  // Single evaluation path for every endpoint, over the records of this one workspace.
+  async function evaluateTenant(tenantId, controls = ALL_CONTROLS) {
+    const records = await computeComplianceContext(tenantId);
+    const results = controls.map((control) => evaluateControl(control, records, records.auditValid));
+    const attested = results.filter((r) => r.status === 'Attested').length;
+    return {
+      signals: deriveSignals(records),
+      auditValid: records.auditValid,
+      results,
+      summary: {
+        total: results.length,
+        attested,
+        unproven: results.length - attested,
+        posture_score: Math.round((attested / results.length) * 100),
+      },
+    };
   }
 
   // ---- Registry -----------------------------------------------------------
@@ -180,28 +139,16 @@ export function registerRegulatoryRoutes(app, ctx) {
     const packId = String(req.body?.compliance_pack_id || '').trim();
     const pack = packId ? loadCompliancePack(packId).pack : null;
     if (packId && !pack) return res.status(404).json({ detail: `Unknown compliance_pack_id '${packId}'` });
-    const { tenantId, signals, evidence, auditValid, results } = evaluateTenant(req, controls);
-
-    // Include evidence items that were relevant for a clearer per-control picture.
-    const withEvidence = results.map((result) => {
-      const control = getControlById(result.control_id);
-      return {
-        ...result,
-        evidence: evidence.filter(
-          (e) => control.evidence.includes(e.type) || control.checks.includes(e.source) || control.manual.includes(e.type),
-        ),
-      };
-    });
-
-    const attestedCount = withEvidence.filter((r) => r.status === 'Attested').length;
+    const tenantId = req.tenant.tenant_id;
+    const { signals, auditValid, results, summary } = await evaluateTenant(tenantId, controls);
     const bundle = buildControlBundle({
       tenantId,
-      controlResults: withEvidence.map((r) => ({ control: getControlById(r.control_id), result: r, evidence: r.evidence })),
+      controlResults: results.map((r) => ({ control: getControlById(r.control_id), result: r, evidence: r.evidence })),
       compliancePackId: pack?.pack_id || null,
       jurisdiction: pack?.jurisdiction || null,
       regulator: pack?.regulator || null,
       framework: pack?.framework || null,
-      actor: req.tenant.tenant_id,
+      actor: tenantId,
       issuedAt: new Date().toISOString(),
     });
 
@@ -223,8 +170,8 @@ export function registerRegulatoryRoutes(app, ctx) {
     await appendAudit({
       event: 'controls_attested',
       target: tenantId,
-      attested_count: attestedCount,
-      control_count: withEvidence.length,
+      attested_count: summary.attested,
+      control_count: summary.total,
       bundle_id: bundle.bundle_id,
       bundle_digest: bundle.digest,
       tenant_id: tenantId,
@@ -237,13 +184,8 @@ export function registerRegulatoryRoutes(app, ctx) {
       tenant_id: tenantId,
       signals,
       audit_chain_valid: auditValid,
-      summary: {
-        total: withEvidence.length,
-        attested: attestedCount,
-        unproven: withEvidence.length - attestedCount,
-        posture_score: Math.round((attestedCount / withEvidence.length) * 100),
-      },
-      controls: withEvidence.map((r) => formatControlResult(r)),
+      summary,
+      controls: results.map(formatControlResult),
       bundle: {
         bundle_id: bundle.bundle_id,
         digest: bundle.digest,
@@ -265,25 +207,19 @@ export function registerRegulatoryRoutes(app, ctx) {
       satisfied_by: r.satisfied_by,
       missing_signals: r.missing_signals,
       digest: r.digest,
-      evidence: (r.evidence || []).map((e) => e.type),
+      evidence: r.evidence.map((e) => e.type),
       summary_line: formatControlEvidence(r),
     };
   }
 
   // ---- Per-control status ------------------------------------------------
-  app.get('/api/controls/status', requireAuth, (req, res) => {
-    const { signals, auditValid, results } = evaluateTenant(req);
-    const attested = results.filter((r) => r.status === 'Attested').length;
+  app.get('/api/controls/status', requireAuth, async (req, res) => {
+    const { signals, auditValid, results, summary } = await evaluateTenant(req.tenant.tenant_id);
     res.json({
       registry_version: CONTROL_REGISTRY_VERSION,
       audit_chain_valid: auditValid,
       signals,
-      summary: {
-        total: results.length,
-        attested,
-        unproven: results.length - attested,
-        posture_score: Math.round((attested / results.length) * 100),
-      },
+      summary,
       controls: results.map((r) => ({
         control_id: r.control_id,
         clause: r.clause,
@@ -326,21 +262,18 @@ export function registerRegulatoryRoutes(app, ctx) {
       matched_controls: crosswalk.length,
       frameworks: Array.from(frameworks),
       crosswalk,
-      note: 'One evidence artifact can satisfy multiple controls across frameworks. Use this crosswalk to show evidence reuse (collect once, prove everywhere).',
+      note: 'The same evidence can support related controls in other frameworks. An auditor decides whether it is enough.',
     });
   });
 
-  app.get('/api/controls/:controlId', requireAuth, (req, res) => {
+  app.get('/api/controls/:controlId', requireAuth, async (req, res) => {
     const control = getControlById(req.params.controlId);
     if (!control) return res.status(404).json({ detail: 'Unknown control' });
-    const { evidence, results: [result] } = evaluateTenant(req, [control]);
+    const { results: [result] } = await evaluateTenant(req.tenant.tenant_id, [control]);
     res.json({
       ...result,
       definition_hash: hashControlDefinition(control),
       registry_version: CONTROL_REGISTRY_VERSION,
-      evidence: evidence.filter(
-        (e) => control.evidence.includes(e.type) || control.checks.includes(e.source) || control.manual.includes(e.type),
-      ),
     });
   });
 
@@ -349,16 +282,12 @@ export function registerRegulatoryRoutes(app, ctx) {
     const tenantId = req.tenant.tenant_id;
     const b = req.body || {};
     const ttlSeconds = Math.min(60 * 60 * 24 * 30, Math.max(60, (Number(b.valid_hours) || 8) * 3600));
-    const scopeDoc = getTenantScope(req).doc;
     const payload = {
       tenant_id: tenantId,
       org_name: b.org_name || req.tenant.name || 'Workspace',
       control_ids: Array.isArray(b.control_ids) ? b.control_ids.map(String) : null,
       issued_at: Math.floor(Date.now() / 1000),
       expires_at: Math.floor(Date.now() / 1000) + ttlSeconds,
-      audit_chain_valid: verifyAuditChain().valid,
-      mfa_enabled: getMfaState(tenantId).enabled,
-      scope_include: scopeDoc && Array.isArray(scopeDoc.include) ? scopeDoc.include : [],
       issued_by: req.tenant.tenant_id,
     };
     const token = signAuditorToken(payload, auditorSecret);
@@ -375,24 +304,17 @@ export function registerRegulatoryRoutes(app, ctx) {
   });
 
   // ---- Auditor Portal (read-only, time-limited link) ----------------------
-  app.get('/api/controls/auditor/:token', (req, res) => {
+  app.get('/api/controls/auditor/:token', async (req, res) => {
     const verified = verifyAuditorToken(req.params.token, auditorSecret);
     if (!verified.valid) return res.status(403).json({ valid: false, detail: verified.reason });
     const { payload } = verified;
     const tenantId = payload.tenant_id;
 
-    // Rebuild current status for the tenant without exposing internal records.
-    const tenantJobs = Array.from(jobs.values()).filter((j) => j.tenant_id === tenantId);
-    const tenantReviews = Array.from(ptaasReviews.values()).filter((r) => r.tenant_id === tenantId);
-    const tenantBundles = Array.from(evidenceBundles.values()).filter((b) => b.tenant_id === tenantId);
-    const mfaEnabled = Boolean(payload.mfa_enabled);
-    const scopeDoc = payload.scope_include && payload.scope_include.length > 0 ? { include: payload.scope_include } : null;
-    const auditValid = payload.audit_chain_valid !== false;
-    const signals = deriveSignals({ jobs: tenantJobs, reviews: tenantReviews, bundles: tenantBundles, mfaEnabled, scopeAuthorized: Boolean(scopeDoc) });
-    const evidence = collectEvidence({ jobs: tenantJobs, reviews: tenantReviews, bundles: tenantBundles, mfaEnabled, scopeDoc, incidentCount: 0 });
+    if (!tenants.has(tenantId)) return res.status(403).json({ valid: false, detail: 'This workspace no longer exists' });
 
-    const requested = payload.control_ids && payload.control_ids.length ? payload.control_ids.map(getControlById).filter(Boolean) : ALL_CONTROLS;
-    const results = requested.map((control) => evaluateControl(control, signals, auditValid, evidence));
+    // The state of now, not of the time when the link was issued
+    const requested = payload.control_ids?.length ? payload.control_ids.map(getControlById).filter(Boolean) : ALL_CONTROLS;
+    const { auditValid, results, summary: { posture_score: _score, ...summary } } = await evaluateTenant(tenantId, requested);
 
     res.json({
       portal: 'read-only auditor verification',
@@ -401,11 +323,7 @@ export function registerRegulatoryRoutes(app, ctx) {
       tenant: payload.org_name || tenantId,
       registry_version: CONTROL_REGISTRY_VERSION,
       audit_chain_valid: auditValid,
-      summary: {
-        total: results.length,
-        attested: results.filter((r) => r.status === 'Attested').length,
-        unproven: results.filter((r) => r.status === 'Unproven').length,
-      },
+      summary,
       controls: results.map((r) => ({
         control_id: r.control_id,
         clause: r.clause,
@@ -413,10 +331,10 @@ export function registerRegulatoryRoutes(app, ctx) {
         status: r.status,
         satisfied_by: r.satisfied_by,
         digest: r.digest,
-        evidence: r.evidence ? r.evidence.map((e) => e.type) : [],
+        evidence: r.evidence.map((e) => e.type),
       })),
       verification_note:
-        'Control definitions and digests come from the signed control bundle. Re-run POST /api/controls/auditor/verify with the bundle token to confirm integrity independently.',
+        'This is the current state as IshAstra sees it. To check a signed control bundle, send its token to POST /api/controls/auditor/verify.',
     });
   });
 
@@ -454,49 +372,31 @@ export function registerRegulatoryRoutes(app, ctx) {
   });
 
   // ---- Posture score -----------------------------------------------------
-  app.get('/api/posture', requireAuth, (req, res) => {
-    const status = fetchStatus(req);
-    const score = status.summary.posture_score;
-    const rating = score >= 90 ? 'Strong' : score >= 70 ? 'Developing' : score >= 40 ? 'At Risk' : 'Non-Compliant';
+  app.get('/api/posture', requireAuth, async (req, res) => {
+    const { auditValid, summary } = await evaluateTenant(req.tenant.tenant_id);
+    const score = summary.posture_score;
     res.json({
       registry_version: CONTROL_REGISTRY_VERSION,
       posture_score: score,
-      rating,
-      summary: status.summary,
-      audit_chain_valid: status.audit_chain_valid,
+      rating: score >= 90 ? 'Strong' : score >= 70 ? 'Developing' : score >= 40 ? 'At Risk' : 'Evidence missing',
+      summary,
+      audit_chain_valid: auditValid,
       generated_at: new Date().toISOString(),
     });
   });
 
-  function fetchStatus(req) {
-    const { auditValid, results } = evaluateTenant(req);
-    const attested = results.filter((r) => r.status === 'Attested').length;
-    return {
-      audit_chain_valid: auditValid,
-      summary: {
-        total: results.length,
-        attested,
-        unproven: results.length - attested,
-        posture_score: Math.round((attested / results.length) * 100),
-      },
-    };
-  }
-
   // ---- Drift alerting ----------------------------------------------------
-  app.get('/api/drift', requireAuth, (req, res) => {
+  app.get('/api/drift', requireAuth, async (req, res) => {
     const tenantId = req.tenant.tenant_id;
-    const current = fetchStatus(req);
-    const bundles = visibleValues(evidenceBundles, req)
+    const { auditValid, results, summary } = await evaluateTenant(tenantId);
+    const [previous = null] = visibleValues(evidenceBundles, req)
       .filter((b) => b.tenant_id === tenantId && b.controls) // exported evidence bundles have none
       .sort((a, b) => new Date(b.issued_at) - new Date(a.issued_at));
 
-    const previous = bundles[1] || null; // bundles[0] is the current/most-recent bundle
     const alerts = [];
     if (previous) {
       const prevAttested = new Set(previous.controls.filter((c) => c.status === 'Attested').map((c) => c.control_id));
-      // Recompute drift against current live status.
-      const live = evaluateTenant(req).results;
-      const nowAttested = new Set(live.filter((r) => r.status === 'Attested').map((r) => r.control_id));
+      const nowAttested = new Set(results.filter((r) => r.status === 'Attested').map((r) => r.control_id));
       for (const id of prevAttested) {
         if (!nowAttested.has(id)) alerts.push({ control_id: id, type: 'drift_regressed', detail: 'Control was Attested and is now Unproven.' });
       }
@@ -504,14 +404,14 @@ export function registerRegulatoryRoutes(app, ctx) {
         if (!prevAttested.has(id)) alerts.push({ control_id: id, type: 'drift_improved', detail: 'Control transitioned to Attested.' });
       }
     } else {
-      alerts.push({ control_id: null, type: 'no_prior_attestation', detail: 'No prior signed bundle; baseline not established.' });
+      alerts.push({ control_id: null, type: 'no_prior_attestation', detail: 'Controls were never attested, so there is nothing to compare with.' });
     }
     // Always flag governance triggers.
-    if (!current.audit_chain_valid) alerts.push({ control_id: null, type: 'audit_chain_invalid', detail: 'Audit chain is invalid; all attestations are suspect.' });
+    if (!auditValid) alerts.push({ control_id: null, type: 'audit_chain_invalid', detail: 'Audit chain is invalid; all attestations are suspect.' });
 
     res.json({
       generated_at: new Date().toISOString(),
-      posture_score: current.summary.posture_score,
+      posture_score: summary.posture_score,
       previous_bundle: previous ? { bundle_id: previous.bundle_id, issued_at: previous.issued_at } : null,
       alert_count: alerts.length,
       alerts,
@@ -522,7 +422,7 @@ export function registerRegulatoryRoutes(app, ctx) {
     });
   });
 
-  // ---- Incidents (NRB) ---------------------------------------------------
+  // ---- Incidents ---------------------------------------------------
   app.post('/api/incidents', requireAuth, async (req, res) => {
     const b = req.body || {};
     const title = String(b.title || '').trim();
@@ -570,13 +470,13 @@ export function registerRegulatoryRoutes(app, ctx) {
   });
 
   app.get('/api/incidents/:id', requireAuth, (req, res) => {
-    const rec = getVisibleIncident(req, req.params.id);
+    const rec = getVisibleRecord(incidents, req, req.params.id);
     if (!rec) return res.status(404).json({ detail: 'Unknown incident' });
     res.json({ incident: publicIncident(rec), report: buildIncidentReport(rec) });
   });
 
   app.get('/api/incidents/:id/report', requireAuth, (req, res) => {
-    const rec = getVisibleIncident(req, req.params.id);
+    const rec = getVisibleRecord(incidents, req, req.params.id);
     if (!rec) return res.status(404).json({ detail: 'Unknown incident' });
     const format = req.query.format === 'html' ? 'html' : 'json';
     const report = buildIncidentReport(rec);
@@ -586,13 +486,6 @@ export function registerRegulatoryRoutes(app, ctx) {
     }
     res.json(report);
   });
-
-  function getVisibleIncident(req, id) {
-    const rec = incidents.get(id);
-    if (!rec) return null;
-    if (isAdmin(req)) return rec;
-    return rec.tenant_id === req.tenant.tenant_id ? rec : null;
-  }
 
   function publicIncident(rec) {
     return {
@@ -633,8 +526,8 @@ export function registerRegulatoryRoutes(app, ctx) {
       routing: rec.routing,
       routing_reason:
         rec.routing === 'immediate'
-          ? 'Immediate routing: critical/high severity or active exposure. NRB expects prompt notification.'
-          : 'Monthly routing: low/medium severity contained incidents.',
+          ? 'Immediate: critical or high severity, or active exposure. Check the deadline of your regulator.'
+          : 'Monthly: contained incidents of low or medium severity.',
       incident: publicIncident(rec),
       required_fields: {
         title: rec.title,
@@ -655,9 +548,10 @@ export function registerRegulatoryRoutes(app, ctx) {
   function renderIncidentReportHtml(report) {
     const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const i = report.incident;
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>NRB Incident Report ${esc(report.report_id)}</title>
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Incident report draft ${esc(report.report_id)}</title>
 <style>body{font-family:system-ui;margin:2rem;max-width:820px;color:#111}h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:1.5rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px;text-align:left;vertical-align:top}.hash{word-break:break-all;font-family:monospace;font-size:.8rem}</style></head><body>
-<h1>NRB-Ready Incident Report — ${esc(report.report_id)}</h1>
+<h1>Incident report draft — ${esc(report.report_id)}</h1>
+<p>Draft. IshAstra does not send this. File it with your regulator yourself.</p>
 <p><strong>Regulator:</strong> ${esc(report.regulator)} · <strong>Routing:</strong> ${esc(report.routing)} · <strong>Generated:</strong> ${esc(report.generated_at)}</p>
 <h2>Incident</h2><table>
 <tr><th>Title</th><td>${esc(i.title)}</td></tr>

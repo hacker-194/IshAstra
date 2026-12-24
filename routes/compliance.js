@@ -6,13 +6,15 @@ import {
   getFrameworkById,
   verifyComplianceAccuracy,
 } from '../lib/compliance.js';
-import { safeEqual } from '../lib/audit_chain.js';
-import { verifyBundle, bundleDigest } from '../lib/control_bundle.js';
+import { checkEvidenceBundle } from '../lib/control_bundle.js';
 import {
   compliancePackCatalogue,
   evidenceMetadataForPack,
   loadCompliancePack,
 } from '../lib/compliance_packs.js';
+
+const SIGNED_OFF = new Set(['verified', 'false_positive', 'risk_accepted']);
+
 export function registerComplianceRoutes(app, ctx) {
   const {
     appVersion,
@@ -34,16 +36,14 @@ export function registerComplianceRoutes(app, ctx) {
     getTenantScope,
     evidenceBundles,
     ptaasReviews,
-    getTenantRetestCredits,
-    setTenantRetestCredits,
     validReviewStatuses,
     sha256Hex,
     nowEpoch,
   } = ctx;
 
-  app.get('/api/compliance/overview', requireAuth, (req, res) => {
+  app.get('/api/compliance/overview', requireAuth, async (req, res) => {
     const region = String(req.query.region || 'all').toLowerCase();
-    const compCtx = computeComplianceContext(req);
+    const compCtx = await computeComplianceContext(req.tenant.tenant_id);
     const list = COMPLIANCE_FRAMEWORKS
       .filter((f) => region === 'all' || f.region === region)
       .map((f) => evaluateFrameworkCoverage(f, compCtx));
@@ -54,7 +54,7 @@ export function registerComplianceRoutes(app, ctx) {
       passing_count: list.reduce((s, f) => s + f.passing, 0),
       failing_count: list.reduce((s, f) => s + f.failing, 0),
       pending_count: list.reduce((s, f) => s + f.pending, 0),
-      accuracy_verified: verifyComplianceAccuracy().valid,
+      not_assessed_count: list.reduce((s, f) => s + f.not_assessed, 0),
       bs_date_en: formatBikramSambat(new Date(), 'en'),
       bs_date_ne: formatBikramSambat(new Date(), 'ne'),
       frameworks: list,
@@ -78,28 +78,6 @@ export function registerComplianceRoutes(app, ctx) {
     });
   });
 
-  app.get('/api/evidence/verify/offline', requireAuth, (req, res) => {
-    const token = String(req.query.bundle || '').trim();
-    if (!token) return res.status(400).json({ valid: false, detail: 'bundle query parameter is required' });
-    const checked = verifyBundle(token);
-    if (!checked.valid) return res.status(400).json(checked);
-    const metadata = checked.payload.compliance_pack_id
-      ? evidenceMetadataForPack(loadCompliancePack(checked.payload.compliance_pack_id).pack)
-      : null;
-    res.json({
-      valid: true,
-      bundle_format: checked.bundle_format,
-      tenant_id: checked.payload.tenant_id,
-      compliance_pack_id: checked.payload.compliance_pack_id || null,
-      jurisdiction: checked.payload.jurisdiction || metadata?.jurisdiction || 'Nepal',
-      regulator: checked.payload.regulator || metadata?.regulator || 'Nepal Rastra Bank / NTA (as applicable)',
-      control_count: checked.payload.control_count,
-      attested_count: checked.payload.attested_count,
-      recomputable_digest: bundleDigest(checked.payload),
-      detail: 'Offline signature and payload digest verified with the bundle key.',
-    });
-  });
-
   app.get('/api/compliance/verify', requireAuth, (_req, res) => {
     res.json(verifyComplianceAccuracy());
   });
@@ -108,7 +86,7 @@ export function registerComplianceRoutes(app, ctx) {
     const fw = getFrameworkById(req.params.id);
     if (!fw) return res.status(404).json({ detail: 'Framework not found' });
     const locale = req.query.locale === 'ne' ? 'ne' : 'en';
-    const evaluated = evaluateFrameworkCoverage(fw, computeComplianceContext(req));
+    const evaluated = evaluateFrameworkCoverage(fw, await computeComplianceContext(req.tenant.tenant_id));
     const generatedIso = new Date().toISOString();
     const chainStatus = verifyAuditChain();
     const visibleAuditCount = getVisibleAuditLogs(req).length;
@@ -149,14 +127,14 @@ export function registerComplianceRoutes(app, ctx) {
     const frameworkId = String(req.body?.framework_id || 'nta-2077').trim();
     const locale = req.body?.locale === 'ne' ? 'ne' : 'en';
 
-    const visibleJobsList = visibleValues(jobs, req);
     const job = jobId
       ? getVisibleRecord(jobs, req, jobId)
-      : (target ? visibleJobsList.reverse().find((j) => j.target === target) : visibleJobsList.pop());
+      : visibleValues(jobs, req).findLast((j) => j.tenant_id === req.tenant.tenant_id && (!target || j.target === target));
     if (!job) {
       return res.status(404).json({ detail: 'No assessment job found. Run an assessment first.' });
     }
 
+    const tenantId = job.tenant_id; // the administrator may name an assessment of another workspace
     const fw = getFrameworkById(frameworkId) || getFrameworkById('nta-2077');
     const packId = String(req.body?.compliance_pack_id || '').trim() || null;
     const metadata = packId ? evidenceMetadataForPack(loadCompliancePack(packId).pack) : null;
@@ -164,10 +142,10 @@ export function registerComplianceRoutes(app, ctx) {
       return res.status(404).json({ detail: `Unknown compliance_pack_id '${packId}'` });
     }
     const members = {
-      'scope.json': JSON.stringify(getTenantScope(req).doc || {}, null, 2),
+      'scope.json': JSON.stringify(getTenantScope({ tenant: { tenant_id: tenantId } }).doc || {}, null, 2),
       'assessment.json': JSON.stringify({ id: job.id, target: job.target, profile: job.profile, state: job.state, verdict: job.verdict, findings_count: job.findings.length }, null, 2),
       'findings.json': JSON.stringify(job.findings || [], null, 2),
-      'compliance.json': JSON.stringify(evaluateFrameworkCoverage(fw, computeComplianceContext(req)), null, 2),
+      'compliance.json': JSON.stringify(evaluateFrameworkCoverage(fw, await computeComplianceContext(tenantId)), null, 2),
     };
     const memberDigests = Object.fromEntries(Object.entries(members).map(([k, v]) => [k, sha256Hex(v)]));
     const manifest = {
@@ -175,6 +153,7 @@ export function registerComplianceRoutes(app, ctx) {
       product: locale === 'ne' ? 'इशअस्त्र (IshAstra)' : 'IshAstra',
       brand_header: 'IshAstra',
       version: appVersion,
+      tenant_id: tenantId,
       job_id: job.id,
       target: job.target,
       framework_id: fw.id,
@@ -195,14 +174,14 @@ export function registerComplianceRoutes(app, ctx) {
     const signature = signManifest(manifest);
     const bundle = {
       manifest,
-      tenant_id: req.tenant.tenant_id,
+      tenant_id: tenantId,
       members,
       signature,
       algorithm: 'HMAC-SHA256',
       size_bytes: Buffer.byteLength(JSON.stringify({ manifest, members, signature })),
     };
     evidenceBundles.set(manifest.bundle_id, bundle);
-    await appendAudit({ event: 'evidence_bundle_generated', target: manifest.bundle_id, job_id: job.id, framework_id: fw.id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'evidence_bundle_generated', target: manifest.bundle_id, job_id: job.id, framework_id: fw.id, tenant_id: tenantId, actor: req.tenant.tenant_id });
     await commitWorkspaceChanges();
     res.status(201).json(bundle);
   });
@@ -236,36 +215,22 @@ export function registerComplianceRoutes(app, ctx) {
     if (!bundle || !bundle.manifest || !bundle.members || !bundle.signature) {
       return res.status(400).json({ valid: false, detail: 'Bundle must contain manifest, members, and signature' });
     }
-    const expectedSig = signManifest(bundle.manifest);
-    const sigValid = safeEqual(expectedSig, String(bundle.signature));
-    const digestErrors = [];
-    const digests = bundle.manifest.member_digests || {};
-    for (const [name, expectedHash] of Object.entries(digests)) {
-      const content = bundle.members[name];
-      if (typeof content !== 'string') {
-        digestErrors.push(`Missing member: ${name}`);
-        continue;
-      }
-      const actualHash = sha256Hex(content);
-      if (!safeEqual(actualHash, expectedHash)) {
-        digestErrors.push(`Digest mismatch for ${name}`);
-      }
-    }
-    const valid = sigValid && digestErrors.length === 0;
+    const { signatureValid, problems } = checkEvidenceBundle(bundle, signManifest);
+    const valid = signatureValid && problems.length === 0;
     res.json({
       valid,
-      signature_valid: sigValid,
-      member_errors: digestErrors,
+      signature_valid: signatureValid,
+      member_errors: problems,
       checked_at: new Date().toISOString(),
       detail: valid
-        ? 'Offline integrity check passed: manifest signature and all SHA-256 member digests match.'
-        : (!sigValid ? 'TAMPERED: manifest signature mismatch.' : `TAMPERED: ${digestErrors.join('; ')}`),
+        ? 'The signature and the SHA-256 digests of all members match.'
+        : (!signatureValid ? 'TAMPERED: the signature does not match the manifest.' : `TAMPERED: ${problems.join('; ')}`),
     });
   });
 
   app.get('/api/ptaas/reviews', requireAuth, requirePlanTier('pro'), (req, res) => {
     const items = visibleValues(ptaasReviews, req).reverse();
-    res.json({ items, total: items.length, retest_credits: getTenantRetestCredits(req.tenant.tenant_id) });
+    res.json({ items, total: items.length });
   });
 
   app.post('/api/ptaas/reviews', requireAuth, requirePlanTier('pro'), async (req, res) => {
@@ -285,10 +250,9 @@ export function registerComplianceRoutes(app, ctx) {
       target: String(b.target || getTenantScope(req).doc?.include?.[0] || 'workspace').trim(),
       reviewer,
       reviewer_credentials: String(b.reviewer_credentials || 'Independent Security Tester').trim(),
-      status: validReviewStatuses.has(b.status) ? b.status : 'pending_review',
+      status: 'pending_review',
       exploitability_notes: String(b.exploitability_notes || '').trim(),
       attestation_hash: null,
-      retest_used: false,
       created_at: nowEpoch(),
       updated_at: nowEpoch(),
     };
@@ -302,24 +266,22 @@ export function registerComplianceRoutes(app, ctx) {
     const review = getVisibleRecord(ptaasReviews, req, req.params.id);
     if (!review) return res.status(404).json({ detail: 'Review item not found' });
     const b = req.body || {};
-    if (typeof b.exploitability_notes === 'string') review.exploitability_notes = b.exploitability_notes.trim();
+    const status = b.status ?? review.status;
+    if (!validReviewStatuses.has(status)) return res.status(400).json({ detail: `Unknown review status '${status}'` });
+    const signedOff = SIGNED_OFF.has(status);
+    const notes = typeof b.exploitability_notes === 'string' ? b.exploitability_notes.trim() : review.exploitability_notes;
+    if (signedOff && !notes) {
+      return res.status(400).json({ detail: 'A sign-off needs the result of the reviewer in exploitability_notes' });
+    }
+    review.exploitability_notes = notes;
     if (typeof b.reviewer === 'string' && b.reviewer.trim()) review.reviewer = b.reviewer.trim();
     if (typeof b.reviewer_credentials === 'string') review.reviewer_credentials = b.reviewer_credentials.trim();
-    if (typeof b.status === 'string' && validReviewStatuses.has(b.status)) {
-      if (b.status === 'retest_requested' && !review.retest_used) {
-        const creditTenant = review.tenant_id || req.tenant.tenant_id;
-        const credits = getTenantRetestCredits(creditTenant);
-        if (credits <= 0) {
-          return res.status(402).json({ detail: 'No retest credits remaining. Upgrade plan or add credits.' });
-        }
-        setTenantRetestCredits(creditTenant, credits - 1);
-        review.retest_used = true;
-      }
-      review.status = b.status;
-    }
+    review.status = status;
     review.updated_at = nowEpoch();
-    if (review.status === 'verified' || review.status === 'false_positive' || review.status === 'risk_accepted') {
+    review.attestation_hash = null; // a reopened review is no longer signed
+    if (signedOff) {
       review.attestation_hash = signManifest({
+        type: 'ptaas_review', // so that it never passes for the signature of another record
         id: review.id,
         reviewer: review.reviewer,
         credentials: review.reviewer_credentials,
@@ -340,6 +302,6 @@ export function registerComplianceRoutes(app, ctx) {
     ptaasReviews.set(review.id, review);
     await appendAudit({ event: 'ptaas_review_updated', target: review.id, status: review.status, attestation: Boolean(review.attestation_hash), tenant_id: review.tenant_id, actor: req.tenant.tenant_id });
     await commitWorkspaceChanges();
-    res.json({ ...review, retest_credits: getTenantRetestCredits(review.tenant_id || req.tenant.tenant_id) });
+    res.json(review);
   });
 }

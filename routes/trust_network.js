@@ -2,6 +2,7 @@ import {
   VENDOR_CATEGORIES,
   issuePassport,
   issueTestingPermit,
+  passportTier,
   toPublicPassportView,
   verifyPassportToken,
   verifyPermitToken,
@@ -35,7 +36,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
   } = ctx;
 
   app.get('/api/passports', requireAuth, (req, res) => {
-    const items = visibleValues(passports, req).sort((a, b) => b.issued_at - a.issued_at);
+    const items = visibleValues(passports, req).map((p) => ({ ...p, tier: passportTier(p.score) })).sort((a, b) => b.issued_at - a.issued_at);
     const total = items.length;
     const verified = items.filter((p) => p.score >= 70).length;
     const actionRequired = items.filter((p) => p.score < 45).length;

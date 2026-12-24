@@ -25,7 +25,7 @@ import {
   readHostPatterns,
   readTarget,
 } from './lib/scope_gate.js';
-import { canonicalTarget, recordFinding } from './lib/findings.js';
+import { canonicalTarget, isOpenFinding, recordFinding } from './lib/findings.js';
 import { runSafeHeaderProbe, validateExternalUrl, validateWebhookDestination } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
@@ -284,7 +284,6 @@ const platformSettings = {
   audit_retention_days: 2555,
   session_timeout_minutes: 60,
   mfa_required: false,
-  retest_credits: 5,
 };
 
 const SCHEDULE_SECONDS = { hourly: 3600, daily: 86400, weekly: 604800 };
@@ -629,25 +628,6 @@ function getVisibleAuditLogs(req) {
   );
 }
 
-function getTenantRetestCredits(tenantId) {
-  const tid = tenantId || DEFAULT_TENANT_ID;
-  const t = tenants.get(tid);
-  if (t && Number.isFinite(Number(t.retest_credits))) return Number(t.retest_credits);
-  return Number(platformSettings.retest_credits ?? 5);
-}
-
-function setTenantRetestCredits(tenantId, nextCredits) {
-  const tid = tenantId || DEFAULT_TENANT_ID;
-  const t = tenants.get(tid);
-  if (t) {
-    t.retest_credits = nextCredits;
-    tenants.set(tid, t);
-  }
-  if (tid === DEFAULT_TENANT_ID) {
-    platformSettings.retest_credits = nextCredits;
-  }
-}
-
 function verifyAuditChain() {
   const result = verifyAuditChainEntries(
     auditLogs,
@@ -940,19 +920,17 @@ function toSarif(job) {
   return buildSarifReport(job, APP_VERSION);
 }
 
-function computeComplianceContext(req = null) {
-  const auditCheck = verifyAuditChain();
-  const visibleJobs = req ? visibleValues(jobs, req) : Array.from(jobs.values());
-  const visibleFindings = req ? visibleValues(findings, req) : Array.from(findings.values());
-  const visibleReviews = req ? visibleValues(ptaasReviews, req) : Array.from(ptaasReviews.values());
-  const visibleBundles = req ? visibleValues(evidenceBundles, req) : Array.from(evidenceBundles.values());
+/** The records of one workspace, on which its reports and control statements rest. Never those of another workspace. */
+async function computeComplianceContext(tenantId) {
+  const workspace = { tenant: { tenant_id: tenantId } }; // carries no admin role
   return {
-    jobs: visibleJobs,
-    findings: visibleFindings,
-    auditValid: auditCheck.valid,
-    mfaEnabled: getMfaState(req ? req.tenant.tenant_id : DEFAULT_TENANT_ID).enabled,
-    hasReviews: visibleReviews.some((r) => r.status === 'verified'),
-    hasBundles: visibleBundles.length > 0,
+    jobs: visibleValues(jobs, workspace),
+    findings: visibleValues(findings, workspace),
+    reviews: visibleValues(ptaasReviews, workspace),
+    bundles: visibleValues(evidenceBundles, workspace),
+    auditValid: (await recentAuditCheck()).valid,
+    mfaEnabled: getMfaState(tenantId).enabled,
+    scopeAuthorized: Boolean(getTenantScope(workspace).doc?.include?.length),
     residencyRegion: platformSettings.residency_region,
   };
 }
@@ -985,8 +963,6 @@ function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult =
   findings.setMany(rows.map((rec) => [rec.fingerprint, rec]));
   return rows.map((rec) => ({ ...rec })); // the job keeps the findings as they were at the time of the scan
 }
-
-const isOpenFinding = (f) => f.status !== 'resolved' && f.status !== 'false_positive';
 
 function findAsset(tenantId, target) {
   return Array.from(assets.values()).find((a) => a.tenant_id === tenantId && canonicalTarget(a.asset) === canonicalTarget(target));
@@ -1578,7 +1554,8 @@ app.get('/api/health', (_req, res) => {
 let auditCheck = null;
 function recentAuditCheck() {
   if (!auditCheck || Date.now() >= auditCheck.reuseUntil) {
-    const check = { reuseUntil: Infinity, result: verifyAuditChainAsync() };
+    const checkedAt = new Date().toISOString();
+    const check = { reuseUntil: Infinity, result: verifyAuditChainAsync().then((result) => ({ ...result, checked_at: checkedAt })) };
     check.result.then(() => { check.reuseUntil = Date.now() + 60_000; }, () => { check.reuseUntil = 0; });
     auditCheck = check;
   }
@@ -1686,7 +1663,7 @@ app.get('/api/trust', requireAuth, (_req, res) => {
   });
 });
 
-app.get('/api/overview', requireAuth, (req, res) => {
+app.get('/api/overview', requireAuth, async (req, res) => {
   const tenantId = req.tenant.tenant_id;
   const tenantJobs = visibleValues(jobs, req);
   const tenantFindings = visibleValues(findings, req);
@@ -1695,7 +1672,7 @@ app.get('/api/overview', requireAuth, (req, res) => {
   const tenantPermits = visibleValues(permits, req);
   const targetList = Array.from(new Set(tenantJobs.map((j) => j.target)));
   const totalFindings = tenantFindings.filter(isOpenFinding).length;
-  const ctx = computeComplianceContext(req);
+  const ctx = await computeComplianceContext(tenantId);
   const nta = evaluateFrameworkCoverage(getFrameworkById('nta-2077'), ctx);
   const nrb = evaluateFrameworkCoverage(getFrameworkById('nrb-crg-2023'), ctx);
   const avgCoverage = Math.round((nta.coverage + nrb.coverage) / 2);
@@ -1714,7 +1691,6 @@ app.get('/api/overview', requireAuth, (req, res) => {
     audit_events: getVisibleAuditLogs(req).length,
     compliance_score: avgCoverage,
     mfa_enabled: getMfaState(tenantId).enabled,
-    retest_credits: getTenantRetestCredits(tenantId),
     residency_region: platformSettings.residency_region,
     bs_date_en: formatBikramSambat(new Date(), 'en'),
     bs_date_ne: formatBikramSambat(new Date(), 'ne'),
@@ -2016,12 +1992,12 @@ app.post('/api/ci/gate', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN),
   }
 });
 
-app.get('/api/reports/executive', requireAuth, (req, res) => {
+app.get('/api/reports/executive', requireAuth, async (req, res) => {
   const tenantId = isAdmin(req) && req.query.tenant_id ? String(req.query.tenant_id) : req.tenant.tenant_id;
   const tenant = tenants.get(tenantId);
   if (!tenant) return res.status(404).json({ detail: `Unknown workspace '${tenantId}'` });
   const workspace = { tenant }; // carries no admin role, so only this workspace's own records are visible
-  const complianceContext = computeComplianceContext(workspace);
+  const complianceContext = await computeComplianceContext(tenantId);
 
   const reportData = buildExecutiveReportData({
     tenantId,
@@ -2033,7 +2009,7 @@ app.get('/api/reports/executive', requireAuth, (req, res) => {
     platformSettings,
     scheduleSettings: tenantId === DEFAULT_TENANT_ID ? scheduleSettings : null, // it only scans the admin workspace
     dbActive,
-    auditCheck: verifyAuditChain(),
+    auditCheck: await recentAuditCheck(),
     lastAuditHash,
     evaluatedFrameworks: COMPLIANCE_FRAMEWORKS.map((fw) => evaluateFrameworkCoverage(fw, complianceContext)),
     mfaEnabled: complianceContext.mfaEnabled,
@@ -2447,8 +2423,6 @@ registerComplianceRoutes(app, {
   getTenantScope,
   evidenceBundles,
   ptaasReviews,
-  getTenantRetestCredits,
-  setTenantRetestCredits,
   validReviewStatuses: VALID_REVIEW_STATUSES,
   sha256Hex,
   nowEpoch,
@@ -2559,19 +2533,15 @@ registerTrustNetworkRoutes(app, {
 registerRegulatoryRoutes(app, {
   requireAuth,
   visibleValues,
-  jobs,
-  findings,
-  ptaasReviews,
+  getVisibleRecord,
+  tenants,
   evidenceBundles,
   incidents,
-  getTenantScope,
-  getMfaState,
+  computeComplianceContext,
   appendAudit,
   commitWorkspaceChanges,
-  verifyAuditChain,
   nowEpoch,
   auditHmacSecret: AUDIT_HMAC_KEY,
-  isAdmin,
 });
 
 app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
@@ -2595,7 +2565,6 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
     if (dbActive) trackDbWrite(saveRevokedPermit(id));
   }
   for (const col of resetCollections) col.clear();
-  platformSettings.retest_credits = 5;
   await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ reset: true, cleared: true });

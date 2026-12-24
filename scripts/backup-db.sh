@@ -14,7 +14,9 @@ umask 077
 mkdir -p "${OUT_DIR}"
 TMP_FILE="${OUT_FILE}.tmp.$$" # gets its final name only when it is complete
 trap 'rm -f "${TMP_FILE}"' EXIT
-pg_dump --format=custom --no-owner --no-acl --file="${TMP_FILE}"
+# Only the tables of IshAstra: a restore must not touch what a hosting provider keeps in the same database
+pg_dump --format=custom --no-owner --no-acl --file="${TMP_FILE}" \
+  --table='public.(users|workspace_state|workspace_records|audit_entries|revoked_permit_ids|schema_migrations)'
 printf '%s  %s\n' "$(checksum < "${TMP_FILE}")" "$(basename "${OUT_FILE}")" > "${OUT_FILE}.sha256"
 mv "${TMP_FILE}" "${OUT_FILE}"
 

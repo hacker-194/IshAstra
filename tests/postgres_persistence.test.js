@@ -20,12 +20,13 @@ const run = (args, env) => new Promise((resolve) => {
   execFile(process.execPath, args, { env: { ...process.env, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '', ...env } }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, output: stdout + stderr }));
 });
 
-async function createScratchDatabase(t, { migrated = true } = {}) {
+async function createScratchDatabase(t, { migrated = true, roles = [] } = {}) {
   const url = new URL(databaseUrl);
   const name = `ishastra_test_${crypto.randomBytes(4).toString('hex')}`;
   const admin = new Client({ connectionString: databaseUrl });
   await admin.connect();
   await admin.query(`CREATE DATABASE ${name}`);
+  for (const role of roles) await admin.query(`CREATE ROLE ${role}`);
   const env = {
     SQL_HOST: url.hostname,
     SQL_PORT: url.port || '5432',
@@ -40,10 +41,17 @@ async function createScratchDatabase(t, { migrated = true } = {}) {
   t.after(async () => {
     await db.end();
     await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
-    await admin.query(`DROP ROLE IF EXISTS app_${name}`);
+    for (const role of [`app_${name}`, ...roles]) await admin.query(`DROP ROLE IF EXISTS ${role}`);
     await admin.end();
   });
   return { env, db };
+}
+
+/** Why the backup scripts cannot be tested here, or undefined. */
+async function missingTools(db) {
+  const [tools] = /\d+/.exec(spawnSync('pg_dump', ['--version'], { encoding: 'utf8' }).stdout ?? '') ?? [];
+  const { rows: [{ version }] } = await db.query("SELECT current_setting('server_version_num')::int / 10000 AS version");
+  return Number(tools) === version ? undefined : `needs the client tools of PostgreSQL ${version}, found ${tools ?? 'none'}`;
 }
 
 describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false : 'ISHASTRA_TEST_DATABASE_URL is not set' }, () => {
@@ -124,9 +132,8 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
 
   it('a backup is complete, private and restorable, with the settings of .env', async (t) => {
     const { env, db } = await createScratchDatabase(t);
-    const [tools] = /\d+/.exec(spawnSync('pg_dump', ['--version'], { encoding: 'utf8' }).stdout ?? '') ?? [];
-    const { rows: [{ version }] } = await db.query("SELECT current_setting('server_version_num')::int / 10000 AS version");
-    if (Number(tools) !== version) return t.skip(`needs the client tools of PostgreSQL ${version}, found ${tools ?? 'none'}`);
+    const missing = await missingTools(db);
+    if (missing) return t.skip(missing);
     await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('jobs', 'kept', 'admin', '{\"note\": \"नेपाल\"}')");
     const project = mkdtempSync(path.join(os.tmpdir(), 'ishastra-backup-'));
     t.after(() => rmSync(project, { recursive: true, force: true }));
@@ -162,6 +169,34 @@ describe('PostgreSQL persistence', { concurrency: 4, skip: databaseUrl ? false :
     assert.notEqual(script('restore-db.sh', '--verify', file).status, 0, 'the checksum does not match');
     rmSync(`${file}.sha256`);
     assert.notEqual(script('restore-db.sh', '--verify', file).status, 0, 'the archive is cut off');
+  });
+
+  it('the roles that Supabase opens to the internet cannot reach the tables, also after a restore', async (t) => {
+    const roles = ['anon', 'authenticated', 'service_role'];
+    const { env, db } = await createScratchDatabase(t, { migrated: false, roles });
+    await db.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${roles.join()}`);
+    await db.query('CREATE TABLE another_app (id int)');
+    const tables = async (where = '') => (await db.query(`SELECT DISTINCT tablename FROM pg_tables, unnest($1::text[]) AS role WHERE schemaname = 'public' ${where} ORDER BY 1`, [roles])).rows.map((r) => r.tablename);
+    const reachable = () => tables("AND has_table_privilege(role, format('public.%I', tablename), 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')");
+
+    const migration = await run(['scripts/migrate.mjs'], env);
+    assert.equal(migration.code, 0, migration.output);
+    assert.deepEqual(await reachable(), ['another_app']);
+
+    const missing = await missingTools(db);
+    if (missing) return t.skip(`restore not tested: ${missing}`);
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-backup-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'a.dump');
+    const script = (name, ...args) => spawnSync('bash', [`scripts/${name}`, ...args], { env: { ...process.env, ...env }, encoding: 'utf8' });
+    assert.equal(script('backup-db.sh', file).status, 0);
+    const listed = spawnSync('pg_restore', ['--list', file], { encoding: 'utf8' }).stdout.matchAll(/ TABLE public (\w+)/g);
+    assert.deepEqual([...listed].map((m) => m[1]).sort(), (await tables()).filter((name) => name !== 'another_app'));
+    await db.query('INSERT INTO another_app VALUES (1)');
+    const restore = script('restore-db.sh', file, '--confirm');
+    assert.equal(restore.status, 0, restore.stderr);
+    assert.deepEqual(await reachable(), ['another_app']);
+    assert.equal((await db.query('SELECT * FROM another_app')).rowCount, 1, 'a restore leaves the tables of others alone');
   });
 
   it('a person removed from the allowlist loses access, a new administrator gets it', async (t) => {

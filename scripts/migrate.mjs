@@ -94,6 +94,7 @@ async function main() {
   await client.connect();
   try {
     await applyMigrations(client, options['dry-run']);
+    if (!options['dry-run']) await client.query(fs.readFileSync(new URL('close-data-api.sql', import.meta.url), 'utf8'));
     if (!options['dry-run'] && env('SQL_USER') && env('SQL_USER') !== user) await grantRights(client, env('SQL_USER'));
   } finally {
     await client.end().catch(() => {});

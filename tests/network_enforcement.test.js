@@ -192,7 +192,7 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
     // External tool wiring: nmap must use -n + pinned IP; nuclei/nikto/sqlmap must receive proxy + disable redirects
     const extRes = await runAdapterScan(
       'web-full',
-      `${allowedSrv.baseUrl}/?id=1`,
+      `${allowedSrv.baseUrl}/shop/item?id=1`,
       ['nmap', 'nuclei', 'nikto', 'sqlmap'],
       ADAPTER_LIST,
       {
@@ -214,10 +214,12 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
 
     const nucleiCall = calls.find((c) => c.binary === 'nuclei');
     assert.ok(nucleiCall.args.includes('-dr'), 'nuclei must disable redirects (-dr)');
+    assert.equal(nucleiCall.args[nucleiCall.args.indexOf('-pt') + 1], 'http', 'the other template types connect without the proxy');
     assert.ok(nucleiCall.args.includes('-proxy'), 'nuclei must pass -proxy pointing to scoped egress proxy');
     assert.match(nucleiCall.extraEnv.HTTP_PROXY || '', /^http:\/\/127\.0\.0\.1:\d+$/);
 
     const niktoCall = calls.find((c) => c.binary === 'nikto');
+    for (const { args } of [nucleiCall, niktoCall]) assert.equal(args[1], `${allowedSrv.baseUrl}/`, 'files of the whole site are looked for, not of one page');
     assert.ok(niktoCall.args.includes('-useproxy'), 'nikto must use scoped egress proxy');
     assert.match(niktoCall.extraEnv.HTTP_PROXY || '', /^http:\/\/127\.0\.0\.1:\d+$/);
 

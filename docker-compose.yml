@@ -32,7 +32,8 @@ services:
   ishastra:
     build:
       context: .
-      dockerfile: Dockerfile
+      args:
+        ISHASTRA_EXTERNAL_SCANNERS: ${ISHASTRA_EXTERNAL_SCANNERS:-0}
     container_name: ishastra-app
     image: ishastra
     logging: *logging

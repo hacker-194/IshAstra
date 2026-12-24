@@ -55,7 +55,7 @@ import {
   buildSarifReport,
   evaluateAdapterRuns,
   evaluateCiGate,
-  synthesizeRawFindings,
+  findingsFromProbe,
 } from './lib/adapters.js';
 import {
   PERMISSIONS,
@@ -927,10 +927,10 @@ async function computeComplianceContext(tenantId) {
   };
 }
 
-function buildAssessmentFindings(jobId, tenantId, target, profile, probeResult = null, scanFindings = []) {
+function buildAssessmentFindings(jobId, tenantId, target, probeResult = null, scanFindings = []) {
   const created = nowEpoch();
   const reported = [
-    ...synthesizeRawFindings({ target, profile, probeResult, residencyRegion: platformSettings.residency_region }),
+    ...findingsFromProbe(probeResult),
     ...(Array.isArray(scanFindings) ? scanFindings : []),
   ];
   const problemOf = (f) => `${f.category}:${f.title}`;
@@ -1125,7 +1125,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe, ADAPTER_LIST, scan.runs);
   const jobFindings = wasCancelled
     ? []
-    : buildAssessmentFindings(jobId, tenantId, targetClean, profile, httpProbe, scan.findings);
+    : buildAssessmentFindings(jobId, tenantId, targetClean, httpProbe, scan.findings);
 
   const finalState = wasCancelled ? 'cancelled' : (hasUnavailable ? 'partial' : 'completed');
   const challengeBlocked = httpProbe?.mode === 'challenge_blocked';

@@ -272,7 +272,7 @@ test('an external scanner does not get the secrets of the server', async (t) => 
   const bin = mkdtempSync(path.join(os.tmpdir(), 'ishastra-scanner-'));
   t.after(() => rmSync(bin, { recursive: true }));
   const seen = path.join(bin, 'environment.txt');
-  writeFileSync(path.join(bin, 'nmap'), `#!/bin/sh\nenv > '${seen}'\necho '<nmaprun/>'\n`, { mode: 0o755 });
+  writeFileSync(path.join(bin, 'nmap'), `#!/bin/sh\nenv > '${seen}'\ncat > /dev/null # nuclei also waits for the end of its input\necho '<nmaprun/>'\n`, { mode: 0o755 });
   const site = await startTarget(t, (_req, res) => res.end('ok'));
   const { api } = await boot(t, {
     PATH: `${bin}:${process.env.PATH}`, ISHASTRA_EXTERNAL_SCANNERS: '1', ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', SQL_ADMIN_PASSWORD: 'database-secret',

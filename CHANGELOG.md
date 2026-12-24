@@ -68,6 +68,7 @@
 
 ### Fixed
 
+- Without Docker, `NODE_EXTRA_CA_CERTS` in `.env` had no effect, so a database with a private certificate, such as Supabase, was refused.
 - `nuclei`, `nikto` and `sqlmap` called a scan complete although the site was down or had begun to refuse them. IshAstra now compares the page before and after and counts the lost requests. Such a scan is `unreachable` or `incomplete` and cannot confirm a repair.
 - `nikto` listed files that do not exist on sites that answer every address with the same page. These items are dropped.
 - Several people behind one address who watched a scan could lock each other out. The strict limit now counts only actions such as starting a scan.

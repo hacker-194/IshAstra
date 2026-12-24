@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { boot, startTarget, totpNow } from './helpers/server.js';
 
 // A second customer workspace, seen through its own approver key
@@ -264,4 +266,31 @@ test('what a request asks for is applied or refused, never dropped silently', as
   const change = (body) => api('PATCH', `/api/findings/${finding.fingerprint}`, body);
   assert.equal((await change({ status: 'gone' })).status, 400);
   assert.equal((await change({ due_at: 1900000000, owner: 'Asha' })).json.due_at, 1900000000);
+});
+
+test('an external scanner does not get the secrets of the server', async (t) => {
+  const bin = mkdtempSync(path.join(os.tmpdir(), 'ishastra-scanner-'));
+  t.after(() => rmSync(bin, { recursive: true }));
+  const seen = path.join(bin, 'environment.txt');
+  writeFileSync(path.join(bin, 'nmap'), `#!/bin/sh\nenv > '${seen}'\necho '<nmaprun/>'\n`, { mode: 0o755 });
+  const site = await startTarget(t, (_req, res) => res.end('ok'));
+  const { api } = await boot(t, {
+    PATH: `${bin}:${process.env.PATH}`, ISHASTRA_EXTERNAL_SCANNERS: '1', ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', SQL_ADMIN_PASSWORD: 'database-secret',
+  });
+  await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [site.port] });
+  const { json } = await api('POST', '/api/assess', { target: site.url, profile: 'ports' });
+  assert.equal(json.coverage.adapters.find((run) => run.adapter === 'nmap').state, 'ok');
+  const environment = readFileSync(seen, 'utf8');
+  assert.match(environment, /^PATH=/m);
+  assert.doesNotMatch(environment, /^(?:ISHASTRA|SQL)_/m);
+});
+
+test('only a platform administrator can end the MFA requirement of the platform by disabling MFA', async (t) => {
+  const { api } = await boot(t);
+  const { json: approver } = await api('POST', '/api/auth/api-keys', { name: 'approver', role: 'approver' });
+  const { secret } = (await api('POST', '/api/auth/mfa/setup')).json;
+  await api('POST', '/api/auth/mfa/enable', { code: totpNow(secret) });
+  assert.equal((await api('PATCH', '/api/settings', { mfa_required: true })).status, 200);
+  assert.equal((await api('POST', '/api/auth/mfa/disable', { code: totpNow(secret) }, { key: approver.key })).status, 200);
+  assert.equal((await api('GET', '/api/settings')).json.mfa_required, true);
 });

@@ -2,9 +2,9 @@ name: "IshAstra Security Gate & SARIF Ingestion"
 
 on:
   push:
-    branches: [ "main", "master", "release/*" ]
+    branches: [ "main", "release/*" ]
   pull_request:
-    branches: [ "main", "master" ]
+    branches: [ "main" ]
   workflow_dispatch:
     inputs:
       target_url:
@@ -38,14 +38,13 @@ jobs:
         run: |
           set -euo pipefail
 
-          # On automatic push/PR runs, skip gracefully when operator CI secrets are not configured yet.
-          # On manual workflow_dispatch (or when partially configured), fail closed.
+          # A push or pull request in a repository without these secrets is not assessed, and says so.
+          # A manual run or an incomplete configuration fails.
           if [ "${EVENT_NAME}" != "workflow_dispatch" ] && [ -z "${ISHASTRA_SERVER_URL}" ] && [ -z "${ISHASTRA_API_KEY}" ] && [ -z "${TARGET_URL}" ]; then
-            echo "::notice::Skipping IshAstra live security gate: configure ISHASTRA_SERVER_URL, ISHASTRA_API_KEY, and ISHASTRA_TARGET_URL secrets to enable."
+            MESSAGE="Nothing was assessed: the secrets ISHASTRA_SERVER_URL, ISHASTRA_API_KEY and ISHASTRA_TARGET_URL are not configured. This is not a pass."
+            echo "::warning::${MESSAGE}"
+            echo "${MESSAGE}" >> "$GITHUB_STEP_SUMMARY"
             echo "skipped=true" >> "$GITHUB_OUTPUT"
-            echo "passed=true" >> "$GITHUB_OUTPUT"
-            echo "has_sarif=false" >> "$GITHUB_OUTPUT"
-            echo "exit_code=0" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 

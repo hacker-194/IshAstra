@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import {
   buildOtpAuthUri,
-  consumeRecoveryCode,
   generateRecoveryCodes,
   generateTotpSecret,
   verifyTotp,
@@ -11,6 +10,7 @@ import {
   PERMISSIONS,
   canAssignKeyRole,
   getPermissionsForRole,
+  hasPermission,
 } from '../lib/permissions.js';
 
 export function registerAuthRoutes(app, ctx) {
@@ -21,6 +21,8 @@ export function registerAuthRoutes(app, ctx) {
     requireAuth,
     requirePermission,
     requireMfaIfEnforced,
+    isMfaRequired,
+    passesMfaCheck,
     getMfaState,
     mfaStates,
     platformSettings,
@@ -44,15 +46,11 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  app.post('/auth/logout', (_req, res) => {
-    res.json({ status: 'logged_out' });
-  });
-
   app.get('/api/auth/mfa/status', requireAuth, (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
     res.json({
       enabled: state.enabled,
-      required: platformSettings.mfa_required,
+      required: isMfaRequired(),
       enrolled_at: state.enrolled_at,
       last_verified_at: state.last_verified_at,
       recovery_codes_remaining: state.recovery_codes_hashed.filter((c) => !c.used).length,
@@ -60,14 +58,21 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/auth/mfa/setup', requireAuth, (req, res) => {
+  // A new secret needs MFA disabled first, or a stolen API key could swap the second factor for its own.
+  function refuseIfEnabled(req, res, next) {
+    if (!getMfaState(req.tenant.tenant_id).enabled) return next();
+    return res.status(409).json({ detail: 'MFA is already enabled. Disable it with a valid code before enrolling again.' });
+  }
+
+  app.post('/api/auth/mfa/setup', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), refuseIfEnabled, async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
     const secret = generateTotpSecret();
     state.pending_secret = secret;
     mfaStates.set(req.tenant.tenant_id, state);
     const account = `${req.tenant.tenant_id}@ishastra`;
     const otpauth_uri = buildOtpAuthUri({ secret, account, issuer: 'IshAstra' });
-    appendAudit({ event: 'mfa_setup_initiated', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    await appendAudit({ event: 'mfa_setup_initiated', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.json({
       secret,
       otpauth_uri,
@@ -78,7 +83,7 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/auth/mfa/enable', requireAuth, (req, res) => {
+  app.post('/api/auth/mfa/enable', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), refuseIfEnabled, async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
     const code = String(req.body?.code || '').trim();
     if (!state.pending_secret) {
@@ -95,7 +100,8 @@ export function registerAuthRoutes(app, ctx) {
     state.last_verified_at = nowEpoch();
     state.recovery_codes_hashed = recovery.hashed;
     mfaStates.set(req.tenant.tenant_id, state);
-    appendAudit({ event: 'mfa_enabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    await appendAudit({ event: 'mfa_enabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.json({
       enabled: true,
       recovery_codes: recovery.plain,
@@ -103,21 +109,20 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/auth/mfa/disable', requireAuth, (req, res) => {
+  app.post('/api/auth/mfa/disable', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
-    if (state.enabled && state.secret) {
-      const code = String(req.body?.code || '').trim();
-      const ok = verifyTotp(state.secret, code) || consumeRecoveryCode(code, state.recovery_codes_hashed);
-      if (!ok) return res.status(403).json({ detail: 'Valid TOTP or recovery code required to disable MFA' });
-    }
+    const endsRequirement = state.enabled && isAdmin(req); // which holds for the whole platform
+    if (state.enabled && !await passesMfaCheck(req, res)) return;
     state.enabled = false;
     state.secret = null;
     state.pending_secret = null;
     state.recovery_codes_hashed = [];
+    state.wrong_codes = {};
     state.enrolled_at = null;
     mfaStates.set(req.tenant.tenant_id, state);
-    if (req.tenant.admin) platformSettings.mfa_required = false;
-    appendAudit({ event: 'mfa_disabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    if (endsRequirement) platformSettings.mfa_required = false;
+    await appendAudit({ event: 'mfa_disabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
     res.json({ enabled: false });
   });
 
@@ -126,10 +131,11 @@ export function registerAuthRoutes(app, ctx) {
       const role = normalizeKeyRole(rest.role, 'operator');
       return { ...rest, role, permissions: getPermissionsForRole(role) };
     });
-    res.json({ keys, available_roles: Array.from(API_KEY_ROLES) });
+    const roles = hasPermission(req.actorRole, PERMISSIONS.API_KEY_MANAGE) ? [...API_KEY_ROLES] : [];
+    res.json({ keys, available_roles: roles.filter((role) => canAssignKeyRole(req.actorRole, role).allowed) });
   });
 
-  app.post('/api/auth/api-keys', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, (req, res) => {
+  app.post('/api/auth/api-keys', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, async (req, res) => {
     const name = String(req.body?.name || '').trim();
     if (!name) return res.status(400).json({ detail: 'API key name is required' });
     const requestedRole = req.body?.role ? String(req.body.role).trim().toLowerCase() : 'operator';
@@ -139,20 +145,19 @@ export function registerAuthRoutes(app, ctx) {
     }
     const id = `key_${crypto.randomBytes(6).toString('hex')}`;
     const raw = `ishastra_${crypto.randomBytes(24).toString('hex')}`;
-    const bodyTenant = req.body?.tenant_id ? String(req.body.tenant_id) : null;
-    if (bodyTenant && bodyTenant !== req.tenant.tenant_id && !isAdmin(req)) {
+    const targetTenantId = req.body?.tenant_id ? String(req.body.tenant_id) : req.tenant.tenant_id;
+    if (targetTenantId !== req.tenant.tenant_id && !isAdmin(req)) {
       return res.status(403).json({ detail: 'Only an administrator can issue keys for another workspace' });
     }
-    const targetTenantId = isAdmin(req) && bodyTenant && tenants.has(bodyTenant)
-      ? bodyTenant
-      : req.tenant.tenant_id;
+    if (!tenants.has(targetTenantId)) {
+      return res.status(404).json({ detail: `Unknown workspace '${targetTenantId}'` });
+    }
     const permissions = getPermissionsForRole(requestedRole);
     const record = {
       id,
       name,
       prefix: raw.slice(0, 16),
       tenant_id: targetTenantId,
-      tier: String(req.body?.tier || tenants.get(targetTenantId)?.tier || req.tenant.tier),
       role: requestedRole,
       permissions,
       active: true,
@@ -161,7 +166,7 @@ export function registerAuthRoutes(app, ctx) {
       secret_hash: sha256Hex(raw),
     };
     apiKeys.set(id, record);
-    appendAudit({
+    await appendAudit({
       event: 'api_key_created',
       target: id,
       name,
@@ -169,12 +174,16 @@ export function registerAuthRoutes(app, ctx) {
       tenant_id: targetTenantId,
       actor: req.tenant.tenant_id,
     });
+    await commitWorkspaceChanges();
     res.status(201).json({ ...record, secret_hash: undefined, key: raw, api_key: raw });
   });
 
   app.delete('/api/auth/api-keys/:keyId', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, async (req, res) => {
     const record = getVisibleRecord(apiKeys, req, req.params.keyId);
     if (!record) return res.status(404).json({ detail: 'API key not found' });
+    if (!canAssignKeyRole(req.actorRole, normalizeKeyRole(record.role)).allowed) {
+      return res.status(403).json({ detail: `Role '${req.actorRole}' cannot revoke a key with role '${record.role}'` });
+    }
     record.active = false;
     apiKeys.set(record.id, record);
     await appendAudit({ event: 'api_key_revoked', target: req.params.keyId, tenant_id: record.tenant_id, actor: req.tenant.tenant_id });

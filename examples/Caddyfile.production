@@ -1,0 +1,17 @@
+{
+	admin off
+	# Optional ACME account email:
+	# email {$ACME_EMAIL}
+}
+
+# Set ISHASTRA_DOMAIN to a hostname only, for example security.example.com.
+# DNS must point to this host and ports 80 and 443 must be reachable.
+{$ISHASTRA_DOMAIN} {
+	reverse_proxy ishastra:3000 {
+		health_uri /api/health
+		health_interval 15s
+		health_timeout 5s
+	}
+
+	encode gzip zstd
+}

@@ -1,0 +1,146 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { canonicalJson } from '../lib/audit_chain.js';
+import { boot, startTarget } from './helpers/server.js';
+
+// A site whose Git folder is public until somebody fixes it
+async function setUp(t) {
+  const site = { exposed: true, status: 200 };
+  const target = await startTarget(t, (req, res) => {
+    const leak = site.exposed && req.url === '/.git/HEAD';
+    res.writeHead(leak || req.url === '/' ? site.status : 404, { 'content-type': 'text/plain' });
+    res.end(leak ? 'ref: refs/heads/main\n' : 'hello');
+  });
+  const server = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+  await server.api('POST', '/api/scope', { program: 'Contract 12', include: ['127.0.0.1'], allowed_ports: [target.port] });
+  const scan = async () => (await server.api('POST', '/api/assess', { target: target.url })).json;
+  const leakOf = (job) => job.findings.find((f) => f.title.includes('/.git/HEAD'));
+  return { ...server, site, target, scan, leakOf };
+}
+
+test('a finding is verified as fixed only by a check that ran again and did not find it', async (t) => {
+  const { api, site, scan, leakOf } = await setUp(t);
+  const { fingerprint, check } = leakOf(await scan());
+  assert.equal(check, 'ishastra-git-exposure');
+  const url = `/api/findings/${fingerprint}`;
+  const stored = async () => (await api('GET', url)).json;
+  const retest = async () => {
+    const started = await api('POST', `${url}/retest`);
+    assert.equal(started.status, 202);
+    for (;;) {
+      const { json: job } = await api('GET', `/api/assess/${started.json.id}`);
+      if (!['queued', 'running'].includes(job.state)) return job;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+
+  const typed = await api('POST', `${url}/retest`, { outcome: 'verified_fixed' });
+  assert.equal(typed.status, 400, 'nobody can type that a fix was verified');
+  assert.equal((await api('GET', `${url}/proof`)).status, 409);
+
+  assert.match((await retest()).verdict, /^Still there/);
+  assert.equal((await stored()).status, 'open');
+
+  // Blocking the scanner is not a fix
+  site.exposed = false;
+  for (site.status of [403, 503]) assert.match((await retest()).verdict, /^Not decided/);
+  assert.equal((await stored()).status, 'open');
+
+  site.status = 200;
+  const job = await retest();
+  assert.match(job.verdict, /^Fixed/);
+  const fixed = await stored();
+  assert.deepEqual([fixed.status, fixed.verification, fixed.fix.job_id, fixed.fix.check], ['resolved', 'retest_verified_fixed', job.id, check]);
+  assert.match(fixed.fix.audit_hash, /^[0-9a-f]{64}$/);
+  assert.equal(fixed.retest_history.at(-1).outcome, 'verified_fixed');
+
+  // Asked directly, a check also decides about findings that somebody accepted, and confirms a fix again
+  assert.match((await retest()).verdict, /^Fixed/);
+  await api('PATCH', url, { status: 'risk_accepted' });
+  assert.match((await retest()).verdict, /^Fixed/);
+  assert.equal((await stored()).status, 'resolved');
+
+  site.exposed = true;
+  const again = leakOf(await scan());
+  assert.deepEqual([again.fingerprint, again.status, again.fix], [fingerprint, 'open', null]);
+});
+
+test('an ordinary assessment also confirms fixes, but leaves the decisions of people alone', async (t) => {
+  const { api, site, scan, leakOf } = await setUp(t);
+  const first = await scan();
+  const leak = leakOf(first);
+  const accepted = first.findings.find((f) => f.title.includes('Referrer-Policy'));
+  await api('PATCH', `/api/findings/${leak.fingerprint}`, { status: 'risk_accepted' });
+  site.exposed = false;
+  await scan();
+  assert.equal((await api('GET', `/api/findings/${leak.fingerprint}`)).json.status, 'risk_accepted');
+  await api('PATCH', `/api/findings/${leak.fingerprint}`, { status: 'in_progress' });
+  const job = await scan();
+  assert.deepEqual(job.fixed, [{ fingerprint: leak.fingerprint, title: leak.title }]);
+  assert.match(job.verdict, /1 earlier finding\(s\) fixed/);
+  assert.equal((await api('GET', `/api/findings/${accepted.fingerprint}`)).json.status, 'open', 'what is still reported stays open');
+});
+
+test('an imported finding can be reported as fixed, which is no verification', async (t) => {
+  const { api } = await boot(t);
+  const content = { 'template-id': 'panel', info: { name: 'Exposed panel', severity: 'high' }, 'matched-at': 'https://p.example.test/' };
+  const [{ fingerprint }] = (await api('POST', '/api/imports/findings', { format: 'nuclei', content })).json.items;
+  const check = await api('POST', `/api/findings/${fingerprint}/retest`);
+  assert.equal(check.status, 409);
+  assert.match(check.json.detail, /import/);
+  const { finding } = (await api('POST', `/api/findings/${fingerprint}/retest`, { outcome: 'reported_fixed', note: 'vendor mail' })).json;
+  assert.deepEqual([finding.status, finding.verification], ['resolved', 'reported_fixed']);
+  assert.equal((await api('GET', `/api/findings/${fingerprint}/proof`)).status, 409);
+});
+
+test('anybody can check a proof of fix with the public key, and a changed or forged one is refused', async (t) => {
+  const { api, baseUrl, site, scan, leakOf, target } = await setUp(t);
+  const { fingerprint } = leakOf(await scan());
+  site.exposed = false;
+  await scan();
+  const review = (await api('POST', '/api/ptaas/reviews', { finding_fingerprint: fingerprint, reviewer: 'A. Auditor' })).json;
+  await api('PATCH', `/api/ptaas/reviews/${review.id}`, { status: 'verified', exploitability_notes: 'Fix confirmed' });
+  const { status, json: proof } = await api('GET', `/api/findings/${fingerprint}/proof`);
+  assert.equal(status, 200, 'a review of the fix does not take the proof away');
+  assert.equal(proof.target, target.url);
+  assert.equal(proof.scope.program, 'Contract 12');
+  assert.equal(proof.accepted_by.reviewer, 'A. Auditor');
+  assert.ok(proof.first_seen <= proof.fix.verified_at);
+
+  // No sign-in, as for an auditor or a customer
+  const open = async (route, body) => (await fetch(baseUrl + route, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  assert.match(await (await fetch(`${baseUrl}/verify`)).text(), /Check a proof of fix/);
+  const { public_key: publicKey } = await open('/api/public/signing-key');
+  const verify = (value) => open('/api/public/proofs/verify', { proof: value });
+  assert.deepEqual(await verify(proof).then(({ valid, still_fixed }) => ({ valid, still_fixed })), { valid: true, still_fixed: true });
+
+  const forger = crypto.generateKeyPairSync('ed25519');
+  const { signature: _signature, ...content } = { ...proof, public_key: forger.publicKey.export({ type: 'spki', format: 'der' }).toString('base64') };
+  const forged = { ...content, signature: crypto.sign(null, Buffer.from(canonicalJson(content)), forger.privateKey).toString('base64') };
+  const wrong = [forged, { ...proof, title: 'Something else' }, { ...proof, signature: 'x' }, { ...proof, note: 'added' }, {}, null, 'text', [proof]];
+  for (const value of wrong) assert.equal((await verify(value)).valid, false, JSON.stringify(value)?.slice(0, 80));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ishastra-proof-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const offline = (value, ...args) => {
+    fs.writeFileSync(path.join(dir, 'proof.json'), JSON.stringify(value));
+    const { status: code, stdout } = spawnSync(process.execPath, [path.resolve('bin/ishastra.mjs'), 'verify-bundle', 'proof.json', ...args], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, ISHASTRA_BUNDLE_SECRET: '' },
+    });
+    return `${code} ${stdout}`;
+  };
+  assert.match(offline(proof, `--public-key=${publicKey}`), /^0 .*proof of fix: VALID/s);
+  assert.match(offline(forged, `--public-key=${publicKey}`), /^1 .*INVALID/s);
+  assert.match(offline(proof, '--public-key=nonsense'), /^1 .*INVALID/s);
+  assert.match(offline(proof), /^1 .*--public-key/s);
+
+  site.exposed = true;
+  await scan();
+  const later = await verify(proof);
+  assert.deepEqual([later.valid, later.still_fixed], [true, false], 'the holder of an old proof learns that the problem is back');
+});

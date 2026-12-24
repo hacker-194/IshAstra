@@ -1,23 +1,9 @@
 {
-  "version": 2,
   "program": "Example Authorized Security Assessment (Template)",
   "authorized_by": "REPLACE_WITH_APPROVER_NAME_AND_ROLE",
-  "authorization_ref": "REPLACE-WITH-SIGNED-AUTH-REF",
-  "include": [
-    "app.example.test",
-    "api.example.test",
-    "*.staging.example.test"
-  ],
-  "exclude": [
-    "admin.staging.example.test",
-    "prod.example.test"
-  ],
-  "authorized_networks": [],
+  "authorization_ref": "REPLACE_WITH_SIGNED_AUTHORIZATION_REFERENCE",
+  "include": ["app.example.test", "api.example.test", "*.staging.example.test"],
+  "exclude": ["admin.staging.example.test"],
   "allowed_ports": [443],
-  "allow_broad_networks": false,
-  "expires_at": "2026-12-31T23:59:59Z",
-  "metadata": {
-    "engagement_type": "authorized_assessment",
-    "tenant_id": "example-tenant"
-  }
+  "expires_at": "REPLACE_WITH_END_DATE"
 }

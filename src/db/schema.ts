@@ -1,4 +1,5 @@
 import {
+  index,
   integer,
   jsonb,
   pgTable,
@@ -57,7 +58,9 @@ export const auditEntries = pgTable('audit_entries', {
   chainHash: text('chain_hash').notNull(),
   payload: jsonb('payload').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('audit_entries_seq_idx').on(table.seq),
+]);
 
 export const revokedPermitIds = pgTable(
   'revoked_permit_ids',

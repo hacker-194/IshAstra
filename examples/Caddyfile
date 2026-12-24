@@ -1,28 +1,16 @@
-# Example Caddy TLS reverse-proxy configuration for IshAstra
-# Replace ishastra.example.com with your authorized production domain.
-# Caddy automatically provisions and renews Let's Encrypt TLS certificates.
+{
+	admin off
+	auto_https disable_redirects
+}
 
-ishastra.example.com {
-    encode gzip zstd
+localhost:443 {
+	tls internal
 
-    header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        Referrer-Policy "strict-origin-when-cross-origin"
-        -Server
-    }
+	reverse_proxy ishastra:3000 {
+		health_uri /api/health
+		health_interval 15s
+		health_timeout 5s
+	}
 
-    request_body {
-        max_size 4MB
-    }
-
-    reverse_proxy 127.0.0.1:3000 {
-        health_uri /api/health
-        health_interval 15s
-        health_timeout 5s
-        header_up X-Forwarded-Proto {scheme}
-        header_up X-Forwarded-Host {host}
-        header_up X-Real-IP {remote_host}
-    }
+	encode gzip zstd
 }

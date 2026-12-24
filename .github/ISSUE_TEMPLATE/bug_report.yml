@@ -5,7 +5,7 @@ labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: "Thanks for reporting! Please fill out below."
+      value: "Please do not report vulnerabilities here. Use the private advisory form instead (see SECURITY.md)."
   - type: textarea
     id: description
     attributes:
@@ -38,19 +38,6 @@ body:
         - Documentation
         - Web Frontend
         - Deployment
-    validations:
-      required: true
-  - type: dropdown
-    id: security_impact
-    attributes:
-      label: Security Impact
-      description: Does this bug have security implications?
-      options:
-        - "None - No security impact"
-        - "Low - Information disclosure or minor bypass"
-        - "Medium - Authorization bypass, SSRF, or credential leak risk"
-        - "High - RCE, privilege escalation, or scope gate bypass"
-        - "Critical - Default-deny violation or audit chain tampering"
     validations:
       required: true
   - type: textarea

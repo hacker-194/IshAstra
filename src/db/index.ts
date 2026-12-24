@@ -1,5 +1,6 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import { sqlSslOptions } from '../../lib/config.js';
 import * as schema from './schema.ts';
 
 declare global {
@@ -22,11 +23,16 @@ const createPool = (): Pool => {
       user: process.env['SQL_USER'],
       password: process.env['SQL_PASSWORD'],
       database: process.env['SQL_DB_NAME'],
+      ssl: sqlSslOptions(),
       max: Math.max(5, Math.min(50, Number(process.env['SQL_POOL_MAX']) || 20)),
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,
     });
 
+    // Without a listener, a connection that breaks while it is in use would end the process. Its query fails anyway.
+    global._postgresPool.on('connect', (client) => client.on('error', (err) => {
+      console.error('[DB] Connection lost:', err?.message || err);
+    }));
     global._postgresPool.on('error', (err) => {
       if (err.message?.includes('Connection terminated unexpectedly')) {
         console.warn('[DB] Idle connection terminated by upstream server; pool will re-establish.');

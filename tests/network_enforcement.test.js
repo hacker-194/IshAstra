@@ -1,10 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { AsyncResource } from 'node:async_hooks';
+import { execFileSync } from 'node:child_process';
+import dns from 'node:dns/promises';
+import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
-import { spawnSync } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
 import { createScopedEgressProxy } from '../lib/egress_proxy.js';
 import { ADAPTER_LIST } from '../lib/adapters.js';
+import { withScopedNetworkPolicy } from '../lib/network_guard.js';
 import { runAdapterScan } from '../lib/scanner.js';
 
 function startLocalServer(handler) {
@@ -17,17 +24,16 @@ function startLocalServer(handler) {
   });
 }
 
-function sendRawConnect(proxyPort, authority) {
+/** The status of a request that a tool sends through a tunnel, like nuclei does for its raw requests. nuclei waits for ever when the answer has no header. */
+function sendThroughTunnel(proxyPort, authority, requestLine) {
   return new Promise((resolve, reject) => {
     const sock = net.connect({ host: '127.0.0.1', port: proxyPort }, () => {
       sock.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`);
     });
-    let data = '';
-    sock.on('data', (chunk) => {
-      data += chunk.toString('utf8');
-      sock.destroy();
-    });
-    sock.on('close', () => resolve(data));
+    let answers = '';
+    sock.once('data', () => sock.write(`${requestLine} HTTP/1.1\r\nHost: ${authority}\r\nConnection: close\r\n\r\n`));
+    sock.on('data', (chunk) => { answers += chunk; });
+    sock.on('close', () => resolve(Number(/^HTTP\/1\.1 200 Connection Established\r\n[\w-]+: .+\r\n\r\nHTTP\/1\.1 (\d+)/.exec(answers)?.[1])));
     sock.on('error', reject);
   });
 }
@@ -122,11 +128,10 @@ test('Network #3a: Scoped Egress Proxy enforces Scope Gate on HTTP, CONNECT tunn
     assert.equal(redirRes.status, 403);
     assert.match(redirRes.body, /SCOPE_GATE_REDIRECT_BLOCKED/);
 
-    // 4. CONNECT tunnel to forbidden port fails 403; CONNECT to allowed port succeeds 200
-    const connectDenied = await sendRawConnect(proxy.port, `127.0.0.1:${forbiddenPort}`);
-    assert.match(connectDenied, /^HTTP\/1\.1 403 Forbidden/);
-    const connectOk = await sendRawConnect(proxy.port, `127.0.0.1:${allowedSrv.port}`);
-    assert.match(connectOk, /^HTTP\/1\.1 200 Connection Established/);
+    // 4. The requests inside a tunnel are held to the same rules
+    assert.equal(await sendThroughTunnel(proxy.port, `127.0.0.1:${forbiddenPort}`, 'GET /secret'), 403);
+    assert.equal(await sendThroughTunnel(proxy.port, `127.0.0.1:${allowedSrv.port}`, 'GET /ok'), 200);
+    assert.equal(await sendThroughTunnel(proxy.port, `127.0.0.1:${allowedSrv.port}`, `GET ${forbiddenSrv.baseUrl}/secret`), 403);
 
     assert.equal(forbiddenHits.length, 0, 'Forbidden server must never receive a single connection');
     assert.ok(blocked.length >= 3);
@@ -178,10 +183,7 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
               }),
               (err) => err.code === 'SCOPE_GATE_SOCKET_BLOCKED',
             );
-            return {
-              run: { state: 'blocked', elapsed_ms: 1, detail: 'Plugin blocked at runtime socket/fetch boundary' },
-              findings: [],
-            };
+            return { state: 'blocked', detail: 'Plugin blocked at runtime socket/fetch boundary' };
           },
         },
       },
@@ -193,7 +195,7 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
     // External tool wiring: nmap must use -n + pinned IP; nuclei/nikto/sqlmap must receive proxy + disable redirects
     const extRes = await runAdapterScan(
       'web-full',
-      `${allowedSrv.baseUrl}/?id=1`,
+      `${allowedSrv.baseUrl}/shop/item?id=1`,
       ['nmap', 'nuclei', 'nikto', 'sqlmap'],
       ADAPTER_LIST,
       {
@@ -215,10 +217,12 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
 
     const nucleiCall = calls.find((c) => c.binary === 'nuclei');
     assert.ok(nucleiCall.args.includes('-dr'), 'nuclei must disable redirects (-dr)');
+    assert.equal(nucleiCall.args[nucleiCall.args.indexOf('-pt') + 1], 'http', 'the other template types connect without the proxy');
     assert.ok(nucleiCall.args.includes('-proxy'), 'nuclei must pass -proxy pointing to scoped egress proxy');
     assert.match(nucleiCall.extraEnv.HTTP_PROXY || '', /^http:\/\/127\.0\.0\.1:\d+$/);
 
     const niktoCall = calls.find((c) => c.binary === 'nikto');
+    for (const { args } of [nucleiCall, niktoCall]) assert.equal(args[1], `${allowedSrv.baseUrl}/`, 'files of the whole site are looked for, not of one page');
     assert.ok(niktoCall.args.includes('-useproxy'), 'nikto must use scoped egress proxy');
     assert.match(niktoCall.extraEnv.HTTP_PROXY || '', /^http:\/\/127\.0\.0\.1:\d+$/);
 
@@ -232,32 +236,100 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
   }
 });
 
-test('Network #4: Preloaded child plugin process is locked by ISHASTRA_NETWORK_POLICY_JSON', () => {
-  const forbiddenSrvPort = 59999;
-  const policy = JSON.stringify({
-    scopeDoc: { include: ['allowed.example.com'], exclude: [], allowed_ports: [443] },
-    allowLoopback: false,
+test('Network #4: code inside a scoped policy cannot fetch, resolve or connect outside the scope', async () => {
+  const policy = { scopeDoc: { include: ['allowed.example.com'], exclude: [], allowed_ports: [443] } };
+  await withScopedNetworkPolicy(policy, async () => {
+    const connect = (options) => new Promise((resolve, reject) => { net.connect(options, resolve).on('error', reject); });
+    await assert.rejects(fetch('http://127.0.0.1:59999/'), { code: 'SCOPE_GATE_FETCH_BLOCKED' });
+    await assert.rejects(dns.lookup('forbidden.example.net'), { code: 'SCOPE_GATE_DNS_BLOCKED' });
+    await assert.rejects(connect({ host: '127.0.0.1', port: 59999 }), { code: 'SCOPE_GATE_SOCKET_BLOCKED' });
+    await assert.rejects(connect({ path: '/run/docker.sock' }), { code: 'SCOPE_GATE_SOCKET_BLOCKED' });
   });
-  const script = `
-    import net from 'node:net';
-    import dns from 'node:dns/promises';
-    let blocked = 0;
-    try { await fetch('http://127.0.0.1:${forbiddenSrvPort}/'); } catch (e) { if (e.code === 'SCOPE_GATE_FETCH_BLOCKED') blocked++; }
-    try { await dns.lookup('forbidden.evil.internal'); } catch (e) { if (e.code === 'SCOPE_GATE_DNS_BLOCKED') blocked++; }
-    try {
-      await new Promise((res, rej) => {
-        const s = net.connect({ host: '127.0.0.1', port: ${forbiddenSrvPort} }, () => res());
-        s.on('error', rej);
+});
+
+test('Network #5: external tools send only approved methods, also to an HTTPS host', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ishastra-tls-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const [key, cert] = ['key.pem', 'cert.pem'].map((name) => path.join(dir, name));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=app.test', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+  const outside = new AsyncResource('external tool'); // a real tool is another process, which has no policy
+
+  for (const protocol of ['http', 'https']) {
+    const seen = [];
+    const answer = (req, res) => { seen.push(`${req.method} ${req.headers.host} ${req.url}`); res.end('ok'); };
+    const server = protocol === 'http' ? http.createServer(answer) : https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, answer);
+    await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    t.after(() => { server.close(); server.closeAllConnections(); });
+    const { port } = server.address();
+
+    const scan = async (methods, use) => {
+      const answers = [];
+      const { runs, findings } = await runAdapterScan('web-full', `${protocol}://app.test:${port}/`, ['nuclei'], ADAPTER_LIST, {
+        scopeDoc: { include: ['app.test'], exclude: [], allowed_ports: [port], ...(methods && { methods }) },
+        allowLoopback: true,
+        dnsLookup: async () => [{ address: '127.0.0.1', family: 4 }],
+        isBinaryAvailable: async () => true,
+        runBinary: async (_binary, args) => {
+          const [target, proxy] = ['-u', '-proxy'].map((name) => new URL(args[args.indexOf(name) + 1]));
+          answers.push(await outside.runInAsyncScope(use, null, Number(proxy.port), target.href));
+          return { error: null, stdout: JSON.stringify({ info: { name: 'Example', severity: 'low' }, 'template-id': 'x', 'matched-at': `${target.href}page` }), stderr: '' };
+        },
       });
-    } catch (e) {
-      if (e.code === 'SCOPE_GATE_SOCKET_BLOCKED') blocked++;
-    }
-    if (blocked !== 3) process.exit(2);
-  `;
-  const run = spawnSync(
-    process.execPath,
-    ['--import', './lib/network_guard_preload.mjs', '--input-type=module', '-e', script],
-    { env: { ...process.env, ISHASTRA_NETWORK_POLICY_JSON: policy }, encoding: 'utf8' },
-  );
-  assert.equal(run.status, 0, `Preloaded child process failed: stderr=${run.stderr}`);
+      return { run: runs.nuclei, answer: answers[0], findings };
+    };
+    const send = (method) => (proxyPort, target) => new Promise((resolve, reject) => {
+      http.request({ host: '127.0.0.1', port: proxyPort, path: target, method, agent: false }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject).end();
+    });
+
+    const allowed = await scan(['GET', 'POST'], send('POST'));
+    assert.equal(allowed.answer, 200, protocol);
+    assert.match(allowed.findings[0].evidence, new RegExp(`${protocol}://app\\.test:${port}/page`), 'the real address is reported');
+    assert.equal((await scan(['GET', 'POST'], send('DELETE'))).answer, 403, protocol);
+    assert.equal((await scan(['GET', 'POST', 'DELETE'], send('DELETE'))).answer, 200, protocol);
+    assert.equal((await scan(null, send('OPTIONS'))).answer, 200, protocol);
+    for (const method of ['PUT', 'DELETE', 'PATCH']) assert.equal((await scan(null, send(method))).answer, 403, `${protocol} ${method} without an approval`);
+    const tunnel = (line) => scan(null, (proxyPort) => sendThroughTunnel(proxyPort, `app.test:${port}`, line));
+    assert.equal((await tunnel('DELETE /')).answer, 403, `${protocol} in a tunnel`);
+    assert.equal((await tunnel('HEAD /')).answer, 200, `${protocol} in a tunnel`);
+    assert.deepEqual(seen, ['POST', 'DELETE', 'OPTIONS', 'HEAD'].map((method) => `${method} app.test:${port} /`));
+
+    // Checks for path traversal are worthless when the proxy tidies their paths
+    seen.length = 0;
+    const odd = ['/cgi-bin/.%2e/%2e%2e/etc/passwd?a=../b', '//static../x', '/a/../../b;c'];
+    for (const address of odd) await scan(null, (proxyPort, target) => send('GET')(proxyPort, target.slice(0, -1) + address));
+    for (const address of odd) await tunnel(`GET ${address}`);
+    assert.deepEqual(seen, [...odd, ...odd].map((address) => `GET app.test:${port} ${address}`));
+
+    const readOnly = await scan(['GET', 'HEAD'], send('GET'));
+    assert.equal(readOnly.run.state, 'blocked');
+    assert.equal(readOnly.answer, undefined, 'a program that also sends POST does not start');
+  }
+});
+
+test('Network #6: no request of a tool and no answer of a target can stop the server', async (t) => {
+  const answers = {
+    '/status': 'HTTP/1.1 099 Odd\r\nContent-Length: 2\r\n\r\nok',
+    '/trailer': 'HTTP/1.1 200 OK\r\nTrailer: x\r\nContent-Length: 2\r\n\r\nok',
+    '/garbage': '\0\0\0',
+    '/nothing': '',
+    '/fine': 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok',
+  };
+  const target = net.createServer((socket) => {
+    socket.on('error', () => {});
+    socket.once('data', (request) => socket.end(answers[String(request).split(' ')[1]]));
+  });
+  await new Promise((resolve) => { target.listen(0, '127.0.0.1', resolve); });
+  const { port } = target.address();
+  const proxy = await createScopedEgressProxy({ scopeDoc: { include: ['127.0.0.1'], exclude: [], allowed_ports: [port] }, allowLoopback: true });
+  t.after(async () => { await proxy.close(); target.close(); });
+  const ask = (requestPath) => new Promise((resolve, reject) => {
+    let answer = '';
+    const socket = net.connect(proxy.port, '127.0.0.1', () => socket.write(`GET http://127.0.0.1:${port}${requestPath} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`));
+    socket.on('data', (chunk) => { answer += chunk; });
+    socket.on('close', () => resolve(Number(answer.slice(9, 12))));
+    socket.on('error', reject);
+  });
+  for (const odd of ['/status', '/trailer', '/garbage', '/nothing']) assert.equal(await ask(odd), 502, odd);
+  assert.ok([400, 502].includes(await ask('/a\tb')));
+  assert.equal(await ask('/fine'), 200);
 });

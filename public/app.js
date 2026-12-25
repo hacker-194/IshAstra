@@ -182,7 +182,7 @@ const VIEWS = {
           </td>
         </tr>`, 'No assessments. Define the scope, then start the first one.', total);
       for (const job of items.filter((j) => !isActive(j) && activeJobs.delete(j.id))) {
-        if (job.retest_of) showToast(job.verdict, job.fixed?.length ? 'success' : 'warning');
+        if (job.retest_of) showToast(job.verdict, job.fixed?.some((f) => f.fingerprint === job.retest_of) ? 'success' : 'warning');
         else showToast(`${job.target}: ${job.state}`, job.state === 'completed' ? 'success' : 'warning');
       }
       const active = items.filter(isActive);

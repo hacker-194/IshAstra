@@ -322,6 +322,8 @@ code {
 .form-error:empty,
 .check-result:empty { display: none; }
 
+.check-result:not(:empty) + .card { margin-top: var(--space-3); }
+
 .form-hint {
   font-size: var(--text-xs);
   color: var(--text-tertiary);

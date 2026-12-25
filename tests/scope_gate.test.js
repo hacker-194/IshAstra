@@ -106,7 +106,7 @@ test('names and addresses match however they are written', () => {
 });
 
 test('narrowing twice keeps every earlier limit, also for name lookups', () => {
-  const workspace = { include: ['*.example.test'], allowed_ports: [443, 8443] };
+  const workspace = { program: 'Contract 12', include: ['*.example.test'], allowed_ports: [443, 8443] };
   const policy = narrowScopeWithPolicy(workspace, { include: ['app.example.test', 'app.other.test'], allowed_ports: [443] });
   const approval = narrowScopeWithPolicy(policy.scopeDoc, { include: ['app.example.test', 'api.example.test', 'app.other.test'] });
   const reachable = (host) => isHostAllowedInScope(host, approval.scopeDoc).allowed;
@@ -114,6 +114,7 @@ test('narrowing twice keeps every earlier limit, also for name lookups', () => {
   assert.equal(reachable('api.example.test'), false, 'the policy does not name it');
   assert.equal(reachable('app.other.test'), false, 'the workspace scope does not name it');
   assert.equal(checkScopeGate('https://app.example.test:8443/', approval.scopeDoc).allowed, false);
+  assert.equal(approval.scopeDoc.program, 'Contract 12', 'a proof of fix names the scope');
 });
 
 test('a target address may not carry a user name or password', () => {

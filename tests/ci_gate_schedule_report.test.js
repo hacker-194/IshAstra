@@ -16,7 +16,8 @@ test('Executive report scoring and HTML XSS escaping', () => {
     { fingerprint: 'fp2', title: 'Fixed Critical', severity: 'critical', status: 'resolved', asset: 'https://example.com', cwe: 'CWE-89' },
   ];
   assert.equal(computeExecutiveScore(findingsList, true, true), 100);
-  assert.equal(computeExecutiveScore([{ severity: 'critical', status: 'open' }], false, false), 85);
+  const scoreOf = (...severities) => computeExecutiveScore(severities.map((severity) => ({ severity, status: 'open' })), true, true);
+  assert.deepEqual([scoreOf('critical'), scoreOf('high'), scoreOf('medium')], [49, 69, 100], 'the score agrees with the rating beside it');
 
   const report = buildExecutiveReportData({
     tenantId: 'tenant<script>alert(1)</script>',

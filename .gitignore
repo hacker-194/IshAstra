@@ -30,3 +30,9 @@ coverage/
 .idea/
 .vscode/
 .DS_Store
+
+# Local AI coding tools
+.claude/
+.claude-flow/
+.mcp.json
+skills-lock.json

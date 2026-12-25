@@ -903,87 +903,67 @@ body:not([data-admin]) [data-admin-only] { display: none; }
 .sign-in h1 { font-size: 1.75rem; }
 .sign-in .btn { width: 100%; }
 
-/* The sign-in page is an open passport: the cover, always dark, and a page with the form */
-.sign-in-spread {
+body[data-access="out"] main { overflow: clip; }
+
+.sign-in-page {
+  position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  width: min(980px, 100% - 2 * var(--space-4));
-  min-height: 600px;
-  margin: auto;
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-xl);
+  justify-items: center;
+  gap: var(--space-3);
+  width: min(420px, 100% - 2 * var(--space-4));
+  margin: clamp(0px, 14vh - 24px, 160px) auto auto; /* not centred: the card would move when the key form opens */
+  padding-block: var(--space-10);
+  text-align: center;
   animation: fadeIn 320ms var(--ease-expo);
 }
 
-.sign-in-cover {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  padding: var(--space-10);
-  color: var(--text-primary);
-  background: radial-gradient(circle at 50% 36%, var(--bg-hover), var(--bg-canvas) 78%);
-}
-
-.sign-in-cover::after {
+/* The engraving of the seal, only around the card */
+.sign-in-page::before {
   content: "";
   position: absolute;
-  inset: var(--space-4);
-  border: 1px solid var(--brand-gold-dim);
-  border-radius: var(--radius-md);
-  pointer-events: none;
+  z-index: -1;
+  top: 205px; /* the middle of the card */
+  left: 50%;
+  width: 1040px;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  background: url("seal.svg") center / contain no-repeat;
+  mask-image: radial-gradient(closest-side, transparent 34%, #000 58%, transparent 98%);
+  opacity: 0.3;
 }
 
-.sign-in-cover img { width: min(100%, 320px); height: auto; margin: auto; }
-.cover-title { font-family: var(--font-display); font-size: 1.75rem; line-height: 1.25; text-wrap: balance; }
-.cover-text { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); }
-
-.sign-in-spread .card-body {
-  align-content: center;
-  gap: var(--space-5);
-  padding: var(--space-10);
-  background: linear-gradient(90deg, var(--bg-hover), transparent 28px); /* the fold */
+.sign-in-page .card {
+  display: grid;
+  width: 100%;
+  padding: var(--space-10) var(--space-8) var(--space-6);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
 }
 
-.sign-in-spread h1 { font-size: 2rem; line-height: 1.2; }
-.sign-in-spread .card-subtitle { margin-top: var(--space-2); font-size: var(--text-sm); }
-.sign-in-spread :is(.btn, .input) { min-height: 44px; }
+.sign-in-mark { margin: 0 auto var(--space-5); color: var(--action-primary); }
+.sign-in-page h1 { font-size: 1.75rem; line-height: 1.2; text-wrap: balance; }
+.sign-in-page .card-subtitle { margin: var(--space-2) 0 var(--space-6); font-size: var(--text-sm); }
+.sign-in-page .form-error { margin-bottom: var(--space-4); }
+.sign-in-page .btn { width: 100%; min-height: 48px; }
+.sign-in-page .input { min-height: 44px; }
 
-.sign-in-or { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-xs); color: var(--text-tertiary); }
-.sign-in-or::before, .sign-in-or::after { content: ""; flex: 1; border-top: 1px solid var(--border-subtle); }
-#btn-google-sign-in[hidden] + .sign-in-or { display: none; }
+#sign-in-key { margin-top: var(--space-3); }
+#sign-in-key form { padding-block: var(--space-3) var(--space-2); text-align: left; }
+#btn-google-sign-in[hidden] + #sign-in-key > summary { display: none; }
 
-.sign-in-verify {
-  justify-self: start;
-  padding-block: var(--space-2);
+#sign-in-key > summary, .sign-in-verify {
+  padding: var(--space-3);
   font-size: var(--text-sm);
   color: var(--text-secondary);
-  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
-.sign-in-verify:hover { color: var(--text-primary); }
-
-@media (max-width: 860px), (max-height: 700px) {
-  .sign-in-spread { min-height: 0; margin-block: var(--space-4); }
-}
-
-@media (max-width: 860px) {
-  .sign-in-spread { grid-template-columns: 1fr; width: min(480px, 100% - 2 * var(--space-4)); }
-  .sign-in-cover { overflow: hidden; justify-content: center; min-height: 128px; padding: var(--space-5); }
-
-  .sign-in-cover img {
-    position: absolute;
-    top: 50%;
-    right: -56px;
-    width: 240px;
-    transform: translateY(-50%);
-    mask-image: linear-gradient(90deg, transparent 8%, #000 42%); /* no lines behind the title */
-  }
-
-  .sign-in-cover::after, .cover-text { display: none; }
-  .cover-title { max-width: 9em; font-size: 1.375rem; }
-  .sign-in-spread .card-body { padding: var(--space-6) var(--space-5); background: none; }
-}
+#sign-in-key > summary { list-style: none; border-radius: var(--radius-md); }
+#sign-in-key > summary::-webkit-details-marker { display: none; }
+#sign-in-key > summary:hover, .sign-in-verify:hover { color: var(--text-primary); }
+.sign-in-note { margin-top: var(--space-4); font-size: var(--text-sm); color: var(--text-secondary); text-wrap: balance; }
+.sign-in-verify { text-underline-offset: 3px; }
 
 .sidebar-overlay {
   display: none;

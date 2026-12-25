@@ -502,6 +502,7 @@ async function refreshAccess() {
   document.body.toggleAttribute('data-admin', Boolean(overview?.is_admin));
   setText('sign-in-problem', problem);
   byId('btn-google-sign-in').hidden = !isGoogleAvailable();
+  if (!isGoogleAvailable()) byId('sign-in-key').open = true; // the only way in
   if (!overview) return;
   setText('account-name', user ? user.displayName || user.email : apiKey ? 'API key' : 'No sign-in');
   setText('account-workspace', `${overview.tenant_id} · ${overview.tier}`);

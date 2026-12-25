@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
+import { loadLocalQueueSnapshot } from '../lib/job_queue.js';
 import { freePort } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -57,6 +58,23 @@ async function bootServer(extraEnv = {}) {
   assert.equal(healthy, true, 'Server must start and become healthy');
   return { child, baseUrl, apiKey };
 }
+
+test('a queue file in the shared temporary folder counts only when nobody else can have written it', () => {
+  const name = `ishastra-planted-${process.pid}.json`;
+  const planted = path.join(os.tmpdir(), name);
+  const load = () => loadLocalQueueSnapshot(path.join(os.tmpdir(), 'no-such-folder', name)).scopes;
+  try {
+    fs.writeFileSync(planted, JSON.stringify({ scopes: { admin: { doc: { include: ['*.example.test'] } } } }), { mode: 0o600 });
+    assert.deepEqual(Object.keys(load()), ['admin']);
+    fs.chmodSync(planted, 0o666);
+    assert.deepEqual(load(), {}, 'others may write to it');
+    fs.rmSync(planted);
+    fs.symlinkSync('/etc/hostname', planted);
+    assert.deepEqual(load(), {}, 'a link to a file of somebody else');
+  } finally {
+    fs.rmSync(planted, { force: true });
+  }
+});
 
 test('Job Queue #4: Queued/in-flight jobs survive SIGKILL restart and finish automatically without manual re-submit', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ishastra-q-'));

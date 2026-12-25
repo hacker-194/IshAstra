@@ -10,11 +10,15 @@ import { boot, startTarget } from './helpers/server.js';
 
 // A site whose Git folder is public until somebody fixes it
 async function setUp(t) {
-  const site = { exposed: true, status: 200 };
+  const site = { exposed: true, status: 200, protected: false };
   const target = await startTarget(t, (req, res) => {
+    if (site.protected && req.url !== '/') {
+      res.writeHead(403, { 'x-vercel-mitigated': 'challenge' });
+      return res.end('Vercel Security Checkpoint');
+    }
     const leak = site.exposed && req.url === '/.git/HEAD';
     res.writeHead(leak || req.url === '/' ? site.status : 404, { 'content-type': 'text/plain' });
-    res.end(leak ? 'ref: refs/heads/main\n' : 'hello');
+    return res.end(leak ? 'ref: refs/heads/main\n' : 'hello');
   });
   const server = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
   await server.api('POST', '/api/scope', { program: 'Contract 12', include: ['127.0.0.1'], allowed_ports: [target.port] });
@@ -143,4 +147,18 @@ test('anybody can check a proof of fix with the public key, and a changed or for
   await scan();
   const later = await verify(proof);
   assert.deepEqual([later.valid, later.still_fixed], [true, false], 'the holder of an old proof learns that the problem is back');
+});
+
+test('a robot check that starts during the scan is no answer of the site, and proves no fix', async (t) => {
+  const { api, site, scan, leakOf } = await setUp(t);
+  const { fingerprint } = leakOf(await scan());
+  site.protected = true; // the file is still public for everybody else
+  const job = await scan();
+  assert.equal(job.state, 'partial');
+  const { state, detail } = job.coverage.adapters.find((run) => run.adapter === 'ishastra-git-exposure');
+  assert.equal(state, 'unreachable');
+  assert.match(detail, /Vercel anti-bot challenge/);
+  const { json: finding } = await api('GET', `/api/findings/${fingerprint}`);
+  assert.equal(finding.status, 'open');
+  assert.equal(finding.fix, null);
 });

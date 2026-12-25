@@ -71,6 +71,8 @@
 
 ### Fixed
 
+- When the robot check of a website (Vercel, Cloudflare, AWS WAF) started in the middle of a scan, its pages counted as answers of the site. A scan could report "0 found", and **Check the fix** could confirm a fix, without having seen the site. Such a check is now incomplete, and the finding stays open.
+- The score in the executive report could be 100 with an open medium finding, because the second factor and the audit log added points. Now only open findings count.
 - On a connection that loses packets, such as a busy Wi-Fi, many scans ended as partial. A scan now looks up each name once instead of for every request, and asks again when half of the time limit is over without an answer. The time limits are the same.
 - Without a database, the server accepted a queue file in the shared temporary folder from any user of the computer, with the scopes in it. It now accepts only a file that nobody else can write.
 - A proof of fix names the scope also when a policy or a customer's approval limited the scan.

@@ -45,6 +45,7 @@
 - An evidence bundle names the country of the chosen framework. It used to say Nepal for all of them. An unknown `framework_id` answers 404.
 - Incident report drafts have the number `DRAFT-…` instead of `NRB-INC-…`.
 - The dashboard was rebuilt. It shows only what the server knows, works on phones and with the keyboard, and has a dark theme.
+- The sign-in page has a new design, and a link to the page that checks a proof of fix.
 - Reports, controls and passports use only current evidence of the own workspace. An unproven control says what it still needs.
 - A Trust Passport separates the controls IshAstra checks itself (scope and a recent assessment) from the controls the organization reports.
 - Withdrawing a scope, a policy or an approval stops running scans.

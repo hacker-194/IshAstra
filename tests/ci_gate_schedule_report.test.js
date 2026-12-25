@@ -15,9 +15,9 @@ test('Executive report scoring and HTML XSS escaping', () => {
     { fingerprint: 'fp1', title: 'Missing HSTS', severity: 'medium', status: 'open', asset: 'https://example.com', cwe: 'CWE-319' },
     { fingerprint: 'fp2', title: 'Fixed Critical', severity: 'critical', status: 'resolved', asset: 'https://example.com', cwe: 'CWE-89' },
   ];
-  assert.equal(computeExecutiveScore(findingsList, true, true), 100);
-  const scoreOf = (...severities) => computeExecutiveScore(severities.map((severity) => ({ severity, status: 'open' })), true, true);
-  assert.deepEqual([scoreOf('critical'), scoreOf('high'), scoreOf('medium')], [49, 69, 100], 'the score agrees with the rating beside it');
+  assert.equal(computeExecutiveScore(findingsList), 96, 'a resolved finding does not count, and nothing makes up for an open one');
+  const scoreOf = (...severities) => computeExecutiveScore(severities.map((severity) => ({ severity, status: 'open' })));
+  assert.deepEqual([scoreOf('critical'), scoreOf('high'), scoreOf('medium'), scoreOf('low'), scoreOf()], [49, 69, 96, 99, 100], 'the score agrees with the rating beside it');
 
   const report = buildExecutiveReportData({
     tenantId: 'tenant<script>alert(1)</script>',
@@ -36,6 +36,7 @@ test('Executive report scoring and HTML XSS escaping', () => {
     version: '4.0.2',
     signFn: () => 'deadbeef'.repeat(8),
   });
+  assert.equal(report.posture.score, 96, 'a second factor and an intact audit log do not hide an open finding');
 
   const html = renderExecutiveReportHtml(report);
   assert.ok(!html.includes('<script>alert(1)</script>'));

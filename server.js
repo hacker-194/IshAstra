@@ -23,7 +23,7 @@ import {
   readTarget,
 } from './lib/scope_gate.js';
 import { canonicalTarget, isOpenFinding, recordFinding } from './lib/findings.js';
-import { runSafeHeaderProbe, validateExternalUrl } from './lib/ssrf_guard.js';
+import { createScanLookup, runSafeHeaderProbe, validateExternalUrl } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -1153,6 +1153,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     });
   };
 
+  const dnsLookup = createScanLookup();
   let httpProbe = null;
   let scan = { runs: {}, findings: [] };
   if (!signal.aborted && adapterIds.includes('ishastra-http') && validateExternalUrl(targetClean, { allowLoopback }).valid) {
@@ -1162,6 +1163,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
       scopeDoc,
       followRedirects: true,
       signal,
+      dnsLookup,
     });
   }
   if (httpProbe?.mode === 'challenge_blocked') {
@@ -1174,7 +1176,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
       };
     }
   } else if (!signal.aborted) {
-    scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, { scopeDoc, allowLoopback, onBlocked, signal });
+    scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, { scopeDoc, allowLoopback, onBlocked, signal, dnsLookup });
   }
 
   const latest = jobs.get(jobId);

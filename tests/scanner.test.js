@@ -9,7 +9,8 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns, findingsFromProbe } from '../lib/adapters.js';
 import { runAdapterScan } from '../lib/scanner.js';
-import { runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
+import { createScanLookup, resolvePublicTarget, runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
+import { freePort, startTarget } from './helpers/server.js';
 
 const PUBLIC_DNS = async () => [{ address: '93.184.216.34', family: 4 }];
 
@@ -208,6 +209,44 @@ test('runSafeHttpGet blocks private hosts before using fetch', async () => {
   });
   assert.equal(res.blocked, true);
   assert.equal(called, false);
+});
+
+test('a lost connection is asked again within the same time limit, a refused one is not', async (t) => {
+  let requests = 0;
+  let ignored = 1; // requests that never get an answer
+  const target = await startTarget(t, (_req, res) => { requests += 1; if (requests > ignored) res.end('hello'); });
+  const get = async (url) => {
+    requests = 0;
+    const started = Date.now();
+    const { ok, body, reason } = await guardHttpGet(url, { allowLoopback: true, timeoutMs: 1000 });
+    return { ok, body, reason, ms: Date.now() - started };
+  };
+  const recovered = await get(target.url);
+  assert.deepEqual([recovered.ok, recovered.body, requests], [true, 'hello', 2]);
+
+  ignored = Infinity;
+  const silent = await get(target.url);
+  assert.deepEqual([silent.ok, silent.reason, requests], [false, 'no answer in time', 2]);
+  assert.ok(silent.ms < 1400, `the second request got no time of its own (${silent.ms} ms)`);
+
+  ignored = 0;
+  assert.deepEqual([(await get(target.url)).ok, requests], [true, 1], 'an answer in time is not asked for twice');
+  const refused = await get(`http://127.0.0.1:${await freePort()}/`);
+  assert.equal(refused.reason, 'connection refused');
+  assert.ok(refused.ms < 400, `a refusal is final (${refused.ms} ms)`);
+});
+
+test('a scan looks up a name once, repeats a lookup that failed for the moment, and still checks every address', async () => {
+  const problem = (code) => Object.assign(new Error(code), { code });
+  const answers = [problem('EAI_AGAIN'), [{ address: '93.184.216.34', family: 4 }], problem('ENOTFOUND')];
+  let asked = 0;
+  const dnsLookup = createScanLookup(async () => { const answer = answers[asked++]; if (answer instanceof Error) throw answer; return answer; });
+  const find = (host, scopeDoc) => resolvePublicTarget(`https://${host}/`, { dnsLookup, scopeDoc });
+  assert.deepEqual([(await find('a.example.test')).ips, asked], [['93.184.216.34'], 2]);
+  assert.deepEqual([(await find('a.example.test')).ok, asked], [true, 2]);
+  assert.equal((await find('a.example.test', { exclude: ['93.184.216.34'] })).blocked, true, 'an address that was excluded meanwhile');
+  assert.match((await find('b.example.test')).reason, /ENOTFOUND/);
+  assert.equal(asked, 3, 'a name that does not exist is not asked for again');
 });
 
 test('evaluateAdapterRuns marks live scanner results and keeps partial when a check is missing', () => {

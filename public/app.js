@@ -236,6 +236,42 @@ const VIEWS = {
     return () => showScope(scope);
   },
 
+  async approvals() {
+    const [data, domains] = await Promise.all([apiFetch('/api/approvals'), apiFetch('/api/domains')]);
+    return () => {
+      approvals = new Map(data.items.map((a) => [a.id, a]));
+      dnsValues = new Map(domains.items.map((d) => [d.id, d.txt_value]));
+      setText('approvals-rule', data.enforcement_enabled
+        ? 'This installation refuses every scan without a valid approval.'
+        : 'This installation records approvals, but also scans without one. The setting ISHASTRA_REQUIRE_APPROVAL=1 changes that.');
+      fillTable('approvals-rows', data.items, (a) => html`
+        <tr>
+          <td class="cell-wrap">${a.approver_name || a.approver_email}${a.approver_name ? html`<div class="cell-note">${a.approver_email}</div>` : ''}</td>
+          <td class="cell-wrap">${a.targets.join(', ')}<div class="cell-note">${approvalLimits(a)}</div></td>
+          <td>${dayAndBs(Date.parse(a.expires_at) / 1000)}</td>
+          <td class="cell-wrap">${approvalStatus(a)}</td>
+          <td class="cell-actions">
+            ${a.status === 'pending' && isUsable(a) ? rowButton('approve', a.id, 'Approve', 'btn-secondary') : ''}
+            ${a.status === 'pending' ? rowButton('reject', a.id, 'Reject') : ''}
+            ${a.status === 'approved' && !a.expired ? rowButton('revoke', a.id, 'Revoke') : ''}
+          </td>
+        </tr>`, 'No approvals yet. Request the first one below.');
+      fillTable('domains-rows', domains.items, (d) => {
+        const waiting = d.status === 'pending' && d.expires_at * 1000 > Date.now();
+        return html`
+        <tr>
+          <td class="cell-wrap">${d.domain}</td>
+          <td class="cell-wrap"><code>${d.txt_host}</code><div class="cell-note"><code>${d.txt_value}</code></div></td>
+          <td>${d.verified_at ? html`${badge('Proven', 'severity-low')}<div class="cell-note">on ${formatDate(d.verified_at)}</div>` : badge(waiting ? 'Waiting for the record' : 'Expired')}</td>
+          <td class="cell-actions">
+            ${waiting ? rowButton('verify', d.id, 'Check now', 'btn-secondary') : ''}
+            ${waiting ? rowButton('copy', d.id, 'Copy value') : ''}
+          </td>
+        </tr>`;
+      }, 'No domains yet.');
+    };
+  },
+
   async policies() {
     const { items } = await apiFetch('/api/policies');
     return () => fillTable('policies-rows', items, (p) => html`
@@ -719,6 +755,83 @@ onSubmit('scope-form', async () => {
 onSubmit('scope-check-form', async () => {
   const { allowed, reason } = await send('POST', '/api/scope/check', { target: fieldValue('scope-check-url') });
   byId('scope-check-result').innerHTML = html`${allowed ? badge('In scope', 'severity-low') : badge('Out of scope', 'severity-high')} ${reason}`;
+});
+
+// ---- Customer approvals and domains
+
+let approvals = new Map();
+let dnsValues = new Map();
+
+// The server compares every approval with the scope of now.
+const isUsable = (a) => a.scope_matches_current && !a.expired;
+const approvalLimits = (a) => [
+  a.exclude.length && `without ${a.exclude.join(', ')}`, `ports ${a.allowed_ports.join(', ')}`, a.methods.join(', '),
+].filter(Boolean).join(' · ');
+
+function approvalStatus(a) {
+  const note = (line) => (line ? html`<div class="cell-note">${line}</div>` : '');
+  if (a.status === 'revoked') return html`${badge('Revoked')}${note(`by ${a.revoked_by} on ${formatDate(a.revoked_at)}`)}`;
+  if (a.status === 'rejected') return html`${badge('Rejected')}${note(`by ${a.decided_by} on ${formatDate(a.decided_at)}`)}${note(a.decision_note)}`;
+  if (a.expired) return badge('Expired');
+  if (!a.scope_matches_current) return html`${badge('Not valid', 'severity-medium')}${note('The scope was changed. Request a new approval.')}`;
+  if (a.status === 'pending') return html`${badge('Waiting', 'tag-info')}${note(`requested by ${a.requester_name}`)}${note(a.justification)}`;
+  return html`${badge('Approved', 'severity-low')}${note(`by ${a.decided_by} on ${formatDate(a.decided_at)}`)}${note(a.decision_note)}`;
+}
+
+onSubmit('approval-form', async () => {
+  const hosts = textLines('approval-hosts');
+  await send('POST', '/api/approvals', {
+    approver_email: fieldValue('approval-email'),
+    approver_name: fieldValue('approval-name'),
+    expires_at: new Date(fieldValue('approval-expires')).toISOString(),
+    targets: hosts.length ? hosts : undefined,
+    justification: fieldValue('approval-reason'),
+    methods: isChecked('approval-post') ? ['GET', 'HEAD', 'POST'] : undefined,
+  });
+  byId('approval-form').reset();
+  showToast('Approval requested', 'success');
+  await loadView();
+});
+
+async function decide(id, decision) {
+  const approval = approvals.get(id);
+  setText('decision-title', `${text(decision)} this test?`);
+  setText('decision-ok', text(decision));
+  byId('decision-facts').innerHTML = html`
+    <dt>Requested by</dt><dd class="cell-wrap">${approval.requester_name}</dd>
+    <dt>Hosts</dt><dd class="cell-wrap">${approval.targets.join(', ')}</dd>
+    <dt>Limits</dt><dd class="cell-wrap">${approvalLimits(approval)}</dd>
+    <dt>Valid until</dt><dd>${withNepaliDate(Date.parse(approval.expires_at) / 1000)}</dd>`;
+  if (!await askInDialog('modal-decision')) return;
+  await send('POST', `/api/approvals/${id}/decide`, { decision, note: fieldValue('decision-note') });
+  showToast(decision === 'approve' ? 'Approved' : 'Rejected', 'success');
+  await loadView();
+}
+
+onRowButton('approvals-rows', {
+  approve: (id) => decide(id, 'approve'),
+  reject: (id) => decide(id, 'reject'),
+  async revoke(id) {
+    if (!await confirmed('Revoke this approval?', 'Where scans need an approval, those that rely on this one stop at once. This cannot be undone.', 'Revoke')) return;
+    await send('POST', `/api/approvals/${id}/revoke`);
+    showToast('Approval revoked', 'success');
+    await loadView();
+  },
+});
+
+onSubmit('domain-form', async () => {
+  await send('POST', '/api/domains/challenge', { domain: fieldValue('domain-name') });
+  byId('domain-form').reset();
+  await loadView();
+});
+
+onRowButton('domains-rows', {
+  copy: (id) => copy(dnsValues.get(id)),
+  async verify(id) {
+    await send('POST', `/api/domains/${id}/verify`);
+    showToast('The domain is proven', 'success');
+    await loadView();
+  },
 });
 
 // ---- Policies

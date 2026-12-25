@@ -11,7 +11,7 @@ import {
   COMPLIANCE_FRAMEWORKS,
   evaluateFrameworkCoverage,
 } from './lib/compliance.js';
-import { verifyMfaCode } from './lib/mfa.js';
+import { hasUnsealedSecret, openMfaState, sealMfaState, verifyMfaCode } from './lib/mfa.js';
 import {
   checkScopeGate,
   getAllowedPorts,
@@ -220,6 +220,13 @@ class DbMap extends Map {
   setRaw(key, value) {
     return super.set(key, value);
   }
+  // How a value looks in the database. Collections with secrets replace both.
+  toRow(_key, value) {
+    return value;
+  }
+  fromRow(_key, data) {
+    return data;
+  }
   _change(applyInMemory, writeToDb) {
     changesDuringReload?.push(applyInMemory);
     if (dbActive) trackDbWrite(this._inOrder(writeToDb));
@@ -228,7 +235,7 @@ class DbMap extends Map {
   set(key, value) {
     this._change(
       () => super.set(key, value),
-      () => upsertRecord(this._collection, String(key), value, { tenantId: value?.tenant_id || DEFAULT_TENANT_ID }),
+      () => upsertRecord(this._collection, String(key), this.toRow(String(key), value), { tenantId: value?.tenant_id || DEFAULT_TENANT_ID }),
     );
     return this;
   }
@@ -285,7 +292,15 @@ const scheduleSettings = {
   last_summary: null,
 };
 
-const mfaStates = new DbMap('mfa_states');
+class MfaStates extends DbMap {
+  toRow(tenantId, state) {
+    return sealMfaState(state, tenantId, AUDIT_HMAC_KEY);
+  }
+  fromRow(tenantId, data) {
+    return openMfaState(data, tenantId, AUDIT_HMAC_KEY);
+  }
+}
+const mfaStates = new MfaStates('mfa_states');
 const emptyMfaState = () => ({
   enabled: false,
   pending_secret: null,
@@ -293,6 +308,7 @@ const emptyMfaState = () => ({
   recovery_codes_hashed: [],
   enrolled_at: null,
   last_verified_at: null,
+  last_code_step: 0,
 });
 function getMfaState(tenantId = DEFAULT_TENANT_ID) {
   const key = tenantId || DEFAULT_TENANT_ID;
@@ -328,7 +344,7 @@ const errorMonitor = createErrorMonitor({
 });
 
 const QUEUE_FILE_PATH = dbActive ? null : resolveQueueFilePath();
-const runningJobs = new Map(); // job id -> { controller, scopeDoc } of the scans of this instance
+const runningJobs = new Map(); // job id -> { controller, scopeDoc, scanned } of the scans of this instance
 
 function evictOldestAuditEntryIfNeeded() {
   while (auditLogs.length > AUDIT_MEMORY_LIMIT) {
@@ -457,6 +473,7 @@ async function reloadAuditLog() {
 async function hydrateWorkspaceSnapshot() {
   needsReload = false; // a write that fails from here on asks for another reload
   changesDuringReload = [];
+  const readableSecrets = new Set(); // workspaces whose second factor an earlier release stored without encryption
   try {
     // Writes already sent will be in the snapshot; later ones are collected in changesDuringReload.
     await Promise.all(pendingDbWrites);
@@ -499,10 +516,16 @@ async function hydrateWorkspaceSnapshot() {
     }
 
     // Older releases also kept the admin MFA state here; its workspace_records row wins when both exist.
-    if (stateObj.mfa_state && typeof stateObj.mfa_state === 'object') {
-      mfaStates.setRaw(DEFAULT_TENANT_ID, { ...emptyMfaState(), ...stateObj.mfa_state });
+    const olderMfaState = stateObj.mfa_state;
+    if (olderMfaState && typeof olderMfaState === 'object') {
+      mfaStates.setRaw(DEFAULT_TENANT_ID, { ...emptyMfaState(), ...olderMfaState });
+      if (hasUnsealedSecret(olderMfaState)) readableSecrets.add(DEFAULT_TENANT_ID);
     }
-    for (const row of rows) dbCollections.get(row.collection)?.setRaw(row.recordId, row.data);
+    for (const row of rows) {
+      const collection = dbCollections.get(row.collection);
+      collection?.setRaw(row.recordId, collection.fromRow(row.recordId, row.data));
+      if (collection === mfaStates && hasUnsealedSecret(row.data)) readableSecrets.add(row.recordId);
+    }
     for (const id of revokedIds) revokedPermits.add(id);
     for (const reapply of changesDuringReload) reapply();
 
@@ -517,7 +540,10 @@ async function hydrateWorkspaceSnapshot() {
     changesDuringReload = null;
   }
   await ownDbWrites.run([], async () => { // another instance may have withdrawn an authorization
-    if (await reauthorizeRunningJobs()) await commitWorkspaceChanges();
+    const sealNow = AUDIT_HMAC_KEY ? [...readableSecrets] : [];
+    for (const tenantId of sealNow) mfaStates.set(tenantId, getMfaState(tenantId));
+    if (sealNow.includes(DEFAULT_TENANT_ID)) trackDbWrite(saveState('mfa_state', {}));
+    if (await reauthorizeRunningJobs() || sealNow.length) await commitWorkspaceChanges();
   });
 }
 
@@ -547,16 +573,6 @@ function appendAudit(entry, opts = {}) {
     ...entry,
     tenant_id: inferredTenant,
   });
-
-  const failMode = String(process.env.ISHASTRA_AUDIT_FAILURE_MODE || '').trim().toLowerCase();
-  const shouldFailSim = failMode === 'all'
-    || (failMode === 'fail_assessments' && String(record.event || '').startsWith('assessment_'));
-  if (shouldFailSim) {
-    const simErr = new Error(`Audit persistence failed for event ${record.event}`);
-    if (opts.strict) return Promise.reject(simErr);
-    console.error('[Audit] Simulated failure:', simErr.message);
-    return Promise.resolve(lastAuditHash);
-  }
 
   if (!dbActive) {
     const prevHash = lastAuditHash;
@@ -879,7 +895,7 @@ async function passesMfaCheck(req, res) {
   }
   const tenantId = req.tenant.tenant_id;
   const state = getMfaState(tenantId);
-  const { ok, method, retryAfter } = verifyMfaCode(state, code, req.actorId);
+  const { ok, method, retryAfter, reused } = verifyMfaCode(state, code, req.actorId);
   mfaStates.set(tenantId, state);
   if (method !== 'totp') {
     await appendAudit({ event: ok ? 'mfa_recovery_code_used' : 'mfa_code_rejected', target: tenantId, tenant_id: tenantId, actor: tenantId });
@@ -890,7 +906,10 @@ async function passesMfaCheck(req, res) {
     res.set('Retry-After', String(retryAfter));
     res.status(429).json({ detail: `Too many wrong MFA codes. Try again in ${Math.ceil(retryAfter / 60)} minute(s).`, code: 'mfa_locked' });
   } else {
-    res.status(403).json({ detail: 'That MFA code is not valid. Enter the current 6-digit code or an unused recovery code.', code: 'mfa_code_required' });
+    const detail = reused
+      ? 'That MFA code was already used. Wait until your app shows the next one.'
+      : 'That MFA code is not valid. Enter the current 6-digit code or an unused recovery code.';
+    res.status(403).json({ detail, code: 'mfa_code_required' });
   }
   return false;
 }
@@ -1043,10 +1062,10 @@ function recordDenial(tenantId, target, { reason, code }, details = {}) {
 /** Stops the scans of this instance that lost their authorization and returns their number; the others follow a narrowed scope. */
 async function reauthorizeRunningJobs() {
   let stopped = 0;
-  for (const [jobId, { controller, scopeDoc }] of runningJobs) {
+  for (const [jobId, { controller, scopeDoc, scanned }] of runningJobs) {
     const job = jobs.get(jobId);
     const stop = (reason) => controller.abort(new DOMException(reason, 'AbortError'));
-    if (controller.signal.aborted) continue;
+    if (scanned || controller.signal.aborted) continue;
     if (!job) stop('The workspace was reset.');
     else if (job.state === 'cancelled') stop(job.verdict);
     if (!['queued', 'running'].includes(job?.state)) continue;
@@ -1119,7 +1138,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     state: 'running',
     attempt: Number(existing.attempt || 0) + 1,
     updated_at: nowEpoch(),
-    verdict: 'Assessment scan running under enforced Scope Gate...',
+    verdict: 'The scan is running.',
   };
   jobs.set(jobId, runningJob);
   if (dbActive) await flushDbWrites();
@@ -1161,6 +1180,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   const latest = jobs.get(jobId);
   if (!latest) return { job: { ...runningJob, state: 'cancelled', verdict: 'The workspace was reset.' }, chainHash: null };
   const wasCancelled = signal.aborted || latest.state === 'cancelled';
+  runningJobs.get(jobId).scanned = true; // too late to stop it: only its result is still being recorded
 
   const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe, ADAPTER_LIST, scan.runs);
   const jobFindings = wasCancelled
@@ -1193,7 +1213,6 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   job.fixed = wasCancelled ? [] : findFixed(job).map(({ fingerprint, title }) => ({ fingerprint, title }));
   if (job.fixed.length) job.verdict += ` ${job.fixed.length} earlier finding(s) fixed.`;
   if (job.retest_of && !wasCancelled) job.verdict = `${describeRetest(job)} ${job.verdict}`;
-  jobs.set(jobId, job);
 
   if (!wasCancelled) {
     const existing = findAsset(tenantId, targetClean);
@@ -1241,10 +1260,11 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
         tenant_id: tenantId,
       });
     } catch {
-      throw httpError(503, 'Audit ledger write failed after assessment; integrity gate tripped.');
+      throw httpError(503, 'The audit log could not record the result, so this assessment failed.');
     }
     recordFixes(job, chainHash);
   }
+  if (jobs.has(jobId)) jobs.set(jobId, job); // together with its fixes, and not after a reset of the workspace
   await commitWorkspaceChanges();
 
   return { job, chainHash };
@@ -1303,7 +1323,7 @@ async function executeAssessmentCore({
   const id = `job_${crypto.randomBytes(6).toString('hex')}`;
   const adapterIds = PROFILES[profile];
 
-  // Record start/queue fail-closed BEFORE creating outbound work
+  // Without this entry in the audit log nothing is sent to the target
   let startHash;
   try {
     startHash = await appendAuditStrict({
@@ -1317,7 +1337,7 @@ async function executeAssessmentCore({
       tenant_id: tenantId,
     });
   } catch {
-    throw httpError(503, 'Audit logging unavailable; assessment refused fail-closed before outbound connection.');
+    throw httpError(503, 'The audit log is not available, so the assessment was not started.');
   }
 
   const created = nowEpoch();
@@ -1335,7 +1355,7 @@ async function executeAssessmentCore({
     trigger,
     retest_of: retestOf,
     scope_snapshot: auth.scopeDoc,
-    verdict: 'Assessment queued under enforced Scope Gate.',
+    verdict: 'Waiting to start.',
     http_probe: null,
     findings: [],
     coverage: { ok: 0, total: adapterIds.length, adapters: [] },
@@ -1393,7 +1413,7 @@ async function resumeDurableJobsOnStartup() {
         tenant_id: tenantId,
       });
     } catch {
-      finishJob(job, 'failed', 'Refused restart recovery fail-closed: audit ledger unavailable.');
+      finishJob(job, 'failed', 'Not resumed after a restart: the audit log is not available.');
       continue;
     }
     runAssessmentInBackground({ jobId: job.id, trigger: job.trigger || 'manual' });
@@ -1531,6 +1551,7 @@ const apiRateLimiter = createRateLimiter({
 const burstRateLimiter = createRateLimiter({
   windowMs: 60_000,
   max: Number(process.env.ISHASTRA_BURST_LIMIT_MAX || 90),
+  skip: (req) => req.method === 'GET', // colleagues behind one address, each watching a scan, must not lock each other out
 });
 app.use('/api', apiRateLimiter);
 app.use('/api/assess', burstRateLimiter);
@@ -1716,7 +1737,7 @@ app.get('/api/scope', requireAuth, (req, res) => {
       mode: 'workspace',
       workspace_id: scope.tenant_id,
       source: scope.source,
-      detail: 'no authorized scope — every scan and probe is refused',
+      detail: 'No scope is recorded, so every scan is refused.',
     });
   }
   const d = scope.doc;
@@ -1752,7 +1773,7 @@ function readExpiry(raw) {
   return new Date(time).toISOString();
 }
 
-app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), async (req, res) => {
+app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), requireMfaIfEnforced, async (req, res) => {
   const b = req.body || {};
   const include = readHostPatterns(b.include, 'include');
   if (include.length === 0) {
@@ -2033,8 +2054,8 @@ app.post('/api/reports/executive/verify', requireAuth, (req, res) => {
     algorithm: 'HMAC-SHA256',
     checked_at: new Date().toISOString(),
     detail: valid
-      ? 'Executive report signature verified cleanly (canonical HMAC-SHA256 match).'
-      : 'TAMPERED: executive report HMAC-SHA256 signature mismatch.',
+      ? 'The signature of the report is valid.'
+      : 'TAMPERED: the signature does not match the report.',
   });
 });
 
@@ -2049,8 +2070,9 @@ app.post('/api/assess', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), 
 app.post('/api/assess/:jobId/cancel', requireAuth, async (req, res) => {
   const job = getVisibleRecord(jobs, req, req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
-  if (!['queued', 'running'].includes(job.state)) {
-    return res.status(409).json({ detail: `This assessment is already ${job.state}` });
+  const scanned = runningJobs.get(job.id)?.scanned;
+  if (scanned || !['queued', 'running'].includes(job.state)) {
+    return res.status(409).json({ detail: `This assessment is already ${scanned ? 'finished' : job.state}` });
   }
   finishJob(job, 'cancelled', 'Assessment cancelled by operator request.');
   await reauthorizeRunningJobs(); // stops it at once
@@ -2381,6 +2403,7 @@ registerComplianceRoutes(app, {
 registerApprovalRoutes(app, {
   requireAuth,
   requirePermission,
+  requireMfaIfEnforced,
   approvals,
   domainVerifications,
   visibleValues,

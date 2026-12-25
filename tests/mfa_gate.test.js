@@ -24,8 +24,8 @@ function base32Decode(secret) {
   return Buffer.from(bytes);
 }
 
-function totp(secret) {
-  const counter = Math.floor(Date.now() / 1000 / 30);
+function totp(secret, stepsAhead = 0) {
+  const counter = Math.floor(Date.now() / 1000 / 30) + stepsAhead;
   const buffer = Buffer.alloc(8);
   buffer.writeUInt32BE(Math.floor(counter / 2 ** 32), 0);
   buffer.writeUInt32BE(counter >>> 0, 4);
@@ -118,7 +118,7 @@ test('MFA-required mode blocks privileged actions until enrollment and accepts a
 
     const allowed = await fetch(`${baseUrl}/api/auth/api-keys`, {
       method: 'POST',
-      headers: { ...headers, 'x-mfa-code': code },
+      headers: { ...headers, 'x-mfa-code': totp(setup.secret, 1) },
       body: JSON.stringify({ name: 'allowed-key', role: 'operator' }),
     });
     assert.equal(allowed.status, 201);

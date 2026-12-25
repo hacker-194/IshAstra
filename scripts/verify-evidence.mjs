@@ -73,6 +73,8 @@ if (values.help) {
 }
 const inputs = [...positionals, values['bundle-token']].filter(Boolean);
 if (!inputs.length) usageError('pass a bundle file or a control bundle token');
+// An Ed25519 key in base64. Anything else says nothing about the proof.
+if (values['public-key'] && !/^MCowBQYDK2VwAyEA[\w+/]{43}=$/.test(values['public-key'])) usageError('--public-key is not a public key: copy "public_key" from https://<that installation>/api/public/signing-key');
 const bundles = inputs.map(readBundle);
 
 if (values.secret) process.env.ISHASTRA_BUNDLE_SECRET = values.secret;

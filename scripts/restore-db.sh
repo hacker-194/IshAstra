@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks a backup of backup-db.sh or restores it. A restore replaces all data in the database:
+# Checks a backup of backup-db.sh or restores it. A restore replaces all data of IshAstra in the database:
 # stop the application first, because it would write its old data back.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/db-env.sh"
@@ -40,6 +40,12 @@ if [ "${CONFIRMED}" -ne 1 ]; then
 fi
 connect_settings
 check_versions >&2 || exit 1
-pg_restore --dbname="${PGDATABASE}" --clean --if-exists --single-transaction --no-owner --no-acl "${DUMP_FILE}"
+# One transaction: if a part fails, there is no COMMIT and nothing changes, and the tables are never open to others
+{
+  echo 'BEGIN;'
+  pg_restore --clean --if-exists --no-owner --no-acl --file=- "${DUMP_FILE}"
+  cat "$(dirname "${BASH_SOURCE[0]}")/close-data-api.sql"
+  echo 'COMMIT;'
+} | psql --no-psqlrc --quiet --set=ON_ERROR_STOP=1 --output=/dev/null
 echo "Restored into ${PGDATABASE} on ${PGHOST}:${PGPORT}."
 echo "Next: run 'npm run db:migrate' (the container does it at every start), start the application, then check 'npm run preflight' and /api/audit/verify."

@@ -89,7 +89,8 @@ export function registerAuthRoutes(app, ctx) {
     if (!state.pending_secret) {
       return res.status(400).json({ detail: 'No pending MFA setup found. Call setup first.' });
     }
-    if (!verifyTotp(state.pending_secret, code)) {
+    const step = verifyTotp(state.pending_secret, code);
+    if (!step) {
       return res.status(400).json({ detail: 'Invalid 6-digit TOTP code' });
     }
     const recovery = generateRecoveryCodes(8);
@@ -98,6 +99,7 @@ export function registerAuthRoutes(app, ctx) {
     state.enabled = true;
     state.enrolled_at = nowEpoch();
     state.last_verified_at = nowEpoch();
+    state.last_code_step = step;
     state.recovery_codes_hashed = recovery.hashed;
     mfaStates.set(req.tenant.tenant_id, state);
     await appendAudit({ event: 'mfa_enabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });

@@ -236,6 +236,49 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
   }
 });
 
+test('An external scanner that lost the site has no result, so its silence cannot confirm a repair', async (t) => {
+  const outside = new AsyncResource('a program of its own');
+  let answer;
+  const { server, port } = await startLocalServer((req, res) => answer(req, res));
+  t.after(() => server.close());
+  const page = (req, res) => res.writeHead(200, { Connection: 'close' }).end('home');
+  const scan = async (id, during) => {
+    let started = false;
+    const { runs } = await runAdapterScan('web-full', `http://127.0.0.1:${port}/?id=1`, [id], ADAPTER_LIST, {
+      scopeDoc: { include: ['127.0.0.1'], exclude: [], allowed_ports: [port] },
+      allowLoopback: true,
+      isBinaryAvailable: async () => true,
+      runBinary: async (binary, args, timeoutMs, { HTTP_PROXY }) => {
+        started = true;
+        const send = (path) => new Promise((resolve, reject) => {
+          http.get(HTTP_PROXY, { path: `http://127.0.0.1:${port}${path}`, agent: false }, (res) => res.resume().on('end', resolve)).on('error', reject);
+        });
+        await during?.((path) => outside.runInAsyncScope(send, null, path));
+        return { error: null, stdout: 'not injectable', stderr: '', timedOut: false };
+      },
+    });
+    return { started, ...runs[id] };
+  };
+  for (const id of ['nuclei', 'nikto', 'sqlmap']) {
+    answer = page;
+    assert.equal((await scan(id, (get) => get('/a'))).state, 'ok', `${id}: the site was there all the time`);
+
+    answer = (req, res) => res.writeHead(503).end();
+    const down = await scan(id);
+    assert.deepEqual([down.started, down.state], [false, 'unreachable'], `${id}: the site is down from the start`);
+
+    answer = page;
+    const refused = await scan(id, () => { answer = (req, res) => res.writeHead(403).end(); });
+    assert.equal(refused.state, 'incomplete', `${id}: the site began to refuse the scanner`);
+    assert.match(refused.detail, /HTTP 403 instead of HTTP 200/);
+
+    answer = (req, res) => (req.url === '/lost' ? req.socket.destroy() : page(req, res));
+    const gaps = await scan(id, async (get) => { for (const path of ['/a', '/b', '/lost', '/lost', '/c']) await get(path); });
+    assert.equal(gaps.state, 'incomplete', `${id}: the site was away for a while`);
+    assert.match(gaps.detail, /2 of 5 requests/);
+  }
+});
+
 test('Network #4: code inside a scoped policy cannot fetch, resolve or connect outside the scope', async () => {
   const policy = { scopeDoc: { include: ['allowed.example.com'], exclude: [], allowed_ports: [443] } };
   await withScopedNetworkPolicy(policy, async () => {
@@ -256,7 +299,10 @@ test('Network #5: external tools send only approved methods, also to an HTTPS ho
 
   for (const protocol of ['http', 'https']) {
     const seen = [];
-    const answer = (req, res) => { seen.push(`${req.method} ${req.headers.host} ${req.url}`); res.end('ok'); };
+    const answer = (req, res) => {
+      if (!req.headers['user-agent']?.startsWith('IshAstra')) seen.push(`${req.method} ${req.headers.host} ${req.url}`); // IshAstra itself looks whether the site is there
+      res.end('ok');
+    };
     const server = protocol === 'http' ? http.createServer(answer) : https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, answer);
     await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
     t.after(() => { server.close(); server.closeAllConnections(); });
@@ -304,6 +350,18 @@ test('Network #5: external tools send only approved methods, also to an HTTPS ho
     assert.equal(readOnly.run.state, 'blocked');
     assert.equal(readOnly.answer, undefined, 'a program that also sends POST does not start');
   }
+});
+
+test('A request that names no host is refused, and the audit log shows it as it was', async (t) => {
+  const events = [];
+  const proxy = await createScopedEgressProxy({ scopeDoc: { include: ['127.0.0.1'], exclude: [], allowed_ports: [80] }, allowLoopback: true, onBlocked: (event) => events.push(event) });
+  t.after(() => proxy.close());
+  const answer = await new Promise((resolve, reject) => {
+    const socket = net.connect(proxy.port, '127.0.0.1', () => socket.write('GET /page HTTP/1.0\r\n\r\n'));
+    socket.once('data', (chunk) => resolve(String(chunk))).on('error', reject);
+  });
+  assert.match(answer, /^HTTP\/1\.1 400/);
+  assert.deepEqual(events, [{ kind: 'http', target: '/page', reason: 'Invalid target URL' }]);
 });
 
 test('Network #6: no request of a tool and no answer of a target can stop the server', async (t) => {

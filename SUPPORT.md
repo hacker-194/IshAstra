@@ -4,8 +4,7 @@ IshAstra is maintained by volunteers, without a guaranteed response time.
 
 | You have | Go to |
 |---|---|
-| A question about using or deploying it | [Discussions](https://github.com/hacker-194/IshAstra/discussions) |
-| A bug or an idea | [Issues](https://github.com/hacker-194/IshAstra/issues) |
+| A question, a bug or an idea | [Issues](https://github.com/hacker-194/IshAstra/issues) |
 | A security vulnerability | [Private report](https://github.com/hacker-194/IshAstra/security/advisories/new), never a public issue |
 
 Please include the version, how you installed it, the output of `npm run preflight`, the steps and the exact message. Remove keys, host names of customers and other confidential data first.

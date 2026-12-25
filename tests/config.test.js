@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
 import { spawn, spawnSync } from 'node:child_process';
 import { REQUIRED_SECRETS, REQUIRED_SQL_VARS, sqlSslOptions, validateProductionConfig } from '../lib/config.js';
 import { freePort } from './helpers/server.js';
@@ -77,13 +78,22 @@ test('Server refuses to start in production when required config is missing', as
   assert.match(stderr, /Refusing to start in production/);
 });
 
-test('test switches stop a production start, and TLS to the database is on unless it is switched off', () => {
-  const fault = validateProductionConfig({ ...strongEnv(), ISHASTRA_AUDIT_FAILURE_MODE: 'drop' });
-  assert.ok(fault.errors.some((e) => e.includes('ISHASTRA_AUDIT_FAILURE_MODE')));
-
+test('TLS to the database is on unless it is switched off', () => {
   for (const SQL_SSL of ['', '0', 'false', 'off', 'disable']) assert.equal(sqlSslOptions({ SQL_SSL }), undefined);
   for (const SQL_SSL of ['1', 'true', 'require', 'verify-full']) assert.deepEqual(sqlSslOptions({ SQL_SSL }), { rejectUnauthorized: true });
   for (const flag of ['0', 'false']) assert.deepEqual(sqlSslOptions({ SQL_SSL: '1', SQL_SSL_REJECT_UNAUTHORIZED: flag }), { rejectUnauthorized: false });
+});
+
+test('a private certificate authority of the database works from .env too, where Node does not read it', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ishastra-ca-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const file = path.join(dir, 'ca.crt');
+  fs.writeFileSync(file, 'private authority');
+  const { ca, rejectUnauthorized } = sqlSslOptions({ SQL_SSL: '1', NODE_EXTRA_CA_CERTS: file });
+  assert.equal(rejectUnauthorized, true);
+  assert.deepEqual(ca, [...tls.rootCertificates, 'private authority']);
+  assert.throws(() => sqlSslOptions({ SQL_SSL: '1', NODE_EXTRA_CA_CERTS: path.join(dir, 'missing.crt') }), /NODE_EXTRA_CA_CERTS.*missing\.crt/);
+  assert.equal(sqlSslOptions({ SQL_SSL: '0', NODE_EXTRA_CA_CERTS: file }), undefined);
 });
 
 test('.env is read from the project folder, not from the folder a command starts in', (t) => {

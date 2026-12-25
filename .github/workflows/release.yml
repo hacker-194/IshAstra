@@ -4,47 +4,97 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag (e.g. v4.0.2)"
-        required: true
-        default: "v4.0.2"
+  workflow_dispatch: # with a branch it only publishes the image, as "edge"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  verify-and-release:
-    name: Verify & Publish GitHub Release
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    name: Test & Publish Image
+    needs: ci
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      NAME: ${{ github.repository_owner }}/ishastra-server
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Set up Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
       - name: Verify tag matches package.json version
+        if: github.ref_type == 'tag'
         run: |
           set -euo pipefail
           TAG_VER="${TAG#v}"
-          PKG_VER="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
+          PKG_VER="$(jq -r .version package.json)"
           echo "Tag version: $TAG_VER | package.json version: $PKG_VER"
           if [ "$TAG_VER" != "$PKG_VER" ]; then
             echo "::error::Git tag $TAG does not match package.json version $PKG_VER"
             exit 1
           fi
 
-      - name: Install dependencies and run verification suite
+      - name: Build
         run: |
-          npm ci --no-audit --no-fund
-          npm run lint
-          npm test
+          set -euo pipefail
+          VERSION=edge
+          if [ "$GITHUB_REF_TYPE" = tag ]; then VERSION="${TAG#v}"; fi
+          echo "IMAGE=ghcr.io/$NAME:$VERSION" >> "$GITHUB_ENV"
+          docker build --pull --build-arg ISHASTRA_EXTERNAL_SCANNERS=1 \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            -t "ghcr.io/$NAME:$VERSION" .
+
+      - name: Start the image and run a scan with it
+        run: scripts/test-image.sh "$IMAGE"
+
+      - name: Refuse known critical weaknesses that have a fix
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Publish to a private package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # The image contains the source code, and this repository is private
+          refuse_public() {
+            token=$(curl -s "https://ghcr.io/token?scope=repository:$NAME:pull" | jq -r '.token // empty')
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "https://ghcr.io/v2/$NAME/tags/list")
+            case "$code" in
+              401|403|404) ;;
+              *) echo "::error::Anybody can download $NAME (HTTP $code). Make the package private first."; exit 1 ;;
+            esac
+          }
+          refuse_public
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          refuse_public
+          echo "Published $IMAGE" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish GitHub Release
+    if: github.ref_type == 'tag'
+    needs: image
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Package release archive & SHA-256 checksums
         run: |

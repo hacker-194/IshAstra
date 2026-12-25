@@ -95,7 +95,7 @@ export function registerComplianceRoutes(app, ctx) {
       residency_region: platformSettings.residency_region,
       disclaimer: locale === 'ne'
         ? 'यो नियन्त्रण नक्साङ्कन सूचनाको लागि मात्र हो; औपचारिक नियामकीय प्रमाणीकरणको लागि अधिकृत लेखापरीक्षकको हस्ताक्षर आवश्यक हुन्छ।'
-        : 'Control mapping is informational evidence — formal regulatory acceptance requires an accredited/designated auditor sign-off.',
+        : 'This mapping is for information. Formal acceptance by a regulator needs the sign-off of an accredited auditor.',
       framework: evaluated,
       audit_chain: {
         valid: chainStatus.valid,

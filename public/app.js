@@ -1,4 +1,4 @@
-import { getCurrentUser, getFreshIdToken, initAuth, isAuthRequired, isGoogleAvailable, signInWithGoogle, signOutUser } from '/static/auth.js';
+import { getCurrentUser, getFreshIdToken, initAuth, isAuthRequired, isGoogleAvailable, isGoogleMissing, signInWithGoogle, signOutUser } from '/static/auth.js';
 import { createApiClient } from '/static/js/api.js';
 import { formatBikramSambat } from '/static/js/bikram_sambat.js';
 import { renderTrendsSvg } from '/static/js/charts.js';
@@ -7,6 +7,7 @@ import { I18N } from '/static/js/i18n.js';
 import { setupSteps } from '/static/js/setup.js';
 
 const REFRESH_MS = 3000;
+const GOOGLE_WAIT_MS = 3000;
 const PAGE_SIZE = 200;
 
 const stored = (key, values) => (values.includes(localStorage.getItem(key)) ? localStorage.getItem(key) : values[0]);
@@ -523,6 +524,7 @@ async function refreshAccess() {
   shownUser = user?.uid;
   document.body.dataset.access = overview ? 'in' : 'out';
   document.body.toggleAttribute('data-admin', Boolean(overview?.is_admin));
+  if (!problem && isGoogleMissing()) problem = 'Google sign-in does not answer. Check the connection, or a blocker in this browser.';
   setText('sign-in-problem', problem);
   byId('btn-google-sign-in').hidden = !isGoogleAvailable();
   if (!isGoogleAvailable()) byId('sign-in-key').open = true; // the only way in
@@ -1250,8 +1252,13 @@ window.addEventListener('focus', () => { // an approval is often given in anothe
 applyTheme();
 showTitles();
 apiFetch('/api/health').then(({ version }) => setText('version-info', `v${version}`), () => {});
+const showAnyway = setTimeout(refreshAccess, GOOGLE_WAIT_MS); // Google may never answer
 await initAuth((user) => {
+  clearTimeout(showAnyway);
   if (overview && user?.uid !== shownUser) location.reload(); // someone else signed in, or signed out in another tab
   else refreshAccess();
 });
-if (!isGoogleAvailable()) await refreshAccess(); // otherwise initAuth reports the user, or that there is none
+if (!isGoogleAvailable()) { // otherwise initAuth reports the user, or that there is none
+  clearTimeout(showAnyway);
+  await refreshAccess();
+}

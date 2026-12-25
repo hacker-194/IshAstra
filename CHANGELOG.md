@@ -71,6 +71,8 @@
 
 ### Fixed
 
+- nuclei, nikto and sqlmap never started unless local targets were allowed, which they are not in production: the network guard refused the scan proxy its own address. The report showed them as blocked.
+- The page stayed empty when Google's servers for fonts or sign-in did not answer. It now appears without them after 3 seconds at the latest, says so, and adds Google sign-in when it arrives.
 - Nikto sends a few requests without the port of the site. They went to port 80, so the report of one site could list problems of another site on the same host. They now go to the scanned site.
 - When the target URL has no query parameters, sqlmap has nothing to test. The report counted it as done. It is now listed as skipped, and the scan as partial.
 - sqlmap gave up on a parameter after a first quick look, and the report still said that it was tested at level 1. It now runs all tests of that level, about 90 requests for each parameter.

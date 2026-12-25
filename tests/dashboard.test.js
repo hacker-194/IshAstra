@@ -196,7 +196,7 @@ test('the server gives the dashboard only what the user can do, the worst findin
 
 test('a page shows itself without waiting for another server', () => {
   for (const page of ['index', 'verify']) {
-    const tags = fs.readFileSync(`public/${page}.html`, 'utf8').match(/<(?:link|script)\b[^>]*>/g);
+    const tags = fs.readFileSync(`public/${page}.html`, 'utf8').match(/<(?:link|script)\b[^>]*>/gi);
     assert.deepEqual(tags.filter((tag) => /https?:/.test(tag) && !tag.includes('rel="preconnect"')), [], page);
   }
 });

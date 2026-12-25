@@ -4,6 +4,7 @@ import { formatBikramSambat } from '/static/js/bikram_sambat.js';
 import { renderTrendsSvg } from '/static/js/charts.js';
 import { debounce, downloadFile, downloadJsonFile, formatDate, html, showToast } from '/static/js/dom.js';
 import { I18N } from '/static/js/i18n.js';
+import { setupSteps } from '/static/js/setup.js';
 
 const REFRESH_MS = 3000;
 const PAGE_SIZE = 200;
@@ -111,6 +112,26 @@ function confirmed(title, explanation, button) {
   return askInDialog('modal-confirm');
 }
 
+async function loadSetup() {
+  const [mfa, scope, approvals, { total_jobs: scans }] = await Promise.all(
+    ['/api/auth/mfa/status', '/api/scope', '/api/approvals', '/api/overview'].map((path) => apiFetch(path)),
+  );
+  return setupSteps({ mfa, scope, approvals, scans });
+}
+
+function showSetup(steps, words) {
+  const next = steps.find((step) => !step.done);
+  byId('setup').hidden = !next;
+  byId('setup-steps').innerHTML = html`${steps.map((step, i) => html`
+    <li>
+      <a class="action-row" href="#${step.view}">
+        <span class="action-row-icon" aria-hidden="true">${step.done ? '✓' : i + 1}</span>
+        <span class="action-row-copy"><strong>${words.steps[step.name][0]}</strong><span>${words.steps[step.name][1]}</span></span>
+        ${step.done ? badge(words.done, 'severity-low') : ''}${step === next ? badge(words.next, 'tag-info') : ''}
+      </a>
+    </li>`)}`;
+}
+
 async function copy(value) {
   if (!navigator.clipboard) throw new Error('This browser cannot copy here. Select the text and copy it yourself.');
   await navigator.clipboard.writeText(value);
@@ -135,7 +156,8 @@ async function showTokenCheck(id, request) {
 
 const VIEWS = {
   async dashboard() {
-    const [data, controls, activity, trends, trust] = await Promise.all([
+    const [steps, data, controls, activity, trends, trust] = await Promise.all([
+      loadSetup(),
       apiFetch('/api/overview'),
       apiFetch('/api/controls/status'),
       apiFetch('/api/audit?limit=6'),
@@ -144,6 +166,7 @@ const VIEWS = {
     ]);
     const words = I18N[lang];
     return () => {
+      showSetup(steps, words.setup);
       setText('kpi-assessments', data.total_jobs);
       setText('kpi-date', nepaliDate(Date.now() / 1000));
       setText('kpi-findings', data.total_findings);
@@ -545,6 +568,11 @@ function jobBadge(state) {
 }
 
 async function newAssessment() {
+  if ((await loadSetup()).some((step) => !step.done && ['scopes', 'approvals'].includes(step.view))) { // the server would refuse every target
+    openView('dashboard');
+    window.scrollTo(0, 0);
+    throw new Error(I18N[lang].setup.refused);
+  }
   const { items } = await apiFetch('/api/policies');
   byId('assess-policy').innerHTML = html`<option value="">None, the workspace scope applies</option>
     ${items.filter((p) => p.status === 'active').map((p) => html`<option value="${p.policy_id}">${p.name}</option>`)}`;
@@ -1213,6 +1241,10 @@ window.addEventListener('hashchange', async () => {
   if (!overview || location.hash === '#main-content') return; // the skip link
   showView();
   byId('page-title').focus();
+});
+
+window.addEventListener('focus', () => { // an approval is often given in another window
+  if (overview && view === 'dashboard') loadView();
 });
 
 applyTheme();

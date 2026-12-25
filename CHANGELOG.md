@@ -17,6 +17,7 @@
 
 ### Added
 
+- The dashboard shows what is missing before a scan is possible: second factor, written permission, approval. **New Assessment** leads there as long as every scan would be refused.
 - The page **Customer Approvals**: request, give, refuse and revoke an approval, and prove with a DNS record who controls a domain.
 - Supabase can be the database: [DEPLOYMENT.md](DEPLOYMENT.md#supabase-as-the-database). Migrations and restores close the tables to its public API.
 - `scripts/load-test.mjs` measures how fast an installation answers when many people work at once.

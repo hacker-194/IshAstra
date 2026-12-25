@@ -1114,6 +1114,9 @@ body[data-access="out"] main { overflow: clip; }
   background: var(--bg-hover);
 }
 
+#setup-steps { list-style: none; margin: 0; padding: 0; }
+#setup-steps li:not(:last-child) .action-row { border-bottom: 1px solid var(--border-subtle); }
+
 .action-row-icon {
   display: flex;
   align-items: center;

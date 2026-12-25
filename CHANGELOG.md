@@ -73,6 +73,7 @@
 
 - Nikto sends a few requests without the port of the site. They went to port 80, so the report of one site could list problems of another site on the same host. They now go to the scanned site.
 - When the target URL has no query parameters, sqlmap has nothing to test. The report counted it as done. It is now listed as skipped, and the scan as partial.
+- sqlmap gave up on a parameter after a first quick look, and the report still said that it was tested at level 1. It now runs all tests of that level, about 90 requests for each parameter.
 - When the robot check of a website (Vercel, Cloudflare, AWS WAF) started in the middle of a scan, its pages counted as answers of the site. A scan could report "0 found", and **Check the fix** could confirm a fix, without having seen the site. Such a check is now incomplete, and the finding stays open.
 - The score in the executive report could be 100 with an open medium finding, because the second factor and the audit log added points. Now only open findings count.
 - On a connection that loses packets, such as a busy Wi-Fi, many scans ended as partial. A scan now looks up each name once instead of for every request, and asks again when half of the time limit is over without an answer. The time limits are the same.

@@ -14,9 +14,14 @@ ARG ISHASTRA_EXTERNAL_SCANNERS=0
 COPY scripts/install-scanners.sh /opt/
 RUN case "$ISHASTRA_EXTERNAL_SCANNERS" in 1|true|on|yes) sh /opt/install-scanners.sh ;; esac
 
-# Install production dependencies deterministically from package-lock.json
+# Install production dependencies deterministically from package-lock.json, with the security fixes that
+# are newer than the base image. npm and yarn go: nothing uses them later, and they have weaknesses of their own.
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+# hadolint ignore=DL3017
+RUN apk upgrade --no-cache \
+  && npm ci --omit=dev --no-audit --no-fund \
+  && rm -rf /root/.npm /tmp/.npm /usr/local/lib/node_modules /opt/yarn* \
+       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 # Copy application source
 COPY --chown=node:node server.js firebase-config.json ./

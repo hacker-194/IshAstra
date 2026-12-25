@@ -35,7 +35,7 @@ services:
       args:
         ISHASTRA_EXTERNAL_SCANNERS: ${ISHASTRA_EXTERNAL_SCANNERS:-0}
     container_name: ishastra-app
-    image: ishastra
+    image: ${ISHASTRA_IMAGE:-ishastra}
     logging: *logging
     depends_on:
       postgres:
@@ -73,6 +73,7 @@ services:
       NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
     volumes:
       - ./secrets:/app/secrets:ro
+      - ./firebase-config.json:/app/firebase-config.json:ro
     networks:
       - ishastra-net
     restart: unless-stopped
@@ -114,7 +115,7 @@ services:
 
   # docker compose --profile backup run --rm backup
   backup:
-    image: postgres:16-alpine
+    image: postgres:${BACKUP_POSTGRES_VERSION:-16}-alpine # the major version of the database server
     profiles: ["backup"]
     depends_on:
       postgres:
@@ -127,9 +128,11 @@ services:
       SQL_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set in .env}
       SQL_SSL: ${SQL_SSL:-}
       SQL_SSL_REJECT_UNAUTHORIZED: ${SQL_SSL_REJECT_UNAUTHORIZED:-}
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
     volumes:
       - ./scripts:/scripts:ro
+      - ./secrets:/app/secrets:ro
       - ishastra-backups:/backups
     networks:
       - ishastra-net

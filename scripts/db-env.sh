@@ -29,7 +29,7 @@ check_versions() {
   tools="$(pg_restore --version | sed 's/[^0-9]*\([0-9]*\).*/\1/')"
   server="$(($(psql -tAc 'SHOW server_version_num') / 10000))"
   [ "${tools}" = "${server}" ] || {
-    echo "the server is PostgreSQL ${server}, the tools here are version ${tools}. Use tools of version ${server}, for example with 'docker compose --profile backup'."
+    echo "the server is PostgreSQL ${server}, the tools here are version ${tools}. Use tools of version ${server}, or with Docker set BACKUP_POSTGRES_VERSION=${server} in .env."
     return 1
   }
 }
@@ -50,7 +50,8 @@ connect_settings() {
     if is_off "$(setting SQL_SSL_REJECT_UNAUTHORIZED)"; then
       export PGSSLMODE=require
     else
-      export PGSSLMODE=verify-full PGSSLROOTCERT="${PGSSLROOTCERT:-system}"
+      export PGSSLMODE=verify-full PGSSLROOTCERT="${PGSSLROOTCERT:-$(setting NODE_EXTRA_CA_CERTS)}"
+      PGSSLROOTCERT="${PGSSLROOTCERT:-system}"
     fi
   fi
 }

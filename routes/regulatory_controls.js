@@ -533,7 +533,7 @@ export function registerRegulatoryRoutes(app, ctx) {
     const i = report.incident;
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Incident report draft ${esc(report.report_id)}</title>
 <style>body{font-family:system-ui;margin:2rem;max-width:820px;color:#111}h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:1.5rem}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px;text-align:left;vertical-align:top}.hash{word-break:break-all;font-family:monospace;font-size:.8rem}</style></head><body>
-<h1>Incident report draft — ${esc(report.report_id)}</h1>
+<h1>Incident report draft ${esc(report.report_id)}</h1>
 <p>Draft. IshAstra does not send this. File it with your regulator yourself.</p>
 <p><strong>Regulator:</strong> ${esc(report.regulator)} · <strong>Routing:</strong> ${esc(report.routing)} · <strong>Generated:</strong> ${esc(report.generated_at)}</p>
 <h2>Incident</h2><table>

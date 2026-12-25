@@ -6,6 +6,7 @@ import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns, findingsFromProbe } from '../lib/adapters.js';
 import { runAdapterScan } from '../lib/scanner.js';
 import { runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
@@ -463,8 +464,8 @@ test('Real problems are still reported', async () => {
 });
 
 test('External scanners: a result is only what the program really found', async () => {
-  const run = (id, stdout, { error = null, stderr = '' } = {}) => runAdapterScan('web-full', 'https://example.com/', [id], ADAPTER_LIST, {
-    dnsLookup: PUBLIC_DNS, isBinaryAvailable: async () => true, runBinary: async () => ({ error, stdout, stderr, timedOut: false }),
+  const run = (id, stdout, { error = null, stderr = '', fetch = mockFetch({}).fetchFn } = {}) => runAdapterScan('web-full', 'https://example.com/', [id], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS, fetch, isBinaryAvailable: async () => true, runBinary: async () => ({ error, stdout, stderr, timedOut: false }),
   }).then(({ runs, findings }) => ({ ...runs[id], titles: findings.map((f) => f.title) }));
   const port = (service) => `<port protocol="tcp" portid="443"><state state="open" reason="syn-ack"/><service ${service}/></port>`;
 
@@ -486,6 +487,15 @@ test('External scanners: a result is only what the program really found', async 
 + 1 host(s) tested
 `);
   assert.deepEqual([nikto.state, nikto.titles], ['ok', ['Nikto: /.git/HEAD: Git HEAD file found. Full repo details may be present.']]);
+  const everywhere = async (url) => new Response(url.endsWith('/real.sql') ? 'CREATE TABLE a' : '<html>start page</html>');
+  const answersAll = await run('nikto', `- Nikto v2.6.1
++ /: Suggested security header missing: content-security-policy.
++ /.htpasswd: Contains authorization information.
++ /real.sql: Database SQL.
++ /a/../../etc/passwd: The file is readable.
+`, { fetch: everywhere });
+  assert.deepEqual(answersAll.titles, ['/: Suggested security header missing: content-security-policy.', '/real.sql: Database SQL.', '/a/../../etc/passwd: The file is readable.']
+    .map((text) => `Nikto: ${text}`), 'a file is not found when the site answers every address with the same page');
   const refused = await run('nikto', '- Nikto v2.6.1\n+ [FAIL] Unable to connect to example.com:443.\n');
   assert.deepEqual([refused.state, refused.titles], ['error', []]);
   assert.match(refused.detail, /Unable to connect/);
@@ -495,4 +505,34 @@ test('External scanners: a result is only what the program really found', async 
   const failed = await run('nuclei', '', { error: { code: 1 }, stderr: '[INF] Current version\n[FTL] Could not run nuclei: \x1b[31mno templates provided for scan\n' });
   assert.equal(failed.state, 'error');
   assert.match(failed.detail, /\(1\): \[FTL\] Could not run nuclei: \[31mno templates provided for scan$/);
+});
+
+test('Only two external scanners run at once, and a cancelled scan does not wait for its turn', async () => {
+  let running = 0;
+  let most = 0;
+  const scan = (work, opts = {}) => runAdapterScan('web-deep', 'https://app.example.com/', ['nuclei'], ADAPTER_LIST, {
+    ...opts,
+    plugins: { nuclei: async () => {
+      running += 1;
+      most = Math.max(most, running);
+      try { return await work(); } finally { running -= 1; }
+    } },
+  }).then(({ runs }) => runs.nuclei.state);
+  const work = async () => { await sleep(30); return { state: 'ok', detail: 'done' }; };
+  const broken = async () => { throw new Error('crashed'); };
+
+  assert.deepEqual(await Promise.all([broken, broken, work, work, work, work].map((w) => scan(w))), ['error', 'error', 'ok', 'ok', 'ok', 'ok']);
+  assert.equal(most, 2);
+
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const busy = [1, 2].map(() => scan(async () => { await held; return { state: 'ok', detail: 'done' }; }));
+  const cancel = new AbortController();
+  const waiting = scan(() => assert.fail('must not start'), { signal: cancel.signal });
+  await sleep(10);
+  assert.equal(running, 2);
+  cancel.abort();
+  assert.equal(await waiting, 'cancelled');
+  release();
+  assert.deepEqual(await Promise.all(busy), ['ok', 'ok']);
 });

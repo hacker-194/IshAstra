@@ -133,6 +133,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark; /* also for date pickers, checkboxes and scroll bars */
   --bg-canvas: var(--dark-950);
   --bg-surface: var(--dark-100);
   --bg-hover: var(--dark-200);

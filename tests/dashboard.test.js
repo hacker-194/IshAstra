@@ -193,3 +193,10 @@ test('the server gives the dashboard only what the user can do, the worst findin
   const { headers } = await fetch(`${baseUrl}/static/app.js`);
   assert.match(headers.get('cache-control'), /max-age=0/, 'after an update no browser keeps the old script');
 });
+
+test('a page shows itself without waiting for another server', () => {
+  for (const page of ['index', 'verify']) {
+    const tags = fs.readFileSync(`public/${page}.html`, 'utf8').match(/<(?:link|script)\b[^>]*>/g);
+    assert.deepEqual(tags.filter((tag) => /https?:/.test(tag) && !tag.includes('rel="preconnect"')), [], page);
+  }
+});

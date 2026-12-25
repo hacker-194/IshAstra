@@ -29,7 +29,7 @@ Keep a copy of the four `ISHASTRA_*` secrets in a password manager:
 Check the settings and the database at any time:
 
 ```bash
-docker compose exec ishastra npm run preflight   # with Docker
+docker compose exec ishastra node scripts/preflight.mjs   # with Docker
 npm run preflight                                # without Docker
 ```
 
@@ -41,7 +41,56 @@ The [README](README.md#install) has the steps.
 - The application listens on `127.0.0.1:3000`, the proxy on `127.0.0.1:443`. PostgreSQL is reachable only inside the Compose network.
 - The container applies database migrations at every start.
 - It runs as an ordinary user with a read-only file system. `./secrets` is available as `/app/secrets`, for example for a scope file or the certificate of a private authority.
-- To use your own PostgreSQL (15 or newer), set `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER` and `SQL_PASSWORD`. Set `SQL_SSL=1` when it is on another host. The server certificate is checked; for a private authority set `NODE_EXTRA_CA_CERTS=/app/secrets/ca.pem`.
+- To use your own PostgreSQL (15 or newer), set `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER` and `SQL_PASSWORD`. Set `SQL_SSL=1` when it is on another host. The server certificate is checked; for a private authority set `NODE_EXTRA_CA_CERTS=/app/secrets/ca.pem`, or without Docker the path of the file on this computer.
+
+### Published image
+
+`ghcr.io/hacker-194/ishastra-server` saves you the build. The Release workflow publishes it after it has started the image, scanned with it and found no critical weakness that has a fix. The version `edge` is for trying out the newest code. Releases after 4.0.2 have their number, for example `:4.1.0`; use a number on a real server.
+
+The package is private. The owner gives access under **Package settings → Manage access**. To download it you need a GitHub token (classic) with the right `read:packages`.
+
+1. Copy the project folder to the server and follow steps 1 and 2 of the [README](README.md#install).
+2. Set `ISHASTRA_IMAGE=ghcr.io/hacker-194/ishastra-server:edge` in `.env`.
+3. Download and start it. With the token as the password:
+
+   ```bash
+   docker login ghcr.io -u <GitHub user>
+   docker compose pull ishastra
+   docker compose up -d --no-build
+   ```
+
+For a public server add the two `-f` options of [Public server](#public-server) to both `docker compose` commands. Wherever this guide says `--build`, use `pull` and `--no-build` instead.
+
+`scripts/test-image.sh <image>` tests an image on a computer where IshAstra is not running.
+
+### Supabase as the database
+
+IshAstra uses Supabase as an ordinary PostgreSQL. It needs the database password and none of the API keys (`sb_publishable_…`, `sb_secret_…`). Everything it stores, findings and the audit log included, is then in the region of that project.
+
+1. Create a project of its own for IshAstra, in the region nearest to the server. The region cannot be changed later, and every change waits for about seven round trips to the database: 1.4 seconds at a distance of 200 ms.
+2. In the database settings, download the certificate, save it as `secrets/supabase-ca.crt`, and switch on **Enforce SSL on incoming connections**.
+3. Under **Connect → Session pooler** you find the host and the user. Do not use the transaction pooler (port 6543): IshAstra needs locks that last longer than one transaction.
+4. Set in `.env`:
+
+   ```ini
+   SQL_HOST=<host of the session pooler>
+   SQL_PORT=5432
+   SQL_DB_NAME=postgres
+   SQL_USER=postgres.<project>
+   SQL_PASSWORD='<database password>'
+   SQL_POOL_MAX=10
+   SQL_SSL=1
+   NODE_EXTRA_CA_CERTS=/app/secrets/supabase-ca.crt
+   BACKUP_POSTGRES_VERSION=17
+   ```
+
+   `BACKUP_POSTGRES_VERSION` is the major version of the database. A backup warns when it does not fit.
+5. `docker compose up -d --build`, then `docker compose exec ishastra node scripts/preflight.mjs`.
+
+- Supabase can serve tables over the internet to anyone with the publishable key. Every migration and every restore takes these rights away from the tables of IshAstra and fails if that does not work. Row level security is a second lock: without the rights, or with them granted again by mistake, the roles `anon` and `authenticated` see no rows.
+- Supabase pauses projects of its free plan after a week with little activity. IshAstra does not work until you resume the project.
+- To move existing data, make a [backup](#backup) before step 4, stop the application after step 4 with `docker compose stop ishastra`, restore the backup, and go on with step 5. `ISHASTRA_AUDIT_HMAC_KEY` must stay the same.
+- The container `ishastra-postgres` still starts and keeps its old data, but is not used.
 
 ## Public server
 
@@ -88,6 +137,7 @@ Run `npm start` under a service manager that restarts it. After an unexpected er
 `nmap`, `nuclei`, `nikto` and `sqlmap` are off by default. With Docker, set `ISHASTRA_EXTERNAL_SCANNERS=1` in `.env` and build again with `docker compose up -d --build`. That installs fixed versions and makes the image about 450 MB larger. Without Docker, install the programs yourself.
 
 - They send thousands of requests. On a small test website `nikto` sent about 4,000, and `nuclei` about 10,000 in four minutes, using about 430 MB of memory. Agree on a time with the owner of the target.
+- Each server runs at most two of these programs at once. Other scans wait for their turn, so many scans started together take longer.
 - When approvals are required, `nuclei`, `nikto` and `sqlmap` need one that includes the method `POST`. Requests that can change files, such as `PUT` and `DELETE`, are refused unless the approval names them.
 - IshAstra gives them only targets inside the scope and sends their web traffic, also to HTTPS sites, through its own filtering proxy. It cannot control every connection such a program opens. Run them on a host whose firewall allows only what you need.
 - Read their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before you pass the image on or offer it as a service.
@@ -97,7 +147,7 @@ Run `npm start` under a service manager that restarts it. After an unexpected er
 Signing in with an API key always works. For Google sign-in:
 
 1. Create a Firebase project, enable Google as a sign-in provider and register a web app.
-2. Put its settings into [`firebase-config.json`](firebase-config.json) before you build the image. These values are public; no service account is needed.
+2. Put its settings into [`firebase-config.json`](firebase-config.json) and restart the application. These values are public; no service account is needed.
 3. Add your host name under Authentication → Settings → Authorized domains, and remove names you do not use.
 
 ## People and access
@@ -114,7 +164,7 @@ Signing in with an API key always works. For Google sign-in:
 
 **Tenants.** Administrators create workspaces, change their plan and suspend them on the **Tenants** page. The plan limits how many targets a workspace may have; permits need `standard`, independent reviews need `pro`.
 
-**Second factor.** Each workspace has one authenticator secret and eight recovery codes, set up under **Settings**. From then on the workspace is asked for a code when it creates or revokes keys, or for other sensitive actions. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until the workspace has set it up. Five wrong codes lock that person or key out for five minutes; others can still work. If the authenticator and all recovery codes are lost, see [Lost second factor](#lost-second-factor).
+**Second factor.** Each workspace has one authenticator secret and eight recovery codes, set up under **Settings**. From then on the workspace is asked for a code when it creates or revokes keys, changes the scope, gives an approval, or for other sensitive actions. Every code works once. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until the workspace has set it up. Five wrong codes lock that person or key out for five minutes; others can still work. If the authenticator and all recovery codes are lost, see [Lost second factor](#lost-second-factor).
 
 ## Scope and approvals
 
@@ -126,7 +176,9 @@ A scope file is optional. Copy [`scope.example.json`](scope.example.json), repla
 - A policy can only narrow the scope.
 - A permit can only name hosts of the scope and ends with it at the latest. Permits that were already issued stay valid until you revoke them.
 
-**Customer approval.** With `ISHASTRA_REQUIRE_APPROVAL=1` a scan needs an approval of exactly the current scope. Request it with `POST /api/approvals` (`approver_email`, optionally `methods` and `expires_at`) and decide it with `POST /api/approvals/<id>/decide` (`{"decision": "approve"}`). With `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1` another person or key must decide. An approval without the method `POST` also stops `nuclei`, `nikto` and `sqlmap`.
+**Customer approval.** With `ISHASTRA_REQUIRE_APPROVAL=1` a scan needs an approval of exactly the current scope. Request, give and revoke it on the page **Customer Approvals**, or with `POST /api/approvals` (`approver_email`, optionally `methods` and `expires_at`) and `POST /api/approvals/<id>/decide` (`{"decision": "approve"}`). IshAstra sends no e-mail: tell the approver yourself. Every change of the hosts, ports or end date of the scope ends its approvals. With `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1` another person or key must decide. An approval without the method `POST` also stops `nuclei`, `nikto` and `sqlmap`.
+
+**Domain ownership.** On the same page you get a DNS `TXT` record for a domain. When IshAstra finds it, whoever asked controls the domain. This supports the written approval and does not replace it.
 
 **Scheduled scans** of all targets are off until an administrator switches them on under **Assessments → Scheduled Scans**.
 
@@ -173,7 +225,7 @@ docker compose --profile backup run --rm backup   # with Docker, into the volume
 scripts/backup-db.sh /var/backups/ishastra/today.dump   # without Docker
 ```
 
-Each backup has a `.sha256` file. Automatic backups older than `BACKUP_RETENTION_DAYS` (14) are removed; backups you named yourself are not. For a daily backup put the first command, or [`examples/cron-backup.sh`](examples/cron-backup.sh), into cron. The PostgreSQL tools must have the same major version as the server; the Compose service has.
+Each backup has a `.sha256` file. Automatic backups older than `BACKUP_RETENTION_DAYS` (14) are removed; backups you named yourself are not. For a daily backup put the first command, or [`examples/cron-backup.sh`](examples/cron-backup.sh), into cron. The backup contains the tables of IshAstra only. The PostgreSQL tools must have the same major version as the server; the Compose service has, unless you use your own database (`BACKUP_POSTGRES_VERSION`).
 
 Copy backups to another host, and keep `.env` and `secrets/` in a safe place too:
 
@@ -181,13 +233,13 @@ Copy backups to another host, and keep `.env` and `secrets/` in a safe place too
 docker compose --profile backup run --rm -T --entrypoint bash backup -c 'tar -c *' > ishastra-backups.tar
 ```
 
-**Restore.** This replaces all data in the database. Stop the application first, because it would write its old data back.
+**Restore.** This replaces all data of IshAstra in the database. Stop the application first, because it would write its old data back.
 
 ```bash
 docker compose stop ishastra
 docker compose --profile backup run --rm --entrypoint bash backup /scripts/restore-db.sh /backups/<file>.dump --confirm
 docker compose up -d
-docker compose exec ishastra npm run preflight
+docker compose exec ishastra node scripts/preflight.mjs
 ```
 
 Without Docker: stop the server, `scripts/restore-db.sh <file> --confirm`, `npm run db:migrate`, start it, `npm run preflight`. Then check the audit log under **Audit Log → Verify log**.
@@ -225,7 +277,7 @@ CREATE TABLE audit_entries_archive AS TABLE audit_entries;
 TRUNCATE audit_entries;
 ```
 
-The archived entries stay readable, but they can no longer be verified.
+The archived entries stay readable, but they can no longer be verified. The secrets of the second factor were encrypted with the old key: switch the second factor off with a recovery code, or as below, and set it up again.
 
 ## Lost second factor
 

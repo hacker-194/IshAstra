@@ -6,8 +6,10 @@
 
 - Make a backup and copy it to another host. One migration removes stored integration tokens and settings that nothing used. Another marks open findings that earlier versions recorded without having observed anything as false positives. This cannot be undone without the backup.
 - Docker Compose 2.24.4 or newer is needed. The container now applies migrations itself at every start.
-- Run `npm run preflight`: it checks settings that earlier versions accepted silently, such as an expired scope file.
+- Run `npm run preflight`, or `docker compose exec ishastra node scripts/preflight.mjs` with Docker: the image no longer contains `npm`. It checks settings that earlier versions accepted silently, such as an expired scope file.
 - Review the API keys under **Settings**. Keys never expired, and earlier versions did not say so.
+- Scripts that change a scope (`POST /api/scope`) or decide an approval must send the header `X-MFA-Code` when the workspace has a second factor. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until it has one.
+- The first start encrypts the secrets of the second factor. 4.0.2 cannot read them any more, so update all servers of one database together, and go back only with the backup.
 - `ISHASTRA_AUDIT_HMAC_KEY` must stay the same. With another key the server refuses to work on an existing audit log.
 - Control bundles signed before still verify, with a note that the wording of the controls has changed since. Trust Passports keep the old tier name in their token until they are refreshed.
 - Findings imported from Nuclei, ZAP or SARIF files get a more precise identity. The first import of the same file creates new entries once.
@@ -15,10 +17,14 @@
 
 ### Added
 
+- The page **Customer Approvals**: request, give, refuse and revoke an approval, and prove with a DNS record who controls a domain.
+- Supabase can be the database: [DEPLOYMENT.md](DEPLOYMENT.md#supabase-as-the-database). Migrations and restores close the tables to its public API.
+- `scripts/load-test.mjs` measures how fast an installation answers when many people work at once.
 - Proof of fix: IshAstra repeats the check that found a problem and signs the result. Anybody can check the proof on `/verify` or offline with the public key.
 - A logo: a shield for the written scope, an arrowhead (*astra*) inside it, and a check mark for the proven fix. It is on the dashboard, the page `/verify` and the report. The files are in `docs/brand/`.
 - NRB CRG 2023 §§140 and 143 (validation after a fix) as a regulatory control.
 - An image with `nmap`, `nuclei`, `nikto` and `sqlmap` in fixed versions, built with `ISHASTRA_EXTERNAL_SCANNERS=1`.
+- A private image to download instead of building one: [DEPLOYMENT.md](DEPLOYMENT.md#published-image). With Docker, `firebase-config.json` is now read from the project folder, so a change needs no new image.
 - Ten built-in checks that run inside the scope.
 - Assessments in the background that survive a restart and can be cancelled.
 - Import of Nuclei, ZAP and SARIF results.
@@ -39,6 +45,7 @@
 - An evidence bundle names the country of the chosen framework. It used to say Nepal for all of them. An unknown `framework_id` answers 404.
 - Incident report drafts have the number `DRAFT-…` instead of `NRB-INC-…`.
 - The dashboard was rebuilt. It shows only what the server knows, works on phones and with the keyboard, and has a dark theme.
+- The sign-in page has a new design, and a link to the page that checks a proof of fix.
 - Reports, controls and passports use only current evidence of the own workspace. An unproven control says what it still needs.
 - A Trust Passport separates the controls IshAstra checks itself (scope and a recent assessment) from the controls the organization reports.
 - Withdrawing a scope, a policy or an approval stops running scans.
@@ -52,6 +59,7 @@
 
 ### Removed
 
+- `ISHASTRA_AUDIT_FAILURE_MODE`, a test switch that made the audit log fail. The test now uses a database that really refuses the entry.
 - The mappings to the Nepali cyber security policy, Vietnamese law and India's DPDP rules, and the sandbox pack: their clauses were not taken from an original text. Also the rating word in `/api/posture`.
 - Organizations and teams, the Integrations page, retest credits, and the routes `/api/assessments`, `/remediation`, `/api/evidence/verify/offline` and `/auth/logout`.
 - `scripts/egress-firewall.sh`. If you had applied it, remove its rules:
@@ -62,6 +70,17 @@
 
 ### Fixed
 
+- Any number of external scanners could run at once and use up the memory of the server. Now two run at a time and the others wait.
+- A release that was started by hand could replace the files of a published version with the newest code of `main`. It now publishes the chosen tag only, after all tests have passed, the database tests included.
+- Without Docker, `NODE_EXTRA_CA_CERTS` in `.env` had no effect, so a database with a private certificate, such as Supabase, was refused.
+- `nuclei`, `nikto` and `sqlmap` called a scan complete although the site was down or had begun to refuse them. IshAstra now compares the page before and after and counts the lost requests. Such a scan is `unreachable` or `incomplete` and cannot confirm a repair.
+- `nikto` listed files that do not exist on sites that answer every address with the same page. These items are dropped.
+- Several people behind one address who watched a scan could lock each other out. The strict limit now counts only actions such as starting a scan.
+- `verify-bundle` called a genuine proof invalid when the value after `--public-key` was not a key. It now says that the key is wrong.
+- The container image no longer contains `npm` and `yarn`, which had known weaknesses, and takes the newest fixes of its system packages.
+- The secret of the second factor was stored without encryption, and a code could be used again for up to 90 seconds.
+- The scope could be changed and an approval given without the second factor.
+- A DNS record that had expired still proved a domain, and a failed check did not say why.
 - A second factor could be replaced or switched off with only an API key.
 - Redirects and names with several addresses could lead a scan out of its scope.
 - External scanners could send requests such as `PUT` and `DELETE` to HTTPS sites, whatever the customer had approved.

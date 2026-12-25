@@ -162,6 +162,10 @@ test('domain_verify generates TXT challenges and verifies with pluggable resolve
     },
   });
   assert.equal(missRes.verified, false);
+
+  const late = await verifyDomainOwnership({ ...ch.record, expires_at: 1 }, { resolveTxt: async () => [[ch.record.txt_value]] });
+  assert.equal(late.verified, false, 'an expired record proves nothing about today');
+  assert.match(late.reason, /expired/);
 });
 
 test('importers parse Nuclei, Nmap XML, ZAP JSON, and SARIF 2.1.0 with SHA-256 hashes and reject XXE', () => {

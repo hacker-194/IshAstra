@@ -8,6 +8,8 @@ import {
   consumeRecoveryCode,
   generateRecoveryCodes,
   generateTotpSecret,
+  openMfaState,
+  sealMfaState,
   verifyMfaCode,
   verifyTotp,
 } from '../lib/mfa.js';
@@ -22,8 +24,11 @@ test('RFC 6238 TOTP MFA verifies active codes and burns scrypt recovery codes on
   const secret = generateTotpSecret();
   const nowMs = Date.now();
   const validCode = computeTotpCode(secret, Math.floor(nowMs / 1000 / 30));
-  assert.equal(verifyTotp(secret, validCode, { nowMs }), true);
-  assert.equal(verifyTotp(secret, '000000', { nowMs }), false);
+  assert.equal(verifyTotp(secret, validCode, { nowMs }), Math.floor(nowMs / 30_000), 'names the time step of the code');
+  assert.equal(verifyTotp(secret, '000000', { nowMs }), 0);
+  for (const missing of [null, '', 'sealed:text']) {
+    assert.equal(verifyTotp(missing, computeTotpCode(missing, Math.floor(nowMs / 30_000)), { nowMs }), 0, 'without a readable secret no code is right');
+  }
 
   const { plain, hashed } = generateRecoveryCodes(3);
   assert.equal(plain.length, 3);
@@ -43,6 +48,29 @@ test('five wrong MFA codes lock one credential for five minutes', () => {
   assert.deepEqual(verifyMfaCode(state, rightCodeAt(start + 299), 'key-a', start + 299), { ok: false, retryAfter: 1 });
   assert.equal(verifyMfaCode(state, rightCodeAt(start), 'key-b', start).ok, true, 'other credentials are not affected');
   assert.equal(verifyMfaCode(state, rightCodeAt(start + 300), 'key-a', start + 300).ok, true);
+});
+
+test('an authenticator code works once, and so does every older one', () => {
+  const secret = generateTotpSecret();
+  const state = { secret, recovery_codes_hashed: [] };
+  const now = 1_800_000_000;
+  const codeAt = (time) => computeTotpCode(secret, Math.floor(time / 30));
+  assert.equal(verifyMfaCode(state, codeAt(now), 'key-a', now).ok, true);
+  assert.deepEqual(verifyMfaCode(state, codeAt(now), 'key-b', now + 5), { ok: false, reused: true });
+  assert.deepEqual(verifyMfaCode(state, codeAt(now - 30), 'key-b', now + 5), { ok: false, reused: true });
+  assert.equal(verifyMfaCode(state, codeAt(now + 30), 'key-b', now + 5).ok, true, 'the next code');
+});
+
+test('a stored second factor can only be read with the key and for its own workspace', () => {
+  const state = { enabled: true, secret: generateTotpSecret(), pending_secret: null, recovery_codes_hashed: [] };
+  const stored = sealMfaState(state, 'bank-a', 'master-key');
+  assert.ok(!JSON.stringify(stored).includes(state.secret));
+  assert.deepEqual(openMfaState(stored, 'bank-a', 'master-key'), state);
+  assert.deepEqual(sealMfaState(stored, 'bank-a', 'master-key'), stored, 'is not sealed twice');
+  assert.deepEqual(openMfaState(state, 'bank-a', 'master-key'), state, 'rows of earlier releases');
+  for (const [owner, key] of [['bank-b', 'master-key'], ['bank-a', 'other-key']]) {
+    assert.deepEqual(openMfaState(stored, owner, key), stored, 'stays sealed, so the right key can still open it');
+  }
 });
 
 test('SIEM formatters emit valid NDJSON and CEF records with escaped delimiters', () => {

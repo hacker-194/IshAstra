@@ -269,8 +269,14 @@ code {
   margin-bottom: var(--space-4);
 }
 
-.form-group:last-child {
+.form-group:last-child,
+:is(.form-row, .form-grid-auto, .form-grid-wide) > .form-group {
   margin-bottom: 0;
+}
+
+.card-body > .form-hint:first-child,
+:is(.form-row, .form-grid-auto, .form-grid-wide):not(:last-child) {
+  margin-bottom: var(--space-4);
 }
 
 .form-label {
@@ -629,7 +635,7 @@ code {
 .report-frame { width: 100%; height: 72vh; border: 0; background: #FFFFFF; }
 
 .modal-body h3 { margin: var(--space-5) 0 var(--space-2); font-size: var(--text-base); }
-.modal-body > * + .facts, .passport-cert > * + * { margin-top: var(--space-3); }
+.modal-body > * + .facts, .modal-body > .facts + *, .passport-cert > * + * { margin-top: var(--space-3); }
 
 .modal::backdrop {
   background: rgba(15, 23, 42, 0.45);
@@ -894,6 +900,88 @@ body:not([data-admin]) [data-admin-only] { display: none; }
 .sign-in .card-body, #verify-result { display: grid; gap: var(--space-4); }
 .sign-in h1 { font-size: 1.75rem; }
 .sign-in .btn { width: 100%; }
+
+/* The sign-in page is an open passport: the cover, always dark, and a page with the form */
+.sign-in-spread {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: min(980px, 100% - 2 * var(--space-4));
+  min-height: 600px;
+  margin: auto;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
+  animation: fadeIn 320ms var(--ease-expo);
+}
+
+.sign-in-cover {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-10);
+  color: var(--text-primary);
+  background: radial-gradient(circle at 50% 36%, var(--bg-hover), var(--bg-canvas) 78%);
+}
+
+.sign-in-cover::after {
+  content: "";
+  position: absolute;
+  inset: var(--space-4);
+  border: 1px solid var(--brand-gold-dim);
+  border-radius: var(--radius-md);
+  pointer-events: none;
+}
+
+.sign-in-cover img { width: min(100%, 320px); height: auto; margin: auto; }
+.cover-title { font-family: var(--font-display); font-size: 1.75rem; line-height: 1.25; text-wrap: balance; }
+.cover-text { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); }
+
+.sign-in-spread .card-body {
+  align-content: center;
+  gap: var(--space-5);
+  padding: var(--space-10);
+  background: linear-gradient(90deg, var(--bg-hover), transparent 28px); /* the fold */
+}
+
+.sign-in-spread h1 { font-size: 2rem; line-height: 1.2; }
+.sign-in-spread .card-subtitle { margin-top: var(--space-2); font-size: var(--text-sm); }
+.sign-in-spread :is(.btn, .input) { min-height: 44px; }
+
+.sign-in-or { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-xs); color: var(--text-tertiary); }
+.sign-in-or::before, .sign-in-or::after { content: ""; flex: 1; border-top: 1px solid var(--border-subtle); }
+#btn-google-sign-in[hidden] + .sign-in-or { display: none; }
+
+.sign-in-verify {
+  justify-self: start;
+  padding-block: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  text-underline-offset: 3px;
+}
+
+.sign-in-verify:hover { color: var(--text-primary); }
+
+@media (max-width: 860px), (max-height: 700px) {
+  .sign-in-spread { min-height: 0; margin-block: var(--space-4); }
+}
+
+@media (max-width: 860px) {
+  .sign-in-spread { grid-template-columns: 1fr; width: min(480px, 100% - 2 * var(--space-4)); }
+  .sign-in-cover { overflow: hidden; justify-content: center; min-height: 128px; padding: var(--space-5); }
+
+  .sign-in-cover img {
+    position: absolute;
+    top: 50%;
+    right: -56px;
+    width: 240px;
+    transform: translateY(-50%);
+    mask-image: linear-gradient(90deg, transparent 8%, #000 42%); /* no lines behind the title */
+  }
+
+  .sign-in-cover::after, .cover-text { display: none; }
+  .cover-title { max-width: 9em; font-size: 1.375rem; }
+  .sign-in-spread .card-body { padding: var(--space-6) var(--space-5); background: none; }
+}
 
 .sidebar-overlay {
   display: none;

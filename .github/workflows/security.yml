@@ -66,7 +66,8 @@ jobs:
 
   dependency-review:
     name: Dependency Review (PR)
-    if: github.event_name == 'pull_request'
+    # GitHub offers this check and the upload of scan results to public repositories only (or with a paid plan).
+    if: github.event_name == 'pull_request' && !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -110,7 +111,12 @@ jobs:
       - uses: github/codeql-action/analyze@d2aacf54c2fbc910db8d7ec338fdb54ea48c692d  # v3
         with:
           category: "/language:javascript-typescript"
-          upload: true
+          output: codeql-results
+          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+      - name: Show the results
+        run: |
+          jq -r '.runs[].results[] | "\(.level // "warning")  \(.ruleId)  \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)  \(.message.text | split("\n") | join(" "))"' codeql-results/*.sarif > results.txt
+          echo "$(wc -l < results.txt) result(s)" | cat - results.txt | tee -a "$GITHUB_STEP_SUMMARY"
 
   container-security:
     name: Container Build, Trivy & Hadolint
@@ -158,8 +164,12 @@ jobs:
           exit-code: '0'
           ignore-unfixed: true
           vuln-type: 'os,library'
+      - name: Show the results
+        run: |
+          jq -r '.runs[].results[] | "\(.level // "warning")  \(.ruleId)  \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)  \(.message.text | split("\n") | join(" "))"' trivy-results.sarif > results.txt
+          echo "$(wc -l < results.txt) result(s)" | cat - results.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: github/codeql-action/upload-sarif@d2aacf54c2fbc910db8d7ec338fdb54ea48c692d  # v3
-        if: always() && hashFiles('trivy-results.sarif') != ''
+        if: always() && !github.event.repository.private && hashFiles('trivy-results.sarif') != ''
         with:
           sarif_file: 'trivy-results.sarif'
           category: 'trivy'

@@ -29,5 +29,10 @@ coverage/
 *.tgz
 .idea/
 .vscode/
-.claude/
 .DS_Store
+
+# Local AI coding tools
+.claude/
+.claude-flow/
+.mcp.json
+skills-lock.json

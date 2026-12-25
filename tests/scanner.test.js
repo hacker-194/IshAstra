@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns, findingsFromProbe } from '../lib/adapters.js';
+import { withScopedNetworkPolicy } from '../lib/network_guard.js';
 import { runAdapterScan } from '../lib/scanner.js';
 import { createScanLookup, resolvePublicTarget, runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
 import { freePort, startTarget } from './helpers/server.js';
@@ -579,4 +580,19 @@ test('Only two external scanners run at once, and a cancelled scan does not wait
 test('a check that had nothing to test does not count as done', async () => {
   const { runs } = await runAdapterScan('web-full', 'https://example.com/', ['sqlmap'], ADAPTER_LIST, { dnsLookup: PUBLIC_DNS });
   assert.equal(runs.sqlmap.state, 'skipped');
+});
+
+test('External scanners run in production, where local targets are not allowed', async (t) => {
+  const scopeDoc = { include: ['example.com'], exclude: [], allowed_ports: [443] };
+  for (const id of ['nuclei', 'nikto', 'sqlmap']) {
+    const { runs } = await runAdapterScan('web-full', 'https://example.com/?id=1', [id], ADAPTER_LIST, {
+      scopeDoc, dnsLookup: PUBLIC_DNS, fetch: mockFetch({}).fetchFn, isBinaryAvailable: async () => true,
+      runBinary: async () => ({ error: null, stdout: 'not injectable', stderr: '', timedOut: false }),
+    });
+    assert.equal(runs[id].state, 'ok', `${id}: ${runs[id].detail}`);
+  }
+  const { port } = await startTarget(t);
+  await assert.rejects(withScopedNetworkPolicy({ scopeDoc }, () => new Promise((resolve, reject) => {
+    net.connect(port, '127.0.0.1', resolve).on('error', reject);
+  })), /private\/loopback/, 'a connection to a local address is still refused');
 });

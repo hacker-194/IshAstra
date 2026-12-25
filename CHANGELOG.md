@@ -70,6 +70,9 @@
 
 ### Fixed
 
+- A proof of fix names the scope also when a policy or a customer's approval limited the scan.
+- The score of the executive report agrees with the rating beside it: at most 49 with an open critical finding, and at most 69 with an open high one. Scores of earlier reports may be higher.
+- The message after **Check the fix** is green only when this problem is gone, not when another one is.
 - Any number of external scanners could run at once and use up the memory of the server. Now two run at a time and the others wait.
 - A release that was started by hand could replace the files of a published version with the newest code of `main`. It now publishes the chosen tag only, after all tests have passed, the database tests included.
 - Without Docker, `NODE_EXTRA_CA_CERTS` in `.env` had no effect, so a database with a private certificate, such as Supabase, was refused.

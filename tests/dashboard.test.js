@@ -5,6 +5,7 @@ import test from 'node:test';
 import { createApiClient } from '../public/js/api.js';
 import { html as markup } from '../public/js/dom.js';
 import { I18N } from '../public/js/i18n.js';
+import { setupSteps } from '../public/js/setup.js';
 import { PROFILE_TIME_BUDGETS } from '../lib/adapters.js';
 import { COMPLIANCE_FRAMEWORKS } from '../lib/compliance.js';
 import { boot } from './helpers/server.js';
@@ -57,6 +58,30 @@ test('without a code the action is not repeated, and a locked second factor is r
 
   const locked = clientFor(t, [CODE_NEEDED, [429, { code: 'mfa_locked', detail: 'Too many wrong MFA codes.' }]], { codes: ['1'] });
   await assert.rejects(locked.apiFetch('/api/x', { method: 'POST' }), /Too many wrong MFA codes/);
+});
+
+test('the guide to the first scan names what is missing, in order', () => {
+  const now = Date.parse('2026-12-25T00:00:00Z');
+  const approval = { tenant_id: 'admin', status: 'approved', scope_matches_current: true, expired: false };
+  const ready = {
+    mfa: { required: true, enabled: true },
+    scope: { workspace_id: 'admin', configured: true, expires_at: '2026-12-26T00:00:00Z' },
+    approvals: { enforcement_enabled: true, items: [approval] },
+    scans: 1,
+  };
+  const open = (change) => setupSteps({ ...ready, ...change }, now).filter((step) => !step.done).map((step) => step.name);
+  const withApproval = (change) => ({ approvals: { enforcement_enabled: true, items: [{ ...approval, ...change }] } });
+
+  assert.deepEqual(open({}), []);
+  assert.deepEqual(open({ scope: { ...ready.scope, expires_at: null } }), [], 'a scope without an end date');
+  assert.deepEqual(open({ mfa: { required: true, enabled: false }, scope: { configured: false }, approvals: { enforcement_enabled: true, items: [] }, scans: 0 }), ['mfa', 'scope', 'approval', 'scan']);
+  assert.deepEqual(open({ scope: { ...ready.scope, expires_at: '2026-12-23T07:53:13.661Z' } }), ['scopeEnded']);
+  assert.deepEqual(open(withApproval({ status: 'pending' })), ['approvalWaiting']);
+  for (const unusable of [{ expired: true }, { scope_matches_current: false }, { status: 'revoked' }, { tenant_id: 'other' }]) {
+    assert.deepEqual(open(withApproval(unusable)), ['approval'], JSON.stringify(unusable));
+  }
+  const optional = setupSteps({ ...ready, mfa: { required: false, enabled: false }, approvals: { enforcement_enabled: false, items: [] } }, now);
+  assert.deepEqual(optional.map((step) => step.name), ['scope', 'scan'], 'what this server does not ask for is no step');
 });
 
 test('every refused request becomes an error in the words of the server', async (t) => {

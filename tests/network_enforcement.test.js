@@ -13,6 +13,7 @@ import { createScopedEgressProxy } from '../lib/egress_proxy.js';
 import { ADAPTER_LIST } from '../lib/adapters.js';
 import { withScopedNetworkPolicy } from '../lib/network_guard.js';
 import { runAdapterScan } from '../lib/scanner.js';
+import { startTarget } from './helpers/server.js';
 
 function startLocalServer(handler) {
   return new Promise((resolve) => {
@@ -362,6 +363,18 @@ test('A request that names no host is refused, and the audit log shows it as it 
   });
   assert.match(answer, /^HTTP\/1\.1 400/);
   assert.deepEqual(events, [{ kind: 'http', target: '/page', reason: 'Invalid target URL' }]);
+});
+
+test('A request that leaves out the port goes to the scanned site, not to another site of the same host', async (t) => {
+  const site = await startTarget(t, (_req, res) => res.end('scanned site'));
+  const other = await startTarget(t, (_req, res) => res.end('other site'));
+  const proxy = await createScopedEgressProxy({ scopeDoc: { include: ['127.0.0.1'], exclude: [], allowed_ports: [80, site.port, other.port] }, allowLoopback: true, site: site.url });
+  t.after(() => proxy.close());
+  const ask = (host) => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: proxy.port, path: '/', headers: { host } }, async (res) => resolve(String(await res.toArray()))).on('error', reject);
+  });
+  assert.equal(await ask('127.0.0.1'), 'scanned site');
+  assert.equal(await ask(`127.0.0.1:${other.port}`), 'other site', 'a port that the tool names still counts');
 });
 
 test('Network #6: no request of a tool and no answer of a target can stop the server', async (t) => {

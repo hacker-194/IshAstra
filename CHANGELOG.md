@@ -17,6 +17,7 @@
 
 ### Added
 
+- The dashboard shows what is missing before a scan is possible: second factor, written permission, approval. **New Assessment** leads there as long as every scan would be refused.
 - The page **Customer Approvals**: request, give, refuse and revoke an approval, and prove with a DNS record who controls a domain.
 - Supabase can be the database: [DEPLOYMENT.md](DEPLOYMENT.md#supabase-as-the-database). Migrations and restores close the tables to its public API.
 - `scripts/load-test.mjs` measures how fast an installation answers when many people work at once.
@@ -70,6 +71,11 @@
 
 ### Fixed
 
+- Nikto sends a few requests without the port of the site. They went to port 80, so the report of one site could list problems of another site on the same host. They now go to the scanned site.
+- When the target URL has no query parameters, sqlmap has nothing to test. The report counted it as done. It is now listed as skipped, and the scan as partial.
+- sqlmap gave up on a parameter after a first quick look, and the report still said that it was tested at level 1. It now runs all tests of that level, about 90 requests for each parameter.
+- When the robot check of a website (Vercel, Cloudflare, AWS WAF) started in the middle of a scan, its pages counted as answers of the site. A scan could report "0 found", and **Check the fix** could confirm a fix, without having seen the site. Such a check is now incomplete, and the finding stays open.
+- The score in the executive report could be 100 with an open medium finding, because the second factor and the audit log added points. Now only open findings count.
 - On a connection that loses packets, such as a busy Wi-Fi, many scans ended as partial. A scan now looks up each name once instead of for every request, and asks again when half of the time limit is over without an answer. The time limits are the same.
 - Without a database, the server accepted a queue file in the shared temporary folder from any user of the computer, with the scopes in it. It now accepts only a file that nobody else can write.
 - A proof of fix names the scope also when a policy or a customer's approval limited the scan.

@@ -575,3 +575,8 @@ test('Only two external scanners run at once, and a cancelled scan does not wait
   release();
   assert.deepEqual(await Promise.all(busy), ['ok', 'ok']);
 });
+
+test('a check that had nothing to test does not count as done', async () => {
+  const { runs } = await runAdapterScan('web-full', 'https://example.com/', ['sqlmap'], ADAPTER_LIST, { dnsLookup: PUBLIC_DNS });
+  assert.equal(runs.sqlmap.state, 'skipped');
+});

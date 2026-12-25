@@ -70,6 +70,8 @@
 
 ### Fixed
 
+- On a connection that loses packets, such as a busy Wi-Fi, many scans ended as partial. A scan now looks up each name once instead of for every request, and asks again when half of the time limit is over without an answer. The time limits are the same.
+- Without a database, the server accepted a queue file in the shared temporary folder from any user of the computer, with the scopes in it. It now accepts only a file that nobody else can write.
 - A proof of fix names the scope also when a policy or a customer's approval limited the scan.
 - The score of the executive report agrees with the rating beside it: at most 49 with an open critical finding, and at most 69 with an open high one. Scores of earlier reports may be higher.
 - The message after **Check the fix** is green only when this problem is gone, not when another one is.

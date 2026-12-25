@@ -1,5 +1,5 @@
 # Production container image for IshAstra (Node.js 22 / Express 5)
-FROM node:22-alpine AS runtime
+FROM node:26-alpine AS runtime
 
 # The container's file system is read-only except /tmp, where nuclei keeps its settings
 ENV NODE_ENV=production \

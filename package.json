@@ -42,7 +42,7 @@
     "start": "node --import tsx/esm server.js",
     "db:migrate": "node scripts/migrate.mjs",
     "preflight": "node scripts/preflight.mjs",
-    "mcp": "node mcp/server.js",
+    "mcp": "node --env-file-if-exists=.env mcp/server.js",
     "test": "NODE_ENV=test ISHASTRA_ENTERPRISE=1 node --test --test-concurrency=2 tests/*.test.js",
     "lint": "eslint . && tsc --noEmit"
   },

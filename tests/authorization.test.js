@@ -304,10 +304,10 @@ test('a private address cannot be saved in a scope that will never let it be sca
 test('a public CIDR scope is accepted; a private or over-broad CIDR is refused', async (t) => {
   const { api } = await boot(t);
   assert.equal((await api('POST', '/api/scope', { include: ['203.0.113.0/24'] })).status, 200);
-  const priv = await api('POST', '/api/scope', { include: ['10.0.0.0/8'] });
+  const priv = await api('POST', '/api/scope', { include: ['10.0.0.0/24'] });
   assert.equal(priv.status, 400);
   assert.match(priv.json.detail, /private/i);
-  const broad = await api('POST', '/api/scope', { include: ['8.0.0.0/5'] });
+  const broad = await api('POST', '/api/scope', { include: ['8.0.0.0/8'] });
   assert.equal(broad.status, 400);
-  assert.match(broad.json.detail, /private/i);
+  assert.match(broad.json.detail, /broad/i);
 });

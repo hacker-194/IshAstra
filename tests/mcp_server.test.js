@@ -59,9 +59,12 @@ test('HTTP tools use the right method/path and Bearer token, and shape results',
 
   assert.deepEqual(JSON.parse((await runTool('ishastra_get_scope', {})).content[0].text).include, ['*.example.com']);
   assert.equal(JSON.parse((await runTool('ishastra_check_target', { target: 'https://app.example.com' })).content[0].text).allowed, true);
-  assert.equal(JSON.parse((await runTool('ishastra_assess', { profile: 'web', target: 'https://app.example.com' })).content[0].text).id, 'job-123');
-  assert.equal(JSON.parse((await runTool('ishastra_assess_status', { job_id: 'job-123' })).content[0].text).state, 'running');
-  assert.equal(JSON.parse((await runTool('ishastra_executive_report', {})).content[0].text).posture, 'ok');
+  // target-derived tools prepend an "untrusted data" label, so the JSON payload is the last content block
+  assert.equal(JSON.parse((await runTool('ishastra_assess', { profile: 'web', target: 'https://app.example.com' })).content.at(-1).text).id, 'job-123');
+  const statusRes = await runTool('ishastra_assess_status', { job_id: 'job-123' });
+  assert.match(statusRes.content[0].text, /untrusted/i, 'findings are labelled as untrusted target data');
+  assert.equal(JSON.parse(statusRes.content.at(-1).text).state, 'running');
+  assert.equal(JSON.parse((await runTool('ishastra_executive_report', {})).content.at(-1).text).posture, 'ok');
 
   const assessReq = seen.find((s) => s.url === '/api/assess');
   assert.equal(assessReq.method, 'POST');
@@ -69,6 +72,10 @@ test('HTTP tools use the right method/path and Bearer token, and shape results',
   assert.equal(assessReq.body.profile, 'web');
   assert.equal(assessReq.auth, 'Bearer test-key');
   assert.equal(seen.find((s) => s.url === '/api/scope/check').body.target, 'https://app.example.com');
+
+  // a bare host (no scheme) is given https:// so IshAstra's readTarget accepts it
+  await runTool('ishastra_check_target', { target: 'bare.example.com' });
+  assert.equal(seen.filter((s) => s.url === '/api/scope/check').pop().body.target, 'https://bare.example.com');
 });
 
 test('a server error (e.g. out of scope / unauthorized) is surfaced as an MCP error', async (t) => {

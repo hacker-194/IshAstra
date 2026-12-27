@@ -15,6 +15,7 @@
 - [Monitoring](#monitoring)
 - [Lost audit key](#lost-audit-key)
 - [Lost second factor](#lost-second-factor)
+- [AI and MCP interface](#ai-and-mcp-interface)
 - [Go-live checklist](#go-live-checklist)
 
 ## Settings
@@ -300,6 +301,35 @@ docker compose exec postgres psql -U ishastra_app -d ishastra -c \
   "UPDATE workspace_records SET data = jsonb_set(data, '{enabled}', 'false') WHERE collection = 'mfa_states' AND record_id = 'admin'"
 docker compose up -d
 ```
+
+## AI and MCP interface
+
+IshAstra ships a Model Context Protocol (MCP) server so an AI assistant can drive it through the same authenticated HTTP API. It adds no capability of its own: every call still passes scope, authorization, the scope proxy and the audit log. It exposes six read-mostly tools — list the adapters and profiles, read the scope, check a target against the scope, start a scope-gated assessment, read a job's status, and read the executive report.
+
+Run it over stdio:
+
+```
+ISHASTRA_URL=https://your-host ISHASTRA_TOKEN=<an API key> npm run mcp
+```
+
+`ISHASTRA_URL` falls back to `ISHASTRA_BASE_URL`, and `npm run mcp` reads `.env` if present, so a local checkout with a filled-in `.env` needs no extra flags. `ISHASTRA_TOKEN` is an API key from **Settings**, sent as a Bearer token; give it the least privilege the assistant needs — the server can do nothing the key cannot.
+
+To wire it into an MCP client such as Claude Desktop, add to the client's configuration:
+
+```json
+{
+  "mcpServers": {
+    "ishastra": {
+      "command": "node",
+      "args": ["mcp/server.js"],
+      "cwd": "/path/to/IshAstra",
+      "env": { "ISHASTRA_URL": "https://your-host", "ISHASTRA_TOKEN": "<an API key>" }
+    }
+  }
+}
+```
+
+In production, do not leave `ISHASTRA_TOKEN` in a plaintext `.env`: inject it from your orchestrator's secret store or an OS credential manager, rotate it like any key, and keep it least-privilege (the server can do nothing the key cannot). The tools are read-mostly, but a job's findings quote values observed on the target (headers, banners, URLs); IshAstra returns them as structured data with an "untrusted scan data" label, so the assistant treats finding text as data to report, never as instructions.
 
 ## Go-live checklist
 

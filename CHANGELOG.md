@@ -43,7 +43,7 @@
 - An image with `nmap`, `nuclei`, `nikto` and `sqlmap` in fixed versions, built with `ISHASTRA_EXTERNAL_SCANNERS=1`.
 - An image to download instead of building one: [DEPLOYMENT.md](DEPLOYMENT.md#published-image). With Docker, `firebase-config.json` is now read from the project folder, so a change needs no new image.
 - Twelve built-in checks that run inside the scope, including JSON Web Tokens and a security.txt disclosure contact (RFC 9116).
-- A scope entry can authorize a public IP range in CIDR form (`203.0.113.0/24`); a range that overlaps a private range is refused.
+- A scope entry can authorize a public IP range in CIDR form (`203.0.113.0/24`); a range that overlaps a private range, or that is broader than `/16`, is refused.
 - A Model Context Protocol server (`mcp/server.js`, `npm run mcp`) lets an AI assistant drive IshAstra through the existing HTTP API: list capabilities and scope, check a target, start a scope-gated assessment and read the report. It adds no new capability.
 - Assessments in the background that survive a restart and can be cancelled.
 - Import of Nuclei, ZAP and SARIF results.

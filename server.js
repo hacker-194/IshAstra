@@ -2548,10 +2548,14 @@ export { app };
 let server = null;
 if (!process.env.ISHASTRA_NO_LISTEN) {
   server = app.listen(PORT, HOST, () => {
-    console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${server.address().port}`);
+    console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${server.address()?.port ?? PORT}`);
     resumeDurableJobsOnStartup().catch((err) => {
       console.error('[JobQueue] Startup job recovery error:', err?.message || err);
     });
+  });
+  server.on('error', (err) => {
+    console.error(`[IshAstra] Cannot listen on ${HOST}:${PORT}: ${err.code || err.message}`);
+    process.exit(1);
   });
 }
 

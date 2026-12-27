@@ -39,6 +39,16 @@ Open <http://127.0.0.1:3000>. Data is kept in memory and is gone when you stop i
 3. **Findings**: fix one of the problems on your website, then select **Check the fix**. When it is gone, download the proof.
 4. Open <http://127.0.0.1:3000/verify> and check the file.
 
+## Validation targets
+
+| Target | What to validate in IshAstra |
+|---|---|
+| OWASP Juice Shop | Web application security assessment |
+| crAPI | API security assessment |
+| DVWA | Common web vulnerabilities |
+| WebGoat | Authentication and authorization weaknesses |
+| HackerOne public programs | Real-world authorized assessment workflows |
+
 ## Install
 
 You need Docker with Compose 2.24.4 or newer.

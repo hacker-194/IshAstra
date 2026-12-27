@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Run IshAstra Continuous Assurance Gate
         id: gate
@@ -121,7 +121,7 @@ jobs:
           echo "exit_code=${EXIT_CODE}" >> "$GITHUB_OUTPUT"
 
       - name: Upload SARIF to GitHub Code Scanning
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@d2aacf54c2fbc910db8d7ec338fdb54ea48c692d  # v3
         if: always() && steps.gate.outputs.skipped != 'true' && steps.gate.outputs.has_sarif == 'true' && hashFiles('ishastra-results.sarif') != ''
         with:
           sarif_file: ishastra-results.sarif

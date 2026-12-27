@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { formatAuditAsCef } from '../lib/audit_chain.js';
 import { boot, startTarget, totpNext, totpNow } from './helpers/server.js';
 
 // A second customer workspace, seen through its own approver key
@@ -16,7 +17,7 @@ async function addWorkspace(api, tenantId) {
 test('viewer keys cannot change anything on any route', async (t) => {
   const { api, createKey } = await boot(t);
   const { key } = await createKey('viewer');
-  const sources = ['server.js', ...readdirSync('routes').map((file) => `routes/${file}`)];
+  const sources = ['server.js', ...readdirSync('routes').map((file) => `routes/${file}`), 'ee/routes.js'];
   const writeRoutes = sources.flatMap((file) =>
     [...readFileSync(file, 'utf8').matchAll(/app\.(post|put|patch|delete)\(\s*'([^']+)'/g)]);
   assert.ok(writeRoutes.length > 40, 'the route search still matches the source');
@@ -304,7 +305,7 @@ test('an external scanner does not get the secrets of the server', async (t) => 
   const bin = mkdtempSync(path.join(os.tmpdir(), 'ishastra-scanner-'));
   t.after(() => rmSync(bin, { recursive: true }));
   const seen = path.join(bin, 'environment.txt');
-  writeFileSync(path.join(bin, 'nmap'), `#!/bin/sh\nenv > '${seen}'\ncat > /dev/null # nuclei also waits for the end of its input\necho '<nmaprun/>'\n`, { mode: 0o755 });
+  writeFileSync(path.join(bin, 'nmap'), `#!/bin/sh\nenv > '${seen}'\ncat > /dev/null # nuclei also waits for the end of its input\necho '<port portid="80"><state state="closed"/></port>'\n`, { mode: 0o755 });
   const site = await startTarget(t, (_req, res) => res.end('ok'));
   const { api } = await boot(t, {
     PATH: `${bin}:${process.env.PATH}`, ISHASTRA_EXTERNAL_SCANNERS: '1', ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', SQL_ADMIN_PASSWORD: 'database-secret',
@@ -325,4 +326,32 @@ test('only a platform administrator can end the MFA requirement of the platform 
   assert.equal((await api('PATCH', '/api/settings', { mfa_required: true })).status, 200);
   assert.equal((await api('POST', '/api/auth/mfa/disable', { code: totpNext(secret) }, { key: approver.key })).status, 200);
   assert.equal((await api('GET', '/api/settings')).json.mfa_required, true);
+});
+
+test('one workspace cannot start scans or store data without limit', async (t) => {
+  const waiting = [];
+  let released = false;
+  const site = await startTarget(t, (_req, res) => (released ? res.end('ok') : waiting.push(res)));
+  const { api } = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+  await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [site.port] });
+  const start = () => api('POST', '/api/assess', { target: site.url, async: true });
+  const started = await Promise.all(Array.from({ length: 104 }, start));
+  assert.ok(started.every(({ status }) => status === 202));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(waiting.length, 4, 'the others wait for their turn');
+  assert.equal((await start()).status, 429);
+  const cancelled = started.slice(8).map(({ json }) => api('POST', `/api/assess/${json.id}/cancel`));
+  assert.ok((await Promise.all(cancelled)).every(({ status }) => status === 200));
+  released = true;
+  waiting.forEach((res) => res.end('ok'));
+  let states;
+  for (let i = 0; i < 40; i += 1) {
+    states = (await Promise.all(started.slice(0, 8).map(({ json }) => api('GET', `/api/assess/${json.id}`)))).map(({ json }) => json.state);
+    if (states.every((state) => state === 'completed')) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  assert.deepEqual(new Set(states), new Set(['completed']), 'each one gets its turn');
+
+  assert.equal((await api('POST', '/api/incidents', { title: 'x', evidence: ['x'.repeat(150_000)] })).status, 413);
+  assert.doesNotMatch(formatAuditAsCef([{ event: 'x', target: 'a\rCEF:0|forged' }], '1'), /\r/);
 });

@@ -466,6 +466,50 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.deepEqual(states, { job_once: 'completed', job_crasher: 'failed' });
   });
 
+  it('a server leaves the scans of a running server alone and continues those of one that is gone', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    let requests = 0;
+    let answer = false;
+    const target = await startTarget(t, (_req, res) => { requests += 1; if (answer) res.end('ok'); });
+    const scope = { include: ['127.0.0.1'], allowed_ports: [target.port] };
+    const fastTimer = 'const real = setInterval; globalThis.setInterval = (fn, ms, ...rest) => real(fn, ms === 60000 ? 250 : ms, ...rest)';
+    const instance = { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(fastTimer)}` };
+    const first = await boot(t, instance);
+    await first.api('POST', '/api/scope', scope);
+    const { json: { id } } = await first.api('POST', '/api/assess', { target: target.url, async: true });
+    const second = await boot(t, instance);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const read = async () => (await db.query("SELECT data->>'state' AS state, (data->>'attempt')::int AS attempt FROM workspace_records WHERE record_id = $1", [id])).rows[0];
+    assert.deepEqual([requests, await read()], [1, { state: 'running', attempt: 1 }], 'only the first server scans');
+
+    answer = true;
+    await first.kill();
+    let job;
+    for (let i = 0; i < 40 && job?.state !== 'completed'; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      job = await read();
+    }
+    assert.deepEqual(job, { state: 'completed', attempt: 2 });
+    const resumed = (await second.api('GET', '/api/audit?event=assessment_resumed')).json.audit_logs;
+    assert.equal(resumed.length, 1);
+  });
+
+  it('a workspace sees its audit log, however much the others write', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const google = await startSignIn(t);
+    const person = google.signIn('quiet@example.test');
+    const settings = { ...env, ...google.env };
+    const first = await boot(t, settings);
+    assert.equal((await first.api('POST', '/api/assets', { asset: 'https://quiet.example.test/' }, person)).status, 201);
+    await db.query(`INSERT INTO audit_entries (seq, entry_id, event, tenant_id, prev_hash, chain_hash, payload)
+      SELECT m.seq + i, 'loud_' || i, 'noise', 'loud', 'x', 'x', '{"event": "noise", "tenant_id": "loud"}' FROM generate_series(1, 5100) i, (SELECT max(seq) AS seq FROM audit_entries) m`);
+    await first.api('POST', '/api/assets', { asset: 'https://admin.example.test/' }); // sealed with the right key
+    const { api } = await boot(t, settings);
+    const { audit_logs: entries } = (await api('GET', '/api/audit', undefined, person)).json;
+    assert.ok(entries.some((entry) => entry.target === 'https://quiet.example.test/'));
+    assert.ok(entries.every((entry) => entry.event !== 'noise'));
+  });
+
   it('withdrawing the scope on one instance stops the scan another instance runs', async (t) => {
     const { env } = await createScratchDatabase(t);
     const [scanning, other] = [await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' }), await boot(t, env)];

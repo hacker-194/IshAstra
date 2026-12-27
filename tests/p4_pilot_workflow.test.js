@@ -21,7 +21,7 @@ function startLocalFixture() {
 }
 
 test('approve a scope, scan it, refuse what is outside, export signed records that show a change', async (t) => {
-  const { api } = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+  const { api, baseUrl } = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
   const hits = { inside: 0, outside: 0 };
   const count = (place) => (_req, res) => { hits[place] += 1; res.end('ok'); };
   const inside = await startTarget(t, count('inside'));
@@ -36,6 +36,9 @@ test('approve a scope, scan it, refuse what is outside, export signed records th
   const { json: report } = await api('GET', '/api/reports/executive?format=json');
   const verify = async (value) => (await api('POST', '/api/reports/executive/verify', { report: value })).json.valid;
   assert.deepEqual([await verify(report), await verify({ ...report, posture_score: 100 })], [true, false]);
+  const byStranger = async (body) => (await fetch(`${baseUrl}/api/reports/executive/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body })).json();
+  assert.equal((await byStranger(JSON.stringify(report))).valid, true, 'whoever was given the report can check it');
+  assert.equal((await byStranger(`{"report_id":"x","signature":"x","x":${'['.repeat(1e5)}${']'.repeat(1e5)}}`)).valid, false, 'a hostile file is only not valid');
   const { json: bundle } = await api('POST', '/api/evidence/generate', { job_id: job.id });
   assert.equal((await api('POST', '/api/evidence/verify', { bundle })).json.valid, true);
   assert.equal((await api('GET', '/api/audit/verify')).json.valid, true);

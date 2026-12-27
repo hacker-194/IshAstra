@@ -13,7 +13,7 @@ npm ci
 npm run dev        # http://127.0.0.1:3000, data in memory, no sign-in
 ```
 
-Development needs no `.env`. A server without `ISHASTRA_API_KEY` and without a database accepts everybody, so do not make it reachable from outside.
+Development needs no `.env`. A server without `ISHASTRA_API_KEY` and without a database accepts everybody, so it can be reached only from your own computer.
 
 ## Check your change
 
@@ -48,4 +48,4 @@ The backup test also needs `pg_dump` of the same major version.
 2. Sign off each commit with `git commit -s`. This certifies the [Developer Certificate of Origin](DCO); CI requires it.
 3. Update the documents and [CHANGELOG.md](CHANGELOG.md) when behavior changes.
 
-Contributions are licensed under the [Apache License 2.0](LICENSE).
+You keep the copyright of your contribution and give it to the project under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). IshAstra then publishes it under the [GNU AGPL 3.0](LICENSE), and may also offer it to companies under a commercial license, which pays for the work on the project. The folder `ee/` has [another license](ee/LICENSE), so it takes no changes from outside. Please open an issue instead. Code outside `ee/` must work without that folder; `tests/editions.test.js` checks this.

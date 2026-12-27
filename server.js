@@ -23,7 +23,7 @@ import {
   readTarget,
 } from './lib/scope_gate.js';
 import { canonicalTarget, isOpenFinding, recordFinding } from './lib/findings.js';
-import { createScanLookup, runSafeHeaderProbe, validateExternalUrl } from './lib/ssrf_guard.js';
+import { createScanLookup, isPrivateOrBlockedHost, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -63,7 +63,6 @@ import {
   getEntitlementsForTier,
   getPermissionsForRole,
   hasPermission,
-  meetsPlanTier,
   normalizeKeyRole,
 } from './lib/permissions.js';
 import { closePool, isDatabaseConfigured, pingDatabase } from './src/db/index.ts';
@@ -80,6 +79,9 @@ import {
   saveRevokedPermit,
   saveState,
   toStorable,
+  holdInstanceLock,
+  listRunningInstances,
+  takeOverJob,
   tryClaimQueuedJob,
   upsertRecord,
   upsertRecords,
@@ -98,7 +100,7 @@ const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const PORT = Number(process.env.PORT || 3000); // 0 lets the system choose one
-const HOST = '0.0.0.0';
+const HOST = (process.env.ISHASTRA_API_KEY || '').trim() || isDatabaseConfigured() ? '0.0.0.0' : '127.0.0.1'; // without either, nobody has to sign in
 const { version: APP_VERSION } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const STARTED_AT = Date.now();
 const CONTENT_SECURITY_POLICY = [
@@ -114,6 +116,7 @@ const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join('; ');
+const ENTERPRISE = process.env.ISHASTRA_ENTERPRISE === '1'; // everything outside the folder ee works without it
 const CONFIGURED_API_KEY = (process.env.ISHASTRA_API_KEY || '').trim();
 const AUDIT_HMAC_KEY = (process.env.ISHASTRA_AUDIT_HMAC_KEY || '').trim();
 const BUNDLE_SIGNING_KEY = (process.env.ISHASTRA_BUNDLE_SECRET || '').trim()
@@ -141,7 +144,7 @@ const READ_ONLY_POSTS = new Set([
   '/api/scope/check',
 ]);
 const VALID_FINDING_STATUSES = new Set(['open', 'in_progress', 'resolved', 'false_positive', 'risk_accepted']);
-const VALID_REVIEW_STATUSES = new Set(['pending_review', 'verified', 'false_positive', 'risk_accepted', 'retest_requested']);
+
 const VALID_RESIDENCY_REGIONS = new Set(['nepal-onprem', 'airgap', 'india-mumbai', 'singapore', 'indonesia-jakarta']);
 
 const activeScope = loadScopeFromFile(__dirname);
@@ -155,13 +158,6 @@ function scopeFileDecides(stored) {
 
 const nowEpoch = () => Math.floor(Date.now() / 1000);
 const httpError = (status, message, code) => Object.assign(new Error(message), { status, expose: true, code });
-const slugify = (text) =>
-  String(text || '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'item';
-
 // Runs tasks one at a time, in the order they were added.
 function createTaskQueue() {
   let last = Promise.resolve();
@@ -344,6 +340,7 @@ const errorMonitor = createErrorMonitor({
 });
 
 const QUEUE_FILE_PATH = dbActive ? null : resolveQueueFilePath();
+const INSTANCE_ID = crypto.randomInt(1, 2 ** 31 - 1); // names this process in the jobs that it runs
 const runningJobs = new Map(); // job id -> { controller, scopeDoc, scanned } of the scans of this instance
 
 function evictOldestAuditEntryIfNeeded() {
@@ -458,7 +455,7 @@ async function reloadAuditLog() {
     AUDIT_HMAC_KEY,
   );
   auditLogs.length = 0;
-  for (const row of rows) auditLogs.push({ ...row.payload, prev_hash: row.prevHash, chain_hash: row.chainHash });
+  auditLogs.push(...rows.map(fromAuditRow));
   const newest = rows.at(-1);
   // One changed entry is for the audit check to report. When both ends fail, this is not the key of the log, and
   // entries sealed with it would break the log for good.
@@ -616,11 +613,14 @@ function appendAuditStrict(entry) {
   return appendAudit(entry, { strict: true });
 }
 
-function getVisibleAuditLogs(req) {
-  if (!req || isAdmin(req)) return auditLogs;
-  return auditLogs.filter(
-    (entry) => entry.tenant_id === req.tenant.tenant_id || entry.actor === req.tenant.tenant_id,
-  );
+const fromAuditRow = (row) => ({ ...row.payload, prev_hash: row.prevHash, chain_hash: row.chainHash });
+
+/** The newest entries that this person may see, oldest first. Other workspaces cannot push them out of view. */
+async function getVisibleAuditLogs(req) {
+  if (isAdmin(req)) return auditLogs;
+  const tenantId = req.tenant.tenant_id;
+  if (dbActive && auditCheckpoint) return (await loadAuditChain(AUDIT_MEMORY_LIMIT, tenantId)).map(fromAuditRow); // memory holds only the newest of all workspaces
+  return auditLogs.filter((entry) => entry.tenant_id === tenantId || entry.actor === tenantId);
 }
 
 function verifyAuditChain() {
@@ -726,6 +726,7 @@ async function resolveTenantAsync(req) {
       if (/fetching public keys/i.test(err?.message)) throw err; // this server cannot reach Google: not the person's fault
       return null;
     }
+    if (decoded.firebase?.sign_in_provider !== 'google.com') return { refused: 'Only Google accounts can sign in.', who: decoded.uid };
     const email = decoded.email_verified === true ? String(decoded.email || '').trim().toLowerCase() : '';
     if (!email) return { refused: 'Your account has no verified e-mail address.', who: decoded.uid };
     const tid = ADMIN_FIREBASE_EMAILS.has(email) ? DEFAULT_TENANT_ID : `user_${sha256Hex(email).slice(0, 12)}`;
@@ -862,15 +863,6 @@ function setTenantScope(req, doc) {
   return rec;
 }
 
-function requirePlanTier(minimumTier) {
-  return (req, res, next) => {
-    if (meetsPlanTier(req.tenant?.tier, minimumTier)) return next();
-    return res.status(402).json({
-      detail: `This workspace has the tier '${req.tenant?.tier || 'free'}'; this feature needs '${minimumTier}' or higher. Ask the platform administrator to change it.`,
-    });
-  };
-}
-
 function isMfaRequired() {
   return platformSettings.mfa_required || process.env.ISHASTRA_REQUIRE_MFA === '1';
 }
@@ -944,6 +936,11 @@ async function computeComplianceContext(tenantId) {
   };
 }
 
+/** What the assessments of a workspace found on a target, without imported findings. */
+function findingsOfTarget(tenantId, target) {
+  return Array.from(findings.values()).filter((f) => f.tenant_id === tenantId && !f.source_tool && canonicalTarget(f.asset) === canonicalTarget(target));
+}
+
 function buildAssessmentFindings(jobId, tenantId, target, probeResult = null, scanFindings = []) {
   const created = nowEpoch();
   const reported = [
@@ -951,9 +948,7 @@ function buildAssessmentFindings(jobId, tenantId, target, probeResult = null, sc
     ...(Array.isArray(scanFindings) ? scanFindings : []),
   ];
   const problemOf = (f) => `${f.category}:${f.title}`;
-  const known = new Map(Array.from(findings.values())
-    .filter((f) => f.tenant_id === tenantId && !f.source_tool && canonicalTarget(f.asset) === canonicalTarget(target))
-    .map((f) => [problemOf(f), f]));
+  const known = new Map(findingsOfTarget(tenantId, target).map((f) => [problemOf(f), f]));
 
   // A scanner may report one problem at several places of the target: that is one finding with several pieces of evidence.
   const rows = [...Map.groupBy(reported, problemOf)].map(([problem, items]) => {
@@ -973,6 +968,8 @@ function buildAssessmentFindings(jobId, tenantId, target, probeResult = null, sc
   return rows.map((rec) => ({ ...rec })); // the job keeps the findings as they were at the time of the scan
 }
 
+const PORT_CHECKS = ['ishastra-tcp', 'nmap']; // the port itself answers them, not the website
+
 /**
  * The earlier findings of this target that the job looked for in full and did not see again.
  * A target that answers differently than before proves nothing: it may refuse the scanner.
@@ -980,12 +977,15 @@ function buildAssessmentFindings(jobId, tenantId, target, probeResult = null, sc
 function findFixed({ tenant_id: tenantId, target, profile, http_probe: probe, coverage, findings: seen, retest_of: retestOf }) {
   const stillThere = new Set(seen.map((f) => f.fingerprint));
   const ranOk = (id) => coverage.adapters.some((run) => run.adapter === id && run.state === 'ok');
-  return Array.from(findings.values()).filter((f) => {
-    if (f.tenant_id !== tenantId || f.source_tool || stillThere.has(f.fingerprint) || canonicalTarget(f.asset) !== canonicalTarget(target)) return false;
+  return findingsOfTarget(tenantId, target).filter((f) => {
+    if (stillThere.has(f.fingerprint)) return false;
     const settled = f.fix || ['false_positive', 'risk_accepted'].includes(f.status);
     if (settled && f.fingerprint !== retestOf) return false;
     const before = jobs.get(f.job_id);
-    if (!before || before.http_probe?.status_code !== probe?.status_code) return false;
+    const sameAnswer = Number.isInteger(probe?.status_code) && probe.status_code === before?.http_probe?.status_code
+      // Older versions did not ask for it. A maintenance page or a firewall answers every address in the same way.
+      && [undefined, probe.unknown_page_status].includes(before.http_probe.unknown_page_status);
+    if (!before || !(sameAnswer || PORT_CHECKS.includes(f.check))) return false;
     // Findings of older versions do not name their check
     return f.check ? ranOk(f.check) : before.profile === profile && coverage.adapters.every((run) => run.state === 'ok');
   });
@@ -1012,7 +1012,7 @@ function describeRetest({ retest_of: fingerprint, fixed, findings: seen, http_pr
   const { title, check } = findings.get(fingerprint) ?? {};
   if (fixed.some((f) => f.fingerprint === fingerprint)) return `Fixed: "${title}" was not found again.`;
   if (seen.some((f) => f.fingerprint === fingerprint)) return `Still there: "${title}" was found again.`;
-  return `Not decided: "${title}" was not found, but ${check ?? 'a check'} did not run in full or the target answers differently than before (${probe?.status_code ? `HTTP ${probe.status_code}` : 'no answer'}).`;
+  return `Not decided: "${title}" was not found, but ${check ?? 'a check'} did not run in full or the target answers differently than before (${probe?.status_code ? `HTTP ${probe.status_code}, and ${probe.unknown_page_status ? `HTTP ${probe.unknown_page_status}` : 'no answer'} for a page that does not exist` : 'no answer'}).`;
 }
 
 function findAsset(tenantId, target) {
@@ -1028,6 +1028,9 @@ function getVisibleAssets(req) {
     return { ...asset, finding_count: own.length, open_finding_count: own.filter(isOpenFinding).length, findings: own };
   });
 }
+
+/** The name on reports and proofs. */
+const workspaceName = (tenantId) => (tenantId === DEFAULT_TENANT_ID ? platformSettings.org_name : tenants.get(tenantId)?.name) || tenantId;
 
 /** What the workspace scope, the policy and, where required, the customer's approval allow for this target right now. */
 function authorizeTarget(tenantId, target, policyId = null) {
@@ -1100,7 +1103,46 @@ async function saveFailedJob(jobId, reason) {
   }
 }
 
-async function runPreparedAssessment({ jobId, trigger }) {
+const MAX_SCANS = 12;
+const MAX_SCANS_PER_WORKSPACE = 4;
+const MAX_WAITING_PER_WORKSPACE = 100;
+const scansInProgress = []; // the workspace of each one
+const waitingScans = []; // { tenantId, start }
+
+function startWaitingScans() {
+  for (const next of [...waitingScans]) {
+    if (scansInProgress.length >= MAX_SCANS) return;
+    if (scansInProgress.filter((id) => id === next.tenantId).length >= MAX_SCANS_PER_WORKSPACE) continue; // another workspace goes first
+    waitingScans.splice(waitingScans.indexOf(next), 1);
+    scansInProgress.push(next.tenantId);
+    next.start();
+  }
+}
+
+/** Waits until a scan of this workspace may start. */
+function takeScanTurn(tenantId) {
+  return new Promise((start) => {
+    waitingScans.push({ tenantId, start });
+    startWaitingScans();
+  });
+}
+
+function endScanTurn(tenantId) {
+  scansInProgress.splice(scansInProgress.indexOf(tenantId), 1);
+  if (!isShuttingDown) startWaitingScans(); // the others stay queued and start after the restart
+}
+
+async function runPreparedAssessment(options) {
+  const tenantId = jobs.get(options.jobId)?.tenant_id;
+  await takeScanTurn(tenantId);
+  try {
+    return await runAssessmentNow(options);
+  } finally {
+    endScanTurn(tenantId);
+  }
+}
+
+async function runAssessmentNow({ jobId, trigger }) {
   const controller = new AbortController();
   const scopeDoc = {}; // filled in, and kept up to date, by reauthorizeRunningJobs()
   runningJobs.set(jobId, { controller, scopeDoc });
@@ -1118,7 +1160,7 @@ async function runPreparedAssessment({ jobId, trigger }) {
 async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   const existing = jobs.get(jobId);
   if (!existing || existing.state === 'cancelled') {
-    return { job: existing || null, chainHash: null };
+    return { job: existing ?? { id: jobId, state: 'cancelled', verdict: 'The workspace was reset.', findings: [] }, chainHash: null };
   }
   if (dbActive && existing.state === 'queued') {
     const claimed = await tryClaimQueuedJob(jobId);
@@ -1166,6 +1208,10 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
       dnsLookup,
     });
   }
+  if (httpProbe?.mode === 'live_checked') {
+    const unknown = await runSafeHttpGet(new URL(`/${crypto.randomUUID()}`, httpProbe.target).href, { timeoutMs: 5000, maxBytes: 4096, allowLoopback, scopeDoc, signal, dnsLookup });
+    httpProbe.unknown_page_status = unknown.ok ? unknown.status : null;
+  }
   if (httpProbe?.mode === 'challenge_blocked') {
     for (const adapterId of adapterIds) {
       if (adapterId === 'ishastra-http') continue;
@@ -1176,7 +1222,11 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
       };
     }
   } else if (!signal.aborted) {
-    scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, { scopeDoc, allowLoopback, onBlocked, signal, dnsLookup });
+    const revisit = findingsOfTarget(tenantId, targetClean)
+      .filter((f) => f.check === 'ishastra-crawl' && f.cwe === 'CWE-548')
+      .flatMap((f) => f.evidence.match(/https?:\/\/[^\s,]+/g) ?? [])
+      .map((link) => link.replace(/\.$/, ''));
+    scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, { scopeDoc, allowLoopback, onBlocked, signal, dnsLookup, revisit });
   }
 
   const latest = jobs.get(jobId);
@@ -1302,6 +1352,10 @@ async function executeAssessmentCore({
     throw httpError(403, auth.reason, auth.code);
   }
 
+  if (trigger !== 'scheduled' && waitingScans.filter((scan) => scan.tenantId === tenantId).length >= MAX_WAITING_PER_WORKSPACE) {
+    throw httpError(429, `${MAX_WAITING_PER_WORKSPACE} assessments of this workspace are waiting already. Try again when some have finished.`);
+  }
+
   const entitlements = getEntitlementsForTier(tenant?.tier || 'unlimited');
   const existingTargets = new Set(
     Array.from(jobs.values())
@@ -1352,6 +1406,7 @@ async function executeAssessmentCore({
     policy: policyName,
     policy_id: policyId || null,
     state: 'queued',
+    runner: INSTANCE_ID,
     attempt: 0,
     clean: false,
     trigger,
@@ -1390,7 +1445,22 @@ async function resumeDurableJobsOnStartup() {
     await appendAudit({ event: 'scope_updated', target: activeScope.doc?.program || 'no scope', source: activeScope.source, actor: 'scope_file', tenant_id: DEFAULT_TENANT_ID });
   }
   await commitWorkspaceChanges(); // saves the scope if the file replaced it
-  for (const job of findRecoverableJobs(jobs)) {
+  await resumeAbandonedJobs({ atStartup: true });
+}
+
+let missingServers = new Set();
+
+/** Continues the jobs of servers that are gone. A server that lost only its connection has a minute to come back. */
+async function resumeAbandonedJobs({ atStartup = false } = {}) {
+  await holdInstanceLock(INSTANCE_ID);
+  const running = await listRunningInstances();
+  const abandoned = findRecoverableJobs(jobs).filter(({ runner }) => runner !== INSTANCE_ID && !running.has(runner));
+  const missingBefore = missingServers;
+  missingServers = new Set(abandoned.map(({ runner }) => runner));
+  for (const job of abandoned) {
+    if (!atStartup && !missingBefore.has(job.runner)) continue;
+    if (!await takeOverJob(job.id, job.runner, INSTANCE_ID)) continue;
+    jobs.set(job.id, Object.assign(job, { runner: INSTANCE_ID, state: 'queued' }));
     if (Number(job.attempt || 0) >= 3) { // otherwise a job that crashes the process does so after every restart
       finishJob(job, 'failed', `Stopped after ${job.attempt} interrupted attempts.`);
       await commitWorkspaceChanges();
@@ -1450,8 +1520,8 @@ async function scanScheduledTargets() {
     }
   }
 
-  const results = [];
-  for (const target of candidateTargets) {
+  // All of them are recorded before the first one ends, so that a restart continues with the rest
+  const results = await Promise.all([...candidateTargets].map(async (target) => {
     try {
       const { job } = await executeAssessmentCore({
         target,
@@ -1459,11 +1529,11 @@ async function scanScheduledTargets() {
         tenant: adminTenant,
         trigger: 'scheduled',
       });
-      results.push({ target, job_id: job.id, status: job.state, findings: job.findings.length });
+      return { target, job_id: job.id, status: job.state, findings: job.findings.length };
     } catch (err) {
-      results.push({ target, error: err.message });
+      return { target, error: err.message };
     }
-  }
+  }));
 
   scheduleSettings.last_summary = {
     executed_at: startedAt,
@@ -1499,6 +1569,13 @@ if (!process.env.ISHASTRA_NO_LISTEN) {
       ownDbWrites.run([], () => runScheduledScanJob({ onlyIfDue: true })).catch((err) => console.error('[Schedule] Auto-run error:', err.message));
     }
   }, 60000);
+  setInterval(() => {
+    if (!dbActive || isShuttingDown) return;
+    ownDbWrites.run([], async () => {
+      await ensureDbHydrated({ checkRevision: true });
+      await resumeAbandonedJobs();
+    }).catch((err) => console.error('[JobQueue] Looking for abandoned jobs failed:', err.message));
+  }, 60000);
   setInterval(() => { // notices a withdrawal on another instance while no request arrives here
     if (runningJobs.size) ensureDbHydrated({ checkRevision: true }).catch((err) => console.error('[DB] Authorization check failed:', err.message));
   }, 1000);
@@ -1507,7 +1584,8 @@ if (!process.env.ISHASTRA_NO_LISTEN) {
 const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
-app.use(express.json({ limit: '2mb' }));
+app.use(['/api/imports', '/api/evidence/verify', '/api/reports/executive/verify'], express.json({ limit: '2mb' })); // files
+app.use(express.json({ limit: '100kb' })); // everything stored stays in memory
 
 // Track active requests for clean HA shutdown drain
 app.use((_req, res, next) => {
@@ -1557,6 +1635,7 @@ const burstRateLimiter = createRateLimiter({
 });
 app.use('/api', apiRateLimiter);
 app.use('/api/assess', burstRateLimiter);
+app.use('/api/imports', burstRateLimiter);
 app.use('/api/auth', burstRateLimiter);
 app.use('/api/workspace/reset', burstRateLimiter);
 
@@ -1699,7 +1778,7 @@ app.get('/api/trust', requireAuth, (_req, res) => {
   });
 });
 
-app.get('/api/overview', requireAuth, (req, res) => {
+app.get('/api/overview', requireAuth, async (req, res) => {
   const tenantId = req.tenant.tenant_id;
   const tenantJobs = visibleValues(jobs, req);
   const tenantFindings = visibleValues(findings, req);
@@ -1715,12 +1794,13 @@ app.get('/api/overview', requireAuth, (req, res) => {
     tenant_id: tenantId,
     tier: req.tenant.tier,
     is_admin: isAdmin(req),
+    enterprise: ENTERPRISE,
     total_jobs: tenantJobs.length,
     total_findings: totalFindings,
     targets: targetList.slice(0, 10),
     total_targets: Math.max(targetList.length, tenantAssets.length),
     total_tenants: isAdmin(req) ? tenants.size : 1,
-    audit_events: getVisibleAuditLogs(req).length,
+    audit_events: (await getVisibleAuditLogs(req)).length,
     mfa_enabled: getMfaState(tenantId).enabled,
     residency_region: platformSettings.residency_region,
     bs_date_en: formatBikramSambat(new Date(), 'en'),
@@ -1781,6 +1861,13 @@ app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), 
   if (include.length === 0) {
     return res.status(400).json({ detail: 'Scope must include at least one authorized host pattern' });
   }
+  const internal = include.find((pattern) => {
+    const host = pattern.replace(/^\*\./, '');
+    return isPrivateOrBlockedHost(host, { allowLoopback: isLoopbackAllowed(host) });
+  });
+  if (internal) {
+    return res.status(400).json({ detail: `include: '${internal}' is a private address. IshAstra checks only what is reachable on the public internet.` });
+  }
   const exclude = readHostPatterns(b.exclude, 'exclude');
   const allowedPorts = readPorts(b.allowed_ports, [80, 443]);
   const expiresAt = readExpiry(b.expires_at);
@@ -1808,11 +1895,11 @@ app.post('/api/scope/check', requireAuth, (req, res) => {
   res.json({ target, ...gate, source: scope.source, workspace_id: scope.tenant_id });
 });
 
-app.get('/api/audit', requireAuth, (req, res) => {
+app.get('/api/audit', requireAuth, async (req, res) => {
   const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
   const q = String(req.query.q || '').trim().toLowerCase();
   const eventFilter = String(req.query.event || '').trim().toLowerCase();
-  let filtered = getVisibleAuditLogs(req);
+  let filtered = await getVisibleAuditLogs(req);
   if (eventFilter && eventFilter !== 'all') {
     filtered = filtered.filter((entry) => String(entry.event || '').toLowerCase() === eventFilter);
   }
@@ -1830,8 +1917,8 @@ app.get('/api/audit', requireAuth, (req, res) => {
 
 app.get('/api/audit/verify', requireAuth, async (req, res) => {
   try {
-    const result = await verifyAuditChainAsync();
-    const visibleEntries = getVisibleAuditLogs(req);
+    const result = await (isAdmin(req) ? verifyAuditChainAsync() : recentAuditCheck()); // reads the whole log
+    const visibleEntries = await getVisibleAuditLogs(req);
     res.json({
       valid: result.valid,
       detail: isAdmin(req) ? result.detail : `The audit log ${result.valid ? 'is intact' : 'failed its integrity check'}`,
@@ -1847,10 +1934,10 @@ app.get('/api/audit/verify', requireAuth, async (req, res) => {
   }
 });
 
-app.get('/api/audit/export', requireAuth, (req, res) => {
+app.get('/api/audit/export', requireAuth, async (req, res) => {
   const format = String(req.query.format || 'ndjson').trim().toLowerCase();
   const limit = Math.min(2000, Math.max(1, Number(req.query.limit) || 500));
-  const slice = getVisibleAuditLogs(req).slice(-limit);
+  const slice = (await getVisibleAuditLogs(req)).slice(-limit);
   if (format === 'cef') {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="ishastra-audit.cef"');
@@ -2016,6 +2103,7 @@ app.get('/api/reports/executive', requireAuth, async (req, res) => {
 
   const reportData = buildExecutiveReportData({
     tenantId,
+    workspaceName: workspaceName(tenantId),
     tenantTier: tenant.tier || 'standard',
     jobsList: visibleValues(jobs, workspace),
     findingsList: visibleValues(findings, workspace),
@@ -2041,15 +2129,20 @@ app.get('/api/reports/executive', requireAuth, async (req, res) => {
   res.json(reportData);
 });
 
-app.post('/api/reports/executive/verify', requireAuth, (req, res) => {
+// Public like the check of a proof: whoever was given a report has no account here
+app.post('/api/reports/executive/verify', (req, res) => {
   const incoming = req.body?.report || req.body;
   if (!incoming || typeof incoming !== 'object' || !incoming.signature || !incoming.report_id) {
     return res.status(400).json({ valid: false, detail: 'Executive report JSON must include report_id and signature' });
   }
   const { signature, signature_algorithm: _alg, ...payload } = incoming;
-  const expectedSig = signManifest(payload);
   const providedSig = typeof signature === 'string' ? signature : signature?.hmac_sha256;
-  const valid = Boolean(providedSig) && safeEqual(expectedSig, String(providedSig));
+  let valid = false;
+  try {
+    valid = Boolean(providedSig) && safeEqual(signManifest(payload), String(providedSig));
+  } catch {
+    // nested too deeply to be a report
+  }
   res.json({
     valid,
     report_id: incoming.report_id,
@@ -2057,7 +2150,7 @@ app.post('/api/reports/executive/verify', requireAuth, (req, res) => {
     checked_at: new Date().toISOString(),
     detail: valid
       ? 'The signature of the report is valid.'
-      : 'TAMPERED: the signature does not match the report.',
+      : 'This is not a report of this installation, or it was changed.',
   });
 });
 
@@ -2190,6 +2283,14 @@ app.get('/api/findings', requireAuth, (req, res) => {
   res.json(paginate(list, req.query.page, req.query.page_size || 100));
 });
 
+/** A person's decision replaces what a check confirmed: a finding that was opened again has no proof of its old fix. */
+function setFindingStatus(finding, status) {
+  if (status === finding.status) return;
+  finding.status = status;
+  finding.fix = null;
+  if (finding.verification === 'retest_verified_fixed') finding.verification = 'live_scanner';
+}
+
 app.post('/api/findings/bulk', requireAuth, async (req, res) => {
   const ids = Array.isArray(req.body?.fingerprints) ? req.body.fingerprints : [];
   const status = String(req.body?.status || '').trim();
@@ -2200,13 +2301,13 @@ app.post('/api/findings/bulk', requireAuth, async (req, res) => {
   for (const fp of new Set(ids)) {
     const f = getVisibleRecord(findings, req, fp);
     if (f) {
-      f.status = status;
+      setFindingStatus(f, status);
       changed.push([fp, f]);
     }
   }
   findings.setMany(changed);
   const updated = changed.length;
-  await appendAudit({ event: 'findings_bulk_updated', target: `${updated}_items`, status, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  await appendAudit({ event: 'findings_bulk_updated', target: `${updated}_items`, fingerprints: changed.map(([fp]) => fp), status, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ updated, status });
 });
@@ -2222,7 +2323,7 @@ app.patch('/api/findings/:fingerprint', requireAuth, async (req, res) => {
   if (!f) return res.status(404).json({ detail: 'Unknown finding' });
   const { status, owner, due_at: dueAt } = req.body ?? {};
   if (status !== undefined && !VALID_FINDING_STATUSES.has(status)) return res.status(400).json({ detail: `Invalid status '${status}'` });
-  if (status !== undefined) f.status = status;
+  if (status !== undefined) setFindingStatus(f, status);
   if (typeof owner === 'string') f.owner = owner.trim();
   if (Number.isInteger(dueAt)) f.due_at = dueAt;
   findings.set(f.fingerprint, f);
@@ -2340,29 +2441,6 @@ app.get('/api/tenants', requireAuth, (req, res) => {
   res.json({ requesting_tenant: req.tenant.tenant_id, tiers: TIER_ORDER, tenants: map, items });
 });
 
-app.post('/api/tenants', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
-  const { tier = 'standard' } = req.body ?? {};
-  if (!TIER_ORDER.includes(tier)) return res.status(400).json({ detail: `tier must be one of: ${TIER_ORDER.join(', ')}` });
-  const tenantId = slugify(req.body?.tenant_id || req.body?.name);
-  if (tenants.has(tenantId)) return res.status(409).json({ detail: `Tenant '${tenantId}' already exists` });
-  const rec = {
-    tenant_id: tenantId,
-    name: String(req.body?.display_name || req.body?.name || tenantId).trim(),
-    email: String(req.body?.email || '').trim(),
-    tier,
-    status: 'active',
-    active: true,
-    admin: false,
-    scope: 'write',
-    residency_region: VALID_RESIDENCY_REGIONS.has(req.body?.residency_region) ? req.body.residency_region : platformSettings.residency_region,
-    created_at: nowEpoch(),
-  };
-  tenants.set(tenantId, rec);
-  await appendAudit({ event: 'tenant_created', target: tenantId, tier: rec.tier, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges();
-  res.status(201).json(rec);
-});
-
 app.patch('/api/tenants/:tenantId', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
   const tenant = tenants.get(req.params.tenantId);
   if (!tenant) return res.status(404).json({ detail: 'Workspace not found' });
@@ -2380,11 +2458,7 @@ app.patch('/api/tenants/:tenantId', requireAuth, requireAdmin, requireMfaIfEnfor
 registerComplianceRoutes(app, {
   appVersion: APP_VERSION,
   requireAuth,
-  requirePlanTier,
-  isAdmin,
   computeComplianceContext,
-  verifyAuditChain,
-  getVisibleAuditLogs,
   getLastAuditHash: () => lastAuditHash,
   platformSettings,
   signManifest,
@@ -2393,13 +2467,9 @@ registerComplianceRoutes(app, {
   visibleValues,
   getVisibleRecord,
   jobs,
-  findings,
   getTenantScope,
   evidenceBundles,
-  ptaasReviews,
-  validReviewStatuses: VALID_REVIEW_STATUSES,
   sha256Hex,
-  nowEpoch,
 });
 
 registerApprovalRoutes(app, {
@@ -2423,6 +2493,7 @@ registerImportRoutes(app, {
   jobs,
   ptaasReviews,
   tenants,
+  workspaceName,
   getVisibleRecord,
   appendAudit,
   commitWorkspaceChanges,
@@ -2438,14 +2509,10 @@ registerOpsRoutes(app, {
 
 registerTrustNetworkRoutes(app, {
   requireAuth,
-  requirePlanTier,
-  requirePermission,
   visibleValues,
   getVisibleRecord,
   jobs,
   passports,
-  permits,
-  revokedPermits,
   getTenantScope,
   authorizeTarget,
   recordDenial,
@@ -2454,14 +2521,48 @@ registerTrustNetworkRoutes(app, {
   validResidencyRegions: VALID_RESIDENCY_REGIONS,
   appendAudit,
   commitWorkspaceChanges,
-  isDbActive: () => dbActive,
-  trackDbWrite,
-  saveRevokedPermit,
   nowEpoch,
 });
 
+if (ENTERPRISE) {
+  const { registerEnterpriseRoutes } = await import('./ee/routes.js');
+  registerEnterpriseRoutes(app, {
+    appVersion: APP_VERSION,
+    requireAuth,
+    requireAdmin,
+    requirePermission,
+    requireMfaIfEnforced,
+    isAdmin,
+    computeComplianceContext,
+    verifyAuditChain,
+    getVisibleAuditLogs,
+    getLastAuditHash: () => lastAuditHash,
+    platformSettings,
+    validResidencyRegions: VALID_RESIDENCY_REGIONS,
+    signManifest,
+    appendAudit,
+    commitWorkspaceChanges,
+    visibleValues,
+    getVisibleRecord,
+    getTenantScope,
+    findings,
+    ptaasReviews,
+    permits,
+    revokedPermits,
+    tenants,
+    isDbActive: () => dbActive,
+    trackDbWrite,
+    saveRevokedPermit,
+    nowEpoch,
+  });
+  console.log('[IshAstra] The enterprise features are on. Companies above the limits in ee/LICENSE need a commercial license.');
+}
+
 registerRegulatoryRoutes(app, {
   requireAuth,
+  workspaceName,
+  requirePermission,
+  requireMfaIfEnforced,
   visibleValues,
   getVisibleRecord,
   tenants,
@@ -2524,7 +2625,7 @@ app.use((req, res) => {
 
 const BODY_ERRORS = {
   'entity.parse.failed': 'Invalid JSON request body',
-  'entity.too.large': 'Request payload exceeds 2MB limit',
+  'entity.too.large': 'The request is too large: at most 2 MB for a file, 100 KB for everything else.',
 };
 
 app.use((err, req, res, next) => {
@@ -2547,7 +2648,11 @@ export { app };
 
 let server = null;
 if (!process.env.ISHASTRA_NO_LISTEN) {
-  server = app.listen(PORT, HOST, () => {
+  server = app.listen(PORT, HOST, (err) => {
+    if (err) { // Express calls back with it, for example when the port is in use
+      console.error(`[IshAstra] Cannot listen on ${HOST}:${PORT}: ${err.message}`);
+      process.exit(1);
+    }
     console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${server.address().port}`);
     resumeDurableJobsOnStartup().catch((err) => {
       console.error('[JobQueue] Startup job recovery error:', err?.message || err);

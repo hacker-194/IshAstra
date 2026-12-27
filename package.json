@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Authorized security assessment platform: scope gate, adapters, findings and evidence",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only AND PolyForm-Small-Business-1.0.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/hacker-194/IshAstra.git"
@@ -16,6 +16,7 @@
     "bin/",
     "lib/",
     "routes/",
+    "ee/",
     "src/",
     "drizzle/",
     "public/",
@@ -37,11 +38,11 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "NODE_ENV=development PORT=3000 node --import tsx/esm server.js",
+    "dev": "NODE_ENV=development node --import tsx/esm server.js",
     "start": "node --import tsx/esm server.js",
     "db:migrate": "node scripts/migrate.mjs",
     "preflight": "node scripts/preflight.mjs",
-    "test": "NODE_ENV=test node --test --test-concurrency=2 tests/*.test.js",
+    "test": "NODE_ENV=test ISHASTRA_ENTERPRISE=1 node --test --test-concurrency=2 tests/*.test.js",
     "lint": "eslint . && tsc --noEmit"
   },
   "dependencies": {

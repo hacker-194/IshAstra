@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 test('Executive report scoring and HTML XSS escaping', () => {
   const findingsList = [
     { fingerprint: 'fp1', title: 'Missing HSTS', severity: 'medium', status: 'open', asset: 'https://example.com', cwe: 'CWE-319' },
-    { fingerprint: 'fp2', title: 'Fixed Critical', severity: 'critical', status: 'resolved', asset: 'https://example.com', cwe: 'CWE-89' },
+    { fingerprint: 'fp2', title: 'Fixed Critical', severity: 'critical', status: 'resolved', fix: { check: 'ishastra-dynamic-validation' }, asset: 'https://example.com', cwe: 'CWE-89' },
   ];
   assert.equal(computeExecutiveScore(findingsList), 96, 'a resolved finding does not count, and nothing makes up for an open one');
   const scoreOf = (...severities) => computeExecutiveScore(severities.map((severity) => ({ severity, status: 'open' })));
@@ -22,7 +22,7 @@ test('Executive report scoring and HTML XSS escaping', () => {
   const report = buildExecutiveReportData({
     tenantId: 'tenant<script>alert(1)</script>',
     tenantTier: 'pro',
-    jobsList: [],
+    jobsList: [{ target: 'https://example.com/', state: 'completed', created_at: 1, coverage: { ok: 2, adapters: ['ishastra-http', 'ishastra-git-exposure'].map((adapter) => ({ adapter, state: 'ok' })) } }],
     findingsList,
     assetsList: [{ asset: 'https://x.test/<img src=x onerror=alert(1)>', asset_type: 'web<svg>', open_finding_count: 1 }],
     activeScope: { include: ['*.example.com', '<script>xss</script>'], exclude: [], allowed_ports: [80, 443] },
@@ -165,8 +165,7 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.equal(reportJsonRes.status, 200);
     const reportJson = await reportJsonRes.json();
     assert.ok(reportJson.report_id.startsWith('ISHASTRA-AUD-'));
-    assert.equal(typeof reportJson.posture.score, 'number');
-    assert.equal(typeof reportJson.posture.rating, 'string');
+    assert.deepEqual([reportJson.posture.score, reportJson.posture.rating], [null, 'Not assessed'], 'nothing answered');
     assert.equal(reportJson.cryptographic_integrity.valid, true);
     assert.ok(reportJson.cryptographic_integrity.chain_length > 0, 'chain_length must reflect verified audit entries');
     assert.ok(reportJson.signature?.hmac_sha256, 'signature must carry an hmac_sha256 digest');
@@ -179,7 +178,7 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.ok(reportHtmlRes.headers.get('content-type').includes('text/html'));
     const reportHtml = await reportHtmlRes.text();
     assert.ok(reportHtml.includes('Executive Security Report'));
-    assert.ok(!reportHtml.includes('<script'));
+    assert.deepEqual(reportHtml.match(/<script[^>]*>/gi), ['<script type="application/json" id="report-data">'], 'data only, nothing that runs');
     assert.ok(reportHtml.includes('ISHASTRA-AUD-'));
 
     // 7. Test favicon.ico route returns 200

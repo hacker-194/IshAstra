@@ -1,6 +1,8 @@
 # Acceptable use
 
-IshAstra runs security checks and keeps audit evidence. Use it only on systems that you have written permission to test.
+IshAstra runs security checks and keeps audit evidence. Use it only on systems that you have written permission to test. Testing others without it is a crime in most countries.
+
+This page says how IshAstra is meant to be used. It adds no condition to the [license](LICENSE).
 
 ## Get permission first
 
@@ -24,4 +26,4 @@ IshAstra runs security checks and keeps audit evidence. Use it only on systems t
 
 ## No warranty
 
-The software is provided under the [Apache License 2.0](LICENSE) without warranty. Maintainers and contributors accept no liability for unauthorized testing or for damage caused by misuse.
+The software comes without warranty, see the [license](LICENSE). Maintainers and contributors accept no liability for unauthorized testing or for damage caused by misuse.

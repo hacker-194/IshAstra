@@ -80,3 +80,13 @@ test('a reset empties the administrator\'s own workspace, not those of customers
   assert.equal((await api('POST', '/api/permits/verify', { token: permit.token }, acme)).json.valid, true);
   assert.deepEqual((await api('GET', '/api/assets')).json.items.map((a) => a.tenant_id), ['acme']);
 });
+
+test('only a Google sign-in counts, not another method of the same Firebase project', async (t) => {
+  const { env, signIn } = await startSignIn(t);
+  const { api } = await boot(t, { ...env, ISHASTRA_ALLOWED_EMAILS: 'asha@example.test' });
+  assert.equal((await api('GET', '/api/overview', undefined, signIn('asha@example.test'))).status, 200);
+  for (const provider of ['custom', 'password']) { // whoever owns the project can make these for any address
+    const forged = signIn('asha@example.test', { firebase: { sign_in_provider: provider, identities: {} } });
+    assert.notEqual((await api('GET', '/api/overview', undefined, forged)).status, 200, provider);
+  }
+});

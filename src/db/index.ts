@@ -27,6 +27,8 @@ const createPool = (): Pool => {
       max: Math.max(5, Math.min(50, Number(process.env['SQL_POOL_MAX']) || 20)),
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,
+      query_timeout: 60000, // a database that stops answering must not hold requests for ever
+      keepAlive: true,
     });
 
     // Without a listener, a connection that breaks while it is in use would end the process. Its query fails anyway.

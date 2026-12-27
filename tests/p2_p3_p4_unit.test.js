@@ -229,6 +229,7 @@ test('P2 & P3 repo hygiene: optimized favicon, npm ci + routes in Dockerfile, Po
   const dockerfile = fs.readFileSync(path.resolve('Dockerfile'), 'utf8');
   assert.ok(dockerfile.includes('npm ci --omit=dev'), 'Dockerfile must use npm ci');
   assert.ok(dockerfile.includes('routes ./routes'), 'Dockerfile must copy routes/');
+  assert.ok(dockerfile.includes('e[e] ./ee'), 'Dockerfile must copy ee/, and must build without it');
   assert.ok(dockerfile.includes('drizzle ./drizzle'), 'Dockerfile must copy drizzle/');
   assert.ok(dockerfile.includes('compliance_packs ./compliance_packs'), 'Dockerfile must copy compliance_packs/');
 

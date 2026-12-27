@@ -1,4 +1,4 @@
-import { getCurrentUser, getFreshIdToken, initAuth, isAuthRequired, isGoogleAvailable, signInWithGoogle, signOutUser } from '/static/auth.js';
+import { getCurrentUser, getFreshIdToken, initAuth, isAuthRequired, isGoogleAvailable, isGoogleMissing, signInWithGoogle, signOutUser } from '/static/auth.js';
 import { createApiClient } from '/static/js/api.js';
 import { formatBikramSambat } from '/static/js/bikram_sambat.js';
 import { renderTrendsSvg } from '/static/js/charts.js';
@@ -7,6 +7,7 @@ import { I18N } from '/static/js/i18n.js';
 import { setupSteps } from '/static/js/setup.js';
 
 const REFRESH_MS = 3000;
+const GOOGLE_WAIT_MS = 3000;
 const PAGE_SIZE = 200;
 
 const stored = (key, values) => (values.includes(localStorage.getItem(key)) ? localStorage.getItem(key) : values[0]);
@@ -175,7 +176,7 @@ const VIEWS = {
       setText('kpi-region', data.residency_region);
       setText('kpi-controls', `${controls.summary.attested}/${controls.summary.total}`);
       setText('kpi-audit', controls.audit_chain_valid ? words.auditValid : words.auditInvalid);
-      setText('trust-summary', `${data.passports_verified} of ${data.passports_total} passports score 70 or more. ${data.active_permits} active testing permit(s).`);
+      setText('trust-summary', `${data.passports_verified} of ${data.passports_total} passports score 70 or more.${data.enterprise ? ` ${data.active_permits} active testing permit(s).` : ''}`);
       byId('activity-list').innerHTML = html`${activity.audit_logs.map((entry) => html`
         <li class="activity-item">
           <span class="activity-title">${text(entry.event)}</span>
@@ -247,7 +248,7 @@ const VIEWS = {
           <td class="cell-actions">
             ${isFixConfirmed(f) ? rowButton('proof', f.fingerprint, 'Proof of fix', 'btn-secondary') : ''}
             ${f.source_tool || isFixConfirmed(f) ? '' : rowButton('retest', f.fingerprint, 'Check the fix', 'btn-secondary')}
-            ${rowButton('review', f.fingerprint, 'Record review')}
+            ${overview.enterprise ? rowButton('review', f.fingerprint, 'Record review') : ''}
           </td>
         </tr>`, 'No findings match.', total);
       showSelection();
@@ -486,7 +487,8 @@ function setSidebarOpen(open) {
 /** Shows the view that the address names. */
 function showView() {
   const name = location.hash.slice(1);
-  view = name in VIEWS && (name !== 'tenants' || overview.is_admin) ? name : 'dashboard';
+  const hidden = (name === 'tenants' && !overview.is_admin) || (['permits', 'reviews'].includes(name) && !overview.enterprise);
+  view = name in VIEWS && !hidden ? name : 'dashboard';
   document.querySelectorAll('[data-view]').forEach((link) => {
     if (link.dataset.view === view) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -523,6 +525,8 @@ async function refreshAccess() {
   shownUser = user?.uid;
   document.body.dataset.access = overview ? 'in' : 'out';
   document.body.toggleAttribute('data-admin', Boolean(overview?.is_admin));
+  document.body.toggleAttribute('data-enterprise', Boolean(overview?.enterprise));
+  if (!problem && isGoogleMissing()) problem = 'Google sign-in does not answer. Check the connection, or a blocker in this browser.';
   setText('sign-in-problem', problem);
   byId('btn-google-sign-in').hidden = !isGoogleAvailable();
   if (!isGoogleAvailable()) byId('sign-in-key').open = true; // the only way in
@@ -631,8 +635,8 @@ on('btn-report', 'click', async () => {
   openModal('modal-report');
 });
 on('btn-print-report', 'click', () => byId('report-frame').contentWindow.print());
-on('btn-download-report', 'click', async () => {
-  const report = await apiFetch('/api/reports/executive?format=json');
+on('btn-download-report', 'click', () => { // the report on the screen, not a new one
+  const report = JSON.parse(byId('report-frame').contentDocument.getElementById('report-data').textContent);
   downloadJsonFile(`${report.report_id}.json`, report);
 });
 
@@ -993,12 +997,12 @@ onSubmit('passport-verify-form', () => showTokenCheck('passport-verify-result', 
 // ---- Regulatory controls
 
 function showControls({ summary, controls }) {
-  setText('controls-summary', `${summary.attested} of ${summary.total} controls have all the evidence they need.`);
+  setText('controls-summary', `${summary.attested} of ${summary.total} controls have all the evidence they need.${overview.enterprise ? '' : ' Independent reviews belong to the enterprise edition, so controls that need one stay open.'}`);
   fillTable('controls-rows', controls, (c) => html`
     <tr>
       <td>${c.clause}</td>
       <td class="cell-wrap">${c.title}</td>
-      <td>${badge(c.status, c.status === 'Attested' ? 'severity-low' : 'tag-neutral')}</td>
+      <td>${c.status === 'Attested' ? badge('Complete', 'severity-low') : badge('Incomplete')}</td>
       <td class="cell-wrap">${c.needs.join(', ') || '—'}</td>
     </tr>`, 'No controls.');
 }
@@ -1009,7 +1013,7 @@ on('btn-attest', 'click', async () => {
   byId('control-bundle').hidden = false;
   byId('control-token').value = data.bundle.token;
   setText('control-verify-result', '');
-  showToast(`Signed: ${data.summary.attested} of ${data.summary.total} controls attested`, 'success');
+  showToast(`Signed: ${data.summary.attested} of ${data.summary.total} controls have complete evidence`, 'success');
 });
 
 onSubmit('control-verify-form', async () => {
@@ -1250,8 +1254,13 @@ window.addEventListener('focus', () => { // an approval is often given in anothe
 applyTheme();
 showTitles();
 apiFetch('/api/health').then(({ version }) => setText('version-info', `v${version}`), () => {});
+const showAnyway = setTimeout(refreshAccess, GOOGLE_WAIT_MS); // Google may never answer
 await initAuth((user) => {
+  clearTimeout(showAnyway);
   if (overview && user?.uid !== shownUser) location.reload(); // someone else signed in, or signed out in another tab
   else refreshAccess();
 });
-if (!isGoogleAvailable()) await refreshAccess(); // otherwise initAuth reports the user, or that there is none
+if (!isGoogleAvailable()) { // otherwise initAuth reports the user, or that there is none
+  clearTimeout(showAnyway);
+  await refreshAccess();
+}

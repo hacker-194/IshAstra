@@ -5,7 +5,8 @@ import { isPrivateOrBlockedHost, normalizeDomainHost, runSafeHeaderProbe, valida
 import { canonicalJson, computeChainHash, verifyAuditChainEntries } from '../lib/audit_chain.js';
 import { createRateLimiter } from '../lib/rate_limit.js';
 import { formatBikramSambat } from '../public/js/bikram_sambat.js';
-import { issuePassport, issueTestingPermit, verifyPassportToken, verifyPermitToken } from '../lib/trust_network.js';
+import { issuePassport, verifyPassportToken } from '../lib/trust_network.js';
+import { issueTestingPermit, verifyPermitToken } from '../ee/permits.js';
 
 test('Scope Gate enforces default-deny, wildcards, exclusions, and allowed ports', () => {
   const scope = {

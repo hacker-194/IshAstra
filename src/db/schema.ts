@@ -60,6 +60,7 @@ export const auditEntries = pgTable('audit_entries', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
   index('audit_entries_seq_idx').on(table.seq),
+  index('audit_entries_tenant_seq_idx').on(table.tenantId, table.seq),
 ]);
 
 export const revokedPermitIds = pgTable(

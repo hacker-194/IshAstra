@@ -278,9 +278,9 @@ test('scheduled runs scan what the scope names, on the ports it allows', async (
 
 test('every route needs a key, and a read-only key changes nothing', async (t) => {
   const forEverybody = ['/api/health', '/api/ready', '/api/auth/client-config', '/api/public/signing-key', '/api/public/proofs/verify',
-    '/api/public/passport/:id', '/api/controls/auditor/:token', '/api/controls/auditor/verify'];
-  const onlyReads = ['/api/scope/check', '/api/compliance/packs/load', '/api/evidence/verify', '/api/passports/verify', '/api/permits/verify', '/api/reports/executive/verify'];
-  const source = ['server.js', ...readdirSync('routes').map((file) => `routes/${file}`)].map((file) => readFileSync(file, 'utf8')).join('\n');
+    '/api/public/passport/:id', '/api/controls/auditor/:token', '/api/controls/auditor/verify', '/api/reports/executive/verify'];
+  const onlyReads = ['/api/scope/check', '/api/compliance/packs/load', '/api/evidence/verify', '/api/passports/verify', '/api/permits/verify'];
+  const source = ['server.js', ...readdirSync('routes').map((file) => `routes/${file}`), 'ee/routes.js'].map((file) => readFileSync(file, 'utf8')).join('\n');
   const routes = [...source.matchAll(/app\.(get|post|put|patch|delete)\('(\/api\/[^']+)'/g)].map((m) => [m[1].toUpperCase(), m[2]]);
   assert.ok(routes.length > 90, 'the routes are read from the source, so that a new one is checked too');
 
@@ -291,4 +291,13 @@ test('every route needs a key, and a read-only key changes nothing', async (t) =
     assert.equal((await call('')).status, 401, `${method} ${route} without a key`);
     if (method !== 'GET' && !onlyReads.includes(route)) assert.equal((await call(viewer)).status, 403, `${method} ${route} with a read-only key`);
   }
+});
+
+test('a private address cannot be saved in a scope that will never let it be scanned', async (t) => {
+  const { api } = await boot(t);
+  for (const host of ['10.0.0.5', '192.168.1.1', 'localhost', '*.corp.internal', '[::1]']) {
+    const { status, json } = await api('POST', '/api/scope', { include: ['app.example.com', host] });
+    assert.deepEqual([status, /private address/.test(json.detail)], [400, true], host);
+  }
+  assert.equal((await api('POST', '/api/scope', { include: ['*.example.com', '192.0.2.10'], exclude: ['10.0.0.5'] })).status, 200);
 });

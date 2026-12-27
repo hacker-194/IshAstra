@@ -118,7 +118,7 @@ test('anybody can check a proof of fix with the public key, and a changed or for
 
   // No sign-in, as for an auditor or a customer
   const open = async (route, body) => (await fetch(baseUrl + route, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
-  assert.match(await (await fetch(`${baseUrl}/verify`)).text(), /Check a proof of fix/);
+  assert.match(await (await fetch(`${baseUrl}/verify`)).text(), /Check a proof or report/);
   const { public_key: publicKey } = await open('/api/public/signing-key');
   const verify = (value) => open('/api/public/proofs/verify', { proof: value });
   assert.deepEqual(await verify(proof).then(({ valid, still_fixed }) => ({ valid, still_fixed })), { valid: true, still_fixed: true });
@@ -161,4 +161,35 @@ test('a robot check that starts during the scan is no answer of the site, and pr
   const { json: finding } = await api('GET', `/api/findings/${fingerprint}`);
   assert.equal(finding.status, 'open');
   assert.equal(finding.fix, null);
+});
+
+test('a site that refuses or hides everything has not fixed anything', async (t) => {
+  let answer;
+  const secrets = (req) => (req.url === '/aws/credentials' ? [200, 'aws_access_key_id = x'] : [req.url === '/' ? 200 : 404, 'hello']);
+  const target = await startTarget(t, (req, res) => {
+    const [status, body] = answer(req);
+    res.writeHead(status, { 'content-type': 'text/plain' }).end(body);
+  });
+  const { api } = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+  await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+  const scan = async () => (await api('POST', '/api/assess', { target: target.url, profile: 'cloud-config' })).json;
+
+  answer = secrets;
+  const { fingerprint } = (await scan()).findings.find((f) => f.title.includes('AWS'));
+  const isFixed = (job) => job.fixed.some((f) => f.fingerprint === fingerprint);
+  answer = () => [403, 'Forbidden'];
+  assert.equal(isFixed(await scan()), false, 'a firewall');
+  answer = () => [200, 'Under maintenance'];
+  assert.equal(isFixed(await scan()), false, 'a maintenance page');
+  assert.equal((await api('GET', `/api/findings/${fingerprint}/proof`)).status, 409);
+  answer = (req) => (req.url === '/aws/credentials' ? [404, ''] : secrets(req));
+  assert.equal(isFixed(await scan()), true);
+  assert.equal((await api('GET', `/api/findings/${fingerprint}/proof`)).status, 200);
+
+  // Whoever opens it again says that the fix does not hold
+  await api('PATCH', `/api/findings/${fingerprint}`, { status: 'open' });
+  await api('POST', '/api/findings/bulk', { fingerprints: [fingerprint], status: 'resolved' });
+  assert.equal((await api('GET', `/api/findings/${fingerprint}/proof`)).status, 409, 'typing "resolved" is no proof');
+  const [entry] = (await api('GET', '/api/audit?event=findings_bulk_updated')).json.audit_logs;
+  assert.deepEqual(entry.fingerprints, [fingerprint]);
 });

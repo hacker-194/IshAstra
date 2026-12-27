@@ -122,7 +122,7 @@ test('the dashboard script and page name the same elements', () => {
 });
 
 test('the dashboard calls only routes that exist', () => {
-  const sources = ['server.js', ...fs.readdirSync(new URL('../routes', import.meta.url)).map((f) => `routes/${f}`)].map(read).join('\n');
+  const sources = ['server.js', ...fs.readdirSync(new URL('../routes', import.meta.url)).map((f) => `routes/${f}`), 'ee/routes.js'].map(read).join('\n');
   const routes = [...sources.matchAll(/app\.(get|post|patch|put|delete)\('([^']+)'/g)]
     .map(([, method, path]) => ({ method, pattern: new RegExp(`^${path.replace(/:[a-zA-Z]+/g, '[^/]+')}$`) }));
   const calls = [...script.matchAll(/(?:apiFetch|apiRequest|fetchAll|fetch|send)\(\s*(?:'(GET|POST|PATCH|PUT|DELETE)',\s*)?[`'](\/[^`']+)[`']/g)]
@@ -192,4 +192,11 @@ test('the server gives the dashboard only what the user can do, the worst findin
 
   const { headers } = await fetch(`${baseUrl}/static/app.js`);
   assert.match(headers.get('cache-control'), /max-age=0/, 'after an update no browser keeps the old script');
+});
+
+test('a page shows itself without waiting for another server', () => {
+  for (const page of ['index', 'verify']) {
+    const tags = fs.readFileSync(`public/${page}.html`, 'utf8').match(/<(?:link|script)\b[^>]*>/gi);
+    assert.deepEqual(tags.filter((tag) => /https?:/.test(tag) && !tag.includes('rel="preconnect"')), [], page);
+  }
 });

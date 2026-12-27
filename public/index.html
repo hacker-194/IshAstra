@@ -8,7 +8,7 @@
   <title>IshAstra</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Calistoga&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Serif+Devanagari:wght@500;600&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <script type="module" async src="/static/js/fonts.js"></script>
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <link rel="alternate icon" href="/favicon.ico" />
@@ -75,12 +75,12 @@
           <li><a class="nav-item" href="#scopes" data-view="scopes"><svg class="icon" aria-hidden="true"><use href="#icon-scope"/></svg><span>Scope</span></a></li>
           <li><a class="nav-item" href="#approvals" data-view="approvals"><svg class="icon" aria-hidden="true"><use href="#icon-approval"/></svg><span>Customer Approvals</span></a></li>
           <li><a class="nav-item" href="#policies" data-view="policies"><svg class="icon" aria-hidden="true"><use href="#icon-policy"/></svg><span>Policies</span></a></li>
-          <li><a class="nav-item" href="#permits" data-view="permits"><svg class="icon" aria-hidden="true"><use href="#icon-permit"/></svg><span>Testing Permits</span></a></li>
+          <li data-enterprise-only><a class="nav-item" href="#permits" data-view="permits"><svg class="icon" aria-hidden="true"><use href="#icon-permit"/></svg><span>Testing Permits</span></a></li>
           <li><a class="nav-item" href="#passports" data-view="passports"><svg class="icon" aria-hidden="true"><use href="#icon-passport"/></svg><span>Trust Passports</span></a></li>
           <li class="nav-section" data-i18n="navSecCompliance">Compliance</li>
           <li><a class="nav-item" href="#controls" data-view="controls"><svg class="icon" aria-hidden="true"><use href="#icon-control"/></svg><span>Regulatory Controls</span></a></li>
           <li><a class="nav-item" href="#evidence" data-view="evidence"><svg class="icon" aria-hidden="true"><use href="#icon-evidence"/></svg><span>Evidence</span></a></li>
-          <li><a class="nav-item" href="#reviews" data-view="reviews"><svg class="icon" aria-hidden="true"><use href="#icon-review"/></svg><span>Independent Reviews</span></a></li>
+          <li data-enterprise-only><a class="nav-item" href="#reviews" data-view="reviews"><svg class="icon" aria-hidden="true"><use href="#icon-review"/></svg><span>Independent Reviews</span></a></li>
           <li><a class="nav-item" href="#audit" data-view="audit"><svg class="icon" aria-hidden="true"><use href="#icon-audit"/></svg><span>Audit Log</span></a></li>
           <li class="nav-section" data-i18n="navSecSettings">Settings</li>
           <li data-admin-only><a class="nav-item" href="#tenants" data-view="tenants"><svg class="icon" aria-hidden="true"><use href="#icon-tenant"/></svg><span>Tenants</span></a></li>
@@ -95,7 +95,7 @@
           </div>
           <button class="btn btn-ghost btn-sm" id="btn-sign-out" type="button" data-i18n="signOut">Sign out</button>
         </div>
-        <div class="version-info" id="version-info"></div>
+        <div class="version-info"><span id="version-info"></span> · <a href="https://github.com/hacker-194/IshAstra" target="_blank" rel="noopener" data-i18n="sourceCode">Source code</a></div>
       </div>
     </aside>
     <div class="sidebar-overlay" id="sidebar-overlay"></div>
@@ -173,7 +173,7 @@
               <div class="kpi-trend" id="kpi-region"></div>
             </article>
             <article class="kpi-card">
-              <h2 class="kpi-label" data-i18n="kpiControls">Attested Controls</h2>
+              <h2 class="kpi-label" data-i18n="kpiControls">Controls with Evidence</h2>
               <div class="kpi-value" id="kpi-controls">—</div>
               <div class="kpi-trend" id="kpi-audit"></div>
             </article>
@@ -182,12 +182,12 @@
           <section class="card trust-panel-card" aria-labelledby="trust-title">
             <div class="card-body trust-callout">
               <div class="trust-callout-copy">
-                <h2 class="card-title" id="trust-title" data-i18n="trustTitle">Trust Passports and Testing Permits</h2>
+                <h2 class="card-title" id="trust-title" data-i18n="trustTitle">Trust Passports</h2>
                 <p class="card-subtitle" id="trust-summary"></p>
               </div>
               <div class="inline-actions">
                 <a class="btn btn-secondary btn-sm" href="#passports" data-i18n="openPassports">Open passports</a>
-                <a class="btn btn-secondary btn-sm" href="#permits" data-i18n="openPermits">Open permits</a>
+                <a class="btn btn-secondary btn-sm" href="#permits" data-i18n="openPermits" data-enterprise-only>Open permits</a>
               </div>
             </div>
           </section>
@@ -813,7 +813,7 @@
 
       <section class="view-panel" id="view-tenants" aria-labelledby="page-title" hidden>
         <div class="view-toolbar">
-          <div class="toolbar-actions"><button class="btn btn-primary" id="btn-new-tenant" type="button">Add Tenant</button></div>
+          <div class="toolbar-actions"><button class="btn btn-primary" id="btn-new-tenant" type="button" data-enterprise-only>Add Tenant</button></div>
         </div>
         <div class="card table-wrapper" role="region" aria-label="Tenants" tabindex="0">
           <table class="data-table">
@@ -931,8 +931,8 @@
             <option value="api">API (up to 70 s)</option>
             <option value="api-deep">API deep (up to 215 s)</option>
             <option value="api-full">API full, all external tools (up to 1235 s)</option>
-            <option value="mobile">Mobile: app link files, OpenAPI (up to 50 s)</option>
-            <option value="cloud-config">Cloud: exposed configuration (up to 60 s)</option>
+            <option value="mobile">Mobile: security headers, app link files, OpenAPI (up to 60 s)</option>
+            <option value="cloud-config">Cloud: security headers, exposed configuration (up to 70 s)</option>
             <option value="ports">TCP ports (up to 70 s)</option>
             <option value="network">Network: headers, ports, exposed files (up to 110 s)</option>
           </select>

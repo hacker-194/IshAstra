@@ -38,13 +38,18 @@ test('Regulatory controls: registry, attestation bundles, auditor portal, drift,
   assert.equal(single.json.control_id, 'NRB-CRG-145');
 
   // 5. Auditor link issues a read-only, expiring token; portal works unauthenticated.
-  const link = await api('POST', '/api/controls/auditor/link', { org_name: 'NTA Auditor LLP', valid_hours: 8 });
+  const link = await api('POST', '/api/controls/auditor/link', { org_name: 'Another Bank', valid_hours: 8 });
   assert.equal(link.status, 201);
   assert.ok(link.json.link.includes('/api/controls/auditor/'));
   const portal = await api('GET', `/api/controls/auditor/${link.json.token}`, undefined, null);
   assert.equal(portal.status, 200);
   assert.equal(portal.json.portal, 'read-only auditor verification');
   assert.equal(portal.json.summary.total, 12);
+  assert.doesNotMatch(JSON.stringify(portal.json), /Another Bank/, 'the link shows the name of the workspace, not one that somebody typed');
+  const { key: operator } = await server.createKey('operator');
+  assert.equal((await api('POST', '/api/controls/auditor/link', {}, operator)).status, 403);
+  assert.equal((await api('DELETE', '/api/controls/auditor/links')).status, 200);
+  assert.equal((await api('GET', `/api/controls/auditor/${link.json.token}`, undefined, null)).status, 403, 'a revoked link shows nothing');
 
   // 6. Independent verification of the signed bundle succeeds and digests match.
   const verify = await api('POST', '/api/controls/auditor/verify', { token: att.json.bundle.token });

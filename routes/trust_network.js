@@ -1,28 +1,21 @@
 import {
   VENDOR_CATEGORIES,
   issuePassport,
-  issueTestingPermit,
   passportTier,
   toPublicPassportView,
   verifyPassportToken,
-  verifyPermitToken,
 } from '../lib/trust_network.js';
-import { isHostAllowedInScope, isLoopbackAllowed, readHostPatterns, readTarget } from '../lib/scope_gate.js';
+import { isHostAllowedInScope, isLoopbackAllowed, readTarget } from '../lib/scope_gate.js';
 import { isUsableAssessment } from '../lib/compliance.js';
 import { normalizeDomainHost, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
-import { PERMISSIONS } from '../lib/permissions.js';
 
 export function registerTrustNetworkRoutes(app, ctx) {
   const {
     requireAuth,
-    requirePlanTier,
-    requirePermission,
     visibleValues,
     getVisibleRecord,
     jobs,
     passports,
-    permits,
-    revokedPermits,
     getTenantScope,
     authorizeTarget,
     recordDenial,
@@ -31,9 +24,6 @@ export function registerTrustNetworkRoutes(app, ctx) {
     validResidencyRegions,
     appendAudit,
     commitWorkspaceChanges,
-    isDbActive,
-    trackDbWrite,
-    saveRevokedPermit,
     nowEpoch,
   } = ctx;
 
@@ -201,67 +191,5 @@ export function registerTrustNetworkRoutes(app, ctx) {
     if (!p) return res.status(404).json({ detail: 'Public Trust Passport not found' });
     res.setHeader('Cache-Control', 'no-store');
     res.json(toPublicPassportView(p));
-  });
-
-  app.get('/api/permits', requireAuth, requirePlanTier('standard'), (req, res) => {
-    const items = visibleValues(permits, req)
-      .sort((a, b) => b.valid_from - a.valid_from)
-      .map((p) => ({
-        ...p,
-        status: revokedPermits.has(p.id) ? 'revoked' : (p.valid_until < nowEpoch() ? 'expired' : 'active'),
-      }));
-    res.json({ items, total: items.length });
-  });
-
-  app.post('/api/permits', requireAuth, requirePlanTier('standard'), requirePermission(PERMISSIONS.PERMIT_WRITE), async (req, res) => {
-    const b = req.body || {};
-    const testerName = String(b.tester_name || '').trim();
-    const emergencyContact = String(b.emergency_contact || '').trim();
-    const hosts = readHostPatterns(Array.isArray(b.hosts) ? b.hosts : String(b.hosts || '').split(/[\n,]+/), 'hosts');
-    if (!testerName) return res.status(400).json({ detail: 'Authorized tester name is required' });
-    if (!hosts.length) return res.status(400).json({ detail: 'At least one authorized host/domain is required' });
-    if (hosts.length > 50) return res.status(400).json({ detail: 'One permit can name at most 50 hosts' });
-    if (!emergencyContact) return res.status(400).json({ detail: 'Emergency stop contact is required' });
-    const scopeDoc = getTenantScope(req).doc;
-    const refused = hosts.map((host) => isHostAllowedInScope(host, scopeDoc)).find((check) => !check.allowed);
-    if (refused) {
-      return res.status(403).json({ detail: `A permit can only name hosts that the workspace scope authorizes. ${refused.reason}` });
-    }
-    const permit = issueTestingPermit({
-      program: String(b.program || scopeDoc.program || 'Authorized Security Assessment').slice(0, 140),
-      issuedBy: String(b.issued_by || platformSettings.org_name || 'CISO Office').slice(0, 120),
-      testerName: testerName.slice(0, 120),
-      testerOrg: String(b.tester_org || 'Independent Researcher').slice(0, 120),
-      hosts,
-      validHours: Number(b.valid_hours) || 72,
-      notAfter: scopeDoc.expires_at ? Math.floor(Date.parse(scopeDoc.expires_at) / 1000) : undefined,
-      rulesOfEngagement: String(b.rules_of_engagement || 'Non-destructive testing only. No DoS, no data exfiltration, stop immediately upon accessing sensitive PII.').slice(0, 600),
-      emergencyContact: emergencyContact.slice(0, 160),
-    });
-    const stored = { ...permit, tenant_id: req.tenant.tenant_id };
-    permits.set(permit.id, stored);
-    await appendAudit({ event: 'permit_issued', target: permit.id, tester: permit.tester_name, hosts: permit.hosts.join(','), tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-    await commitWorkspaceChanges();
-    res.status(201).json(stored);
-  });
-
-  app.post('/api/permits/verify', requireAuth, requirePlanTier('standard'), (req, res) => {
-    const result = verifyPermitToken(req.body?.token, revokedPermits);
-    res.status(result.valid ? 200 : 400).json(result);
-  });
-
-  app.post('/api/permits/:id/revoke', requireAuth, requirePlanTier('standard'), requirePermission(PERMISSIONS.PERMIT_WRITE), async (req, res) => {
-    const p = getVisibleRecord(permits, req, req.params.id);
-    if (!p) return res.status(404).json({ detail: 'Permit not found' });
-    revokedPermits.add(p.id);
-    p.status = 'revoked';
-    p.revoked_at = nowEpoch();
-    permits.set(p.id, p);
-    if (isDbActive()) {
-      trackDbWrite(saveRevokedPermit(p.id, req.user?.uid));
-    }
-    await appendAudit({ event: 'permit_revoked_killswitch', target: p.id, tester: p.tester_name, tenant_id: p.tenant_id, actor: req.tenant.tenant_id });
-    await commitWorkspaceChanges();
-    res.json({ id: p.id, status: 'revoked', revoked_at: p.revoked_at });
   });
 }

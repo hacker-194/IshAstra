@@ -42,10 +42,12 @@
     "start": "node --import tsx/esm server.js",
     "db:migrate": "node scripts/migrate.mjs",
     "preflight": "node scripts/preflight.mjs",
+    "mcp": "node mcp/server.js",
     "test": "NODE_ENV=test ISHASTRA_ENTERPRISE=1 node --test --test-concurrency=2 tests/*.test.js",
     "lint": "eslint . && tsc --noEmit"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "drizzle-orm": "^0.45.4",
     "express": "^5.3.0",
     "firebase-admin": "^14.7.0",

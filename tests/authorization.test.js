@@ -185,7 +185,6 @@ test('host patterns that can never match are refused when they are saved', async
   const { policy_id: id } = (await api('POST', '/api/policies', { name: 'Before', include: ['a.example.test'] })).json;
   const requests = [
     ['POST', '/api/scope', { include: ['a.example.test'], exclude: ['https://b.example.test/'] }],
-    ['POST', '/api/scope', { include: ['203.0.113.0/24'] }],
     ['POST', '/api/policies', { name: 'New', exclude: ['b.example.test:8443'] }],
     ['PATCH', `/api/policies/${id}`, { name: 'After', exclude: 'b.example.test, c.example.test' }],
     ['PATCH', `/api/policies/${id}`, { name: 'After', expires_at: 'tomorrow' }],
@@ -194,7 +193,7 @@ test('host patterns that can never match are refused when they are saved', async
   for (const [method, route, body] of requests) {
     const { status, json } = await api(method, route, body);
     assert.equal(status, 400, `${method} ${route} ${JSON.stringify(body)}`);
-    assert.match(json.detail, /host name, \*\.domain or IP address|expires_at/);
+    assert.match(json.detail, /host name, \*\.domain|expires_at/);
   }
   assert.equal((await api('GET', '/api/scope')).json.configured, false);
   assert.equal((await api('GET', `/api/policies/${id}`)).json.name, 'Before', 'a refused change alters nothing');
@@ -300,4 +299,15 @@ test('a private address cannot be saved in a scope that will never let it be sca
     assert.deepEqual([status, /private address/.test(json.detail)], [400, true], host);
   }
   assert.equal((await api('POST', '/api/scope', { include: ['*.example.com', '192.0.2.10'], exclude: ['10.0.0.5'] })).status, 200);
+});
+
+test('a public CIDR scope is accepted; a private or over-broad CIDR is refused', async (t) => {
+  const { api } = await boot(t);
+  assert.equal((await api('POST', '/api/scope', { include: ['203.0.113.0/24'] })).status, 200);
+  const priv = await api('POST', '/api/scope', { include: ['10.0.0.0/8'] });
+  assert.equal(priv.status, 400);
+  assert.match(priv.json.detail, /private/i);
+  const broad = await api('POST', '/api/scope', { include: ['8.0.0.0/5'] });
+  assert.equal(broad.status, 400);
+  assert.match(broad.json.detail, /private/i);
 });

@@ -18,7 +18,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 | Area | Status |
 |---|---|
 | Scope gate, approvals, policies, permits | Working, covered by automated tests |
-| Ten built-in checks | Working, covered by automated tests against local targets |
+| Twelve built-in checks | Working, covered by automated tests against local targets |
 | Proof of fix | Working, covered by automated tests with the built-in checks. Imported findings cannot get a proof: IshAstra did not find them itself. |
 | `nmap`, `nuclei`, `nikto`, `sqlmap` | Optional. The versions in `scripts/install-scanners.sh` were run in the container against a local test server and stayed inside the scope. Other versions are not tested. |
 | PostgreSQL storage, backup, restore | Working, covered by automated tests with PostgreSQL 16 |

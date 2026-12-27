@@ -18,12 +18,13 @@ import {
   isLoopbackAllowed,
   loadScopeFromFile,
   narrowScopeWithPolicy,
+  normalizeCidr,
   normalizeHostPattern,
   readHostPatterns,
   readTarget,
 } from './lib/scope_gate.js';
 import { canonicalTarget, isOpenFinding, recordFinding } from './lib/findings.js';
-import { createScanLookup, isPrivateOrBlockedHost, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
+import { cidrOverlapsPrivate, createScanLookup, isPrivateOrBlockedHost, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -1862,6 +1863,8 @@ app.post('/api/scope', requireAuth, requirePermission(PERMISSIONS.SCOPE_WRITE), 
     return res.status(400).json({ detail: 'Scope must include at least one authorized host pattern' });
   }
   const internal = include.find((pattern) => {
+    const cidr = normalizeCidr(pattern);
+    if (cidr) return cidrOverlapsPrivate(cidr);
     const host = pattern.replace(/^\*\./, '');
     return isPrivateOrBlockedHost(host, { allowLoopback: isLoopbackAllowed(host) });
   });

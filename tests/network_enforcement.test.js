@@ -206,7 +206,7 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
         isBinaryAvailable: async () => true,
         runBinary: async (binary, args, _timeoutMs, extraEnv = {}) => {
           calls.push({ binary, args, extraEnv });
-          return { error: null, stdout: '', stderr: '', timedOut: false };
+          return { error: null, stdout: binary === 'nmap' ? '<port portid="1"><state state="closed"/></port>' : '', stderr: '', timedOut: false };
         },
       },
     );

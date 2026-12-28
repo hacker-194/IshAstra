@@ -15,11 +15,24 @@
 - [Monitoring](#monitoring)
 - [Lost audit key](#lost-audit-key)
 - [Lost second factor](#lost-second-factor)
+- [AI and MCP interface](#ai-and-mcp-interface)
 - [Go-live checklist](#go-live-checklist)
 
 ## Settings
 
-All settings are in `.env` in the project folder. [`.env.example`](.env.example) explains each one. In production the server refuses to start when a secret is missing, shorter than 16 characters or a placeholder, when the database is not configured, or when nobody is allowed to sign in.
+All settings are in `.env` in the project folder. [`.env.example`](.env.example) explains each one. `scripts/setup.sh` creates it. By hand:
+
+```bash
+cp .env.example .env
+chmod 600 .env
+for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHASTRA_PASSPORT_SECRET SQL_PASSWORD; do
+  sed -i "s/^$name=.*/$name=$(openssl rand -hex 32)/" .env
+done
+```
+
+Then set `ISHASTRA_ALLOWED_DOMAINS` or `ISHASTRA_ALLOWED_EMAILS`: who may sign in with Google.
+
+In production the server refuses to start when a secret is missing, shorter than 16 characters or a placeholder, when the database is not configured, or when nobody is allowed to sign in.
 
 Keep a copy of the four `ISHASTRA_*` secrets in a password manager:
 
@@ -35,7 +48,7 @@ npm run preflight                                # without Docker
 
 ## Docker Compose
 
-The [README](README.md#install) has the steps.
+`scripts/setup.sh <your e-mail address>` does everything for a computer of your own, see the [README](README.md#install).
 
 - You need Compose 2.24.4 or newer.
 - The application listens on `127.0.0.1:3000`, the proxy on `127.0.0.1:443`. PostgreSQL is reachable only inside the Compose network.
@@ -47,14 +60,13 @@ The [README](README.md#install) has the steps.
 
 `ghcr.io/hacker-194/ishastra-server` saves you the build. The Release workflow publishes it after it has started the image, scanned with it and found no critical weakness that has a fix. The version `edge` is for trying out the newest code. Releases after 4.0.2 have their number, for example `:4.1.0`; use a number on a real server.
 
-The package is private. The owner gives access under **Package settings → Manage access**. To download it you need a GitHub token (classic) with the right `read:packages`.
+It contains `nuclei`, but not `nmap`, `nikto` and `sqlmap`: their licenses limit passing them on. To use those, [build the image yourself](#external-scanners).
 
-1. Copy the project folder to the server and follow steps 1 and 2 of the [README](README.md#install).
+1. Copy the project folder to the server and create `.env` as described under [Settings](#settings).
 2. Set `ISHASTRA_IMAGE=ghcr.io/hacker-194/ishastra-server:edge` in `.env`.
-3. Download and start it. With the token as the password:
+3. Download and start it:
 
    ```bash
-   docker login ghcr.io -u <GitHub user>
    docker compose pull ishastra
    docker compose up -d --no-build
    ```
@@ -144,7 +156,7 @@ Run `npm start` under a service manager that restarts it. After an unexpected er
 
 ## Google sign-in
 
-Signing in with an API key always works. For Google sign-in:
+Signing in with an API key always works. On `localhost` Google sign-in works at once, through the Firebase project of IshAstra, whose owner can then see which accounts signed in. For your own host name, or when nobody else should see this, use your own project:
 
 1. Create a Firebase project, enable Google as a sign-in provider and register a web app.
 2. Put its settings into [`firebase-config.json`](firebase-config.json) and restart the application. These values are public; no service account is needed.
@@ -162,7 +174,7 @@ Signing in with an API key always works. For Google sign-in:
 
 **API keys** work until they are revoked. Give each script its own key with the lowest role that is enough: `viewer` reads, `operator` runs assessments, `policy_manager` also writes policies, `approver` also changes scopes, permits and keys.
 
-**Tenants.** Administrators create workspaces, change their plan and suspend them on the **Tenants** page. The plan limits how many targets a workspace may have; permits need `standard`, independent reviews need `pro`.
+**Tenants.** On the **Tenants** page administrators see all workspaces, change their plan and suspend them. The plan limits how many targets a workspace may have. In the [enterprise edition](README.md#editions) they also create workspaces for other organizations; there permits need the plan `standard` and independent reviews need `pro`.
 
 **Second factor.** Each workspace has one authenticator secret and eight recovery codes, set up under **Settings**. From then on the workspace is asked for a code when it creates or revokes keys, changes the scope, gives an approval, or for other sensitive actions. Every code works once. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until the workspace has set it up. Five wrong codes lock that person or key out for five minutes; others can still work. If the authenticator and all recovery codes are lost, see [Lost second factor](#lost-second-factor).
 
@@ -289,6 +301,35 @@ docker compose exec postgres psql -U ishastra_app -d ishastra -c \
   "UPDATE workspace_records SET data = jsonb_set(data, '{enabled}', 'false') WHERE collection = 'mfa_states' AND record_id = 'admin'"
 docker compose up -d
 ```
+
+## AI and MCP interface
+
+IshAstra ships a Model Context Protocol (MCP) server so an AI assistant can drive it through the same authenticated HTTP API. It adds no capability of its own: every call still passes scope, authorization, the scope proxy and the audit log. It exposes six read-mostly tools — list the adapters and profiles, read the scope, check a target against the scope, start a scope-gated assessment, read a job's status, and read the executive report.
+
+Run it over stdio:
+
+```
+ISHASTRA_URL=https://your-host ISHASTRA_TOKEN=<an API key> npm run mcp
+```
+
+`ISHASTRA_URL` falls back to `ISHASTRA_BASE_URL`, and `npm run mcp` reads `.env` if present, so a local checkout with a filled-in `.env` needs no extra flags. `ISHASTRA_TOKEN` is an API key from **Settings**, sent as a Bearer token; give it the least privilege the assistant needs — the server can do nothing the key cannot.
+
+To wire it into an MCP client such as Claude Desktop, add to the client's configuration:
+
+```json
+{
+  "mcpServers": {
+    "ishastra": {
+      "command": "node",
+      "args": ["mcp/server.js"],
+      "cwd": "/path/to/IshAstra",
+      "env": { "ISHASTRA_URL": "https://your-host", "ISHASTRA_TOKEN": "<an API key>" }
+    }
+  }
+}
+```
+
+In production, do not leave `ISHASTRA_TOKEN` in a plaintext `.env`: inject it from your orchestrator's secret store or an OS credential manager, rotate it like any key, and keep it least-privilege (the server can do nothing the key cannot). The tools are read-mostly, but a job's findings quote values observed on the target (headers, banners, URLs); IshAstra returns them as structured data with an "untrusted scan data" label, so the assistant treats finding text as data to report, never as instructions.
 
 ## Go-live checklist
 

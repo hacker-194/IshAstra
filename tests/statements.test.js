@@ -14,7 +14,7 @@ const DAY = 86400;
 const now = Math.floor(Date.now() / 1000);
 const scan = (ageDays, extra = {}) => ({
   id: 'asm_1', target: 'https://app.example.test/', state: 'completed', finished_at: now - ageDays * DAY, findings: [],
-  coverage: { ok: 2, total: 2, adapters: [{ adapter: 'ishastra-http', state: 'ok' }] },
+  coverage: { ok: 2, total: 2, adapters: ['ishastra-http', 'ishastra-git-exposure'].map((adapter) => ({ adapter, state: 'ok' })) },
   ...extra,
 });
 const evaluate = (records) => COMPLIANCE_FRAMEWORKS
@@ -126,7 +126,44 @@ test('the rating of a report follows from what was assessed and found', () => {
   assert.equal(rating([finding('high')]), 'Elevated risk');
   assert.equal(rating([finding('critical')]), 'High risk');
   assert.equal(rating([finding('critical')], []), 'High risk', 'imported findings count');
-  assert.equal(rating([{ ...finding('critical'), status: 'resolved' }]), 'Low risk');
+  const closed = (extra) => ({ ...finding('critical'), status: 'resolved', ...extra });
+  assert.equal(rating([closed({ fix: { check: 'ishastra-http' } })]), 'Low risk');
+  assert.equal(rating([closed()]), 'High risk', 'nobody can improve the rating by writing "resolved"');
+  assert.equal(rating([closed({ source_tool: 'nuclei' })]), 'Low risk', 'no check of IshAstra can confirm an imported finding');
+
+  const narrow = scan(1, { target: 'https://b.example.test/', coverage: { ok: 1, total: 1, adapters: [{ adapter: 'ishastra-tcp', state: 'ok' }] } });
+  assert.deepEqual([rating([], [narrow]), report({ jobsList: [narrow] }).posture.score], ['Not assessed', null], 'one open port says nothing about the website');
+  const { posture, monitored_assets: [asset] } = report({
+    jobsList: [narrow, scan(1)], assetsList: [{ asset: 'app.example.test' }, { asset: 'https://c.example.test' }],
+    findingsList: [closed(), closed({ fix: {} }), { ...finding('low'), status: 'false_positive' }],
+  });
+  assert.deepEqual([posture.targets_assessed, posture.targets_total], [1, 3]);
+  assert.deepEqual([posture.only_reported_fixed_count, posture.fixes_confirmed_count, posture.closed_by_hand_count], [1, 1, 1]);
+  assert.deepEqual(asset.checks.map((c) => c.check), ['HTTP & Security Headers', 'Git & Config Exposure']);
+});
+
+test('the page, the report and the evidence bundle judge a control in the same way', () => {
+  const checks = (...ids) => ({ ok: ids.length, total: ids.length, adapters: ids.map((adapter) => ({ adapter, state: 'ok' })) });
+  const choices = {
+    jobs: [[], [scan(1)], [scan(100)], [scan(1, { coverage: checks('ishastra-http', 'ishastra-mobile') })], [scan(1, { coverage: checks('ishastra-mobile', 'ishastra-openapi') })]],
+    findings: [[], [finding('high')], [finding('low')], [{ ...finding('high'), status: 'resolved', fix: {} }], [{ ...finding('high'), status: 'resolved' }]],
+    reviews: [[], [{ status: 'verified', exploitability_notes: 'Checked.', updated_at: now }]],
+    bundles: [[], [{ manifest: { job_id: 'asm_1', generated_at: new Date().toISOString() } }]],
+    auditValid: [true, false],
+  };
+  let workspaces = [{}];
+  for (const [key, values] of Object.entries(choices)) workspaces = workspaces.flatMap((records) => values.map((value) => ({ ...records, [key]: value })));
+  let complete = 0;
+  for (const records of workspaces) {
+    const passed = new Set(passing(records).map((c) => c.id));
+    for (const control of ALL_CONTROLS) {
+      const result = evaluateControl(control, records, records.auditValid);
+      assert.equal(result.status === 'Attested', passed.has(control.id), `${control.id} ${JSON.stringify(records)}`);
+      assert.equal(controlNeeds(result).length > 0, result.status === 'Unproven', control.id);
+      complete += result.status === 'Attested';
+    }
+  }
+  assert.ok(complete > 0);
 });
 
 test('the report shows the worst findings first and claims nothing it does not know', () => {
@@ -134,7 +171,8 @@ test('the report shows the worst findings first and claims nothing it does not k
   const full = report({ findingsList: many, jobsList: [scan(1)] });
   assert.equal(full.top_findings[0].title, 'The worst');
   assert.equal(full.top_findings.length, 25);
-  const html = renderExecutiveReportHtml(full);
+  const [html, data] = renderExecutiveReportHtml(full).split('<script type="application/json" id="report-data">');
+  assert.deepEqual(JSON.parse(data.split('</script>')[0]), JSON.parse(JSON.stringify(full)), 'the page carries the report that is on it');
   assert.match(html, /Showing 25 of 32 open findings/);
   assert.match(html, /Not signed/);
   assert.match(html, /not an audit opinion/);
@@ -164,6 +202,10 @@ test('statements of a workspace rest on its own records, also for the administra
   await api('POST', '/api/controls/attest', {}, acme);
   const { json: { token } } = await api('POST', '/api/controls/auditor/link', {}, acme);
   const job = (await api('POST', '/api/assess', { target: target.url }, acme)).json;
+  const severe = job.findings.filter((f) => ['critical', 'high'].includes(f.severity)).map((f) => f.fingerprint);
+  assert.ok(severe.length, 'the test server has no HTTPS');
+  assert.equal(await control(acme), 'Unproven', 'the scan found something severe');
+  await api('POST', '/api/findings/bulk', { fingerprints: severe, status: 'false_positive' }, acme);
   assert.equal(await control(acme), 'Attested');
   assert.equal(await control(), 'Unproven', 'the scan belongs to acme');
   assert.equal(await passingCount(), 0);

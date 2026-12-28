@@ -5,7 +5,9 @@
 //   POST /api/controls/attest           evaluate controls against current evidence, sign a bundle
 //   GET  /api/controls/status           per-control status (Attested/Unproven) + posture score
 //   GET  /api/controls/:controlId       one control with its status and digest
-//   GET  /api/controls/auditor/:token   read-only auditor link (time-limited, no auth)
+//   POST /api/controls/auditor/link     issue a read-only auditor link
+//   DELETE /api/controls/auditor/links  revoke all auditor links of the workspace
+//   GET  /api/controls/auditor/:token   what the link shows (time-limited, no auth)
 //   POST /api/controls/auditor/verify   verify an auditor bundle token independently
 //   GET  /api/posture                   regulatory posture score + history
 //   GET  /api/drift                     drift alerts vs. previous attestation
@@ -33,6 +35,7 @@ import {
 import { buildControlBundle, verifyBundle, bundleDigest } from '../lib/control_bundle.js';
 import { canonicalJson, safeEqual } from '../lib/audit_chain.js';
 import { loadCompliancePack } from '../lib/compliance_packs.js';
+import { PERMISSIONS } from '../lib/permissions.js';
 
 function signAuditorToken(payload, secret) {
   const encoded = Buffer.from(canonicalJson(payload), 'utf-8').toString('base64url');
@@ -62,6 +65,9 @@ function verifyAuditorToken(token, secret) {
 export function registerRegulatoryRoutes(app, ctx) {
   const {
     requireAuth,
+    workspaceName,
+    requirePermission,
+    requireMfaIfEnforced,
     visibleValues,
     getVisibleRecord,
     tenants,
@@ -259,15 +265,15 @@ export function registerRegulatoryRoutes(app, ctx) {
   });
 
   // Issue a time-limited, read-only auditor link for a tenant.
-  app.post('/api/controls/auditor/link', requireAuth, async (req, res) => {
+  app.post('/api/controls/auditor/link', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, async (req, res) => {
     const tenantId = req.tenant.tenant_id;
     const b = req.body || {};
     const ttlSeconds = Math.min(60 * 60 * 24 * 30, Math.max(60, (Number(b.valid_hours) || 8) * 3600));
     const payload = {
       tenant_id: tenantId,
-      org_name: b.org_name || req.tenant.name || 'Workspace',
       control_ids: Array.isArray(b.control_ids) ? b.control_ids.map(String) : null,
       issued_at: Math.floor(Date.now() / 1000),
+      generation: req.tenant.auditor_links ?? 0,
       expires_at: Math.floor(Date.now() / 1000) + ttlSeconds,
       issued_by: req.tenant.tenant_id,
     };
@@ -284,6 +290,14 @@ export function registerRegulatoryRoutes(app, ctx) {
     });
   });
 
+  app.delete('/api/controls/auditor/links', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, async (req, res) => {
+    const tenant = tenants.get(req.tenant.tenant_id);
+    tenants.set(tenant.tenant_id, { ...tenant, auditor_links: (tenant.auditor_links ?? 0) + 1 });
+    await appendAudit({ event: 'auditor_links_revoked', target: tenant.tenant_id, tenant_id: tenant.tenant_id, actor: tenant.tenant_id });
+    await commitWorkspaceChanges();
+    res.json({ revoked: true, detail: 'All auditor links of this workspace stopped working.' });
+  });
+
   // ---- Auditor Portal (read-only, time-limited link) ----------------------
   app.get('/api/controls/auditor/:token', async (req, res) => {
     const verified = verifyAuditorToken(req.params.token, auditorSecret);
@@ -291,7 +305,9 @@ export function registerRegulatoryRoutes(app, ctx) {
     const { payload } = verified;
     const tenantId = payload.tenant_id;
 
-    if (tenants.get(tenantId)?.status !== 'active') return res.status(403).json({ valid: false, detail: 'This workspace is no longer active' });
+    const tenant = tenants.get(tenantId);
+    if (tenant?.status !== 'active') return res.status(403).json({ valid: false, detail: 'This workspace is no longer active' });
+    if ((payload.generation ?? 0) !== (tenant.auditor_links ?? 0)) return res.status(403).json({ valid: false, detail: 'This link was revoked' });
 
     // The state of now, not of the time when the link was issued
     const requested = payload.control_ids?.length ? payload.control_ids.map(getControlById).filter(Boolean) : ALL_CONTROLS;
@@ -301,7 +317,7 @@ export function registerRegulatoryRoutes(app, ctx) {
       portal: 'read-only auditor verification',
       issued_at: payload.issued_at,
       expires_at: new Date(payload.expires_at * 1000).toISOString(),
-      tenant: payload.org_name || tenantId,
+      tenant: workspaceName(tenantId),
       registry_version: CONTROL_REGISTRY_VERSION,
       audit_chain_valid: auditValid,
       summary,

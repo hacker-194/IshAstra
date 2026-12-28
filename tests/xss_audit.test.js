@@ -69,6 +69,7 @@ test('source files contain no legacy brand terms or disallowed browser dialogs',
     'server.js',
     ...fs.readdirSync('lib').map((f) => `lib/${f}`),
     ...fs.readdirSync('routes').map((f) => `routes/${f}`),
+    'ee/routes.js',
     ...PUBLIC_FILES,
   ];
   const forbidden = /strix|स्ट्रिक्स|byelaw,? 2078|2078 sec 4|window\.(?:alert|confirm|prompt|open)|Ishastra/;

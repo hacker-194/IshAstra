@@ -17,6 +17,7 @@ export default [
       'server.js',
       'lib/**/*.{js,mjs}',
       'routes/**/*.{js,mjs}',
+      'ee/**/*.{js,mjs}',
       'bin/**/*.{js,mjs}',
       'scripts/**/*.{js,mjs}',
       'examples/**/*.{js,mjs}',

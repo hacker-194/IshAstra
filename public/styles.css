@@ -892,7 +892,8 @@ code {
 /* What a visitor, a signed-in person and an administrator see */
 body:not([data-access="in"]) :is(.sidebar, .sidebar-overlay, .menu-btn, .page-header, .view-panel),
 body:not([data-access="out"]) .sign-in,
-body:not([data-admin]) [data-admin-only] { display: none; }
+body:not([data-admin]) [data-admin-only],
+body:not([data-enterprise]) [data-enterprise-only] { display: none; }
 
 .sign-in {
   width: min(440px, 100% - 2 * var(--space-4));

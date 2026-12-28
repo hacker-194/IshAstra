@@ -4,6 +4,7 @@
 
 ### Before you upgrade from 4.0.2
 
+- If you use testing permits, independent reviews, evidence packs for a complete framework, or create workspaces for others, set `ISHASTRA_ENTERPRISE=1`. Without it they are hidden; your records stay in the database. See **Editions** below.
 - Make a backup and copy it to another host. One migration removes stored integration tokens and settings that nothing used. Another marks open findings that earlier versions recorded without having observed anything as false positives. This cannot be undone without the backup.
 - Docker Compose 2.24.4 or newer is needed. The container now applies migrations itself at every start.
 - Run `npm run preflight`, or `docker compose exec ishastra node scripts/preflight.mjs` with Docker: the image no longer contains `npm`. It checks settings that earlier versions accepted silently, such as an expired scope file.
@@ -12,11 +13,26 @@
 - The first start encrypts the secrets of the second factor. 4.0.2 cannot read them any more, so update all servers of one database together, and go back only with the backup.
 - `ISHASTRA_AUDIT_HMAC_KEY` must stay the same. With another key the server refuses to work on an existing audit log.
 - Control bundles signed before still verify, with a note that the wording of the controls has changed since. Trust Passports keep the old tier name in their token until they are refreshed.
+- The score of the executive report can drop. A problem that somebody only marked as resolved counts as open until a new check confirms the fix. Select **Check the fix** for these findings.
+- Auditor links can only be issued by somebody who may manage API keys (approver or administrator), with the second factor where it is required.
+- A scope with a private address (`10.x`, `192.168.x`, `localhost`, `*.internal`) is refused when it is saved. IshAstra never scanned them. Remove them from the scope before you save it again.
 - Findings imported from Nuclei, ZAP or SARIF files get a more precise identity. The first import of the same file creates new entries once.
 - Scripts that send `outcome: "verified_fixed"` to `/api/findings/:id/retest` must send no outcome, so that IshAstra checks, or `reported_fixed`.
 
+### Editions
+
+- IshAstra is now licensed under the GNU Affero General Public License 3.0 instead of the Apache License 2.0. It stays open source. New: whoever changes it and lets others use it over a network must offer them the changed source code. Versions published before keep the Apache License.
+- Testing permits, independent reviews, evidence packs for a complete framework and creating workspaces for other organizations are now in the folder `ee/` under the [PolyForm Small Business License](ee/LICENSE): free for companies with fewer than 100 people and less than 1 million USD revenue a year, paid for larger ones.
+- `scripts/setup.sh` installs everything with one command.
+- The dashboard and the page `/verify` link to the source code.
+- The published image contains `nuclei`, but no longer `nmap`, `nikto` and `sqlmap`, because their licenses limit passing them on. An image that you build yourself can still have all four.
+- Firebase accounts that do not come from Google can no longer sign in.
+
 ### Added
 
+- Anybody who was given an executive report can check it on the page `/verify`, like a proof of fix.
+- `DELETE /api/controls/auditor/links` revokes all auditor links of a workspace.
+- At most 4 scans of one workspace and 12 of one server run at the same time. The others wait for their turn, and when 100 of a workspace wait, new ones are refused with HTTP 429.
 - The dashboard shows what is missing before a scan is possible: second factor, written permission, approval. **New Assessment** leads there as long as every scan would be refused.
 - The page **Customer Approvals**: request, give, refuse and revoke an approval, and prove with a DNS record who controls a domain.
 - Supabase can be the database: [DEPLOYMENT.md](DEPLOYMENT.md#supabase-as-the-database). Migrations and restores close the tables to its public API.
@@ -25,8 +41,10 @@
 - A logo: a shield for the written scope, an arrowhead (*astra*) inside it, and a check mark for the proven fix. It is on the dashboard, the page `/verify` and the report. The files are in `docs/brand/`.
 - NRB CRG 2023 §§140 and 143 (validation after a fix) as a regulatory control.
 - An image with `nmap`, `nuclei`, `nikto` and `sqlmap` in fixed versions, built with `ISHASTRA_EXTERNAL_SCANNERS=1`.
-- A private image to download instead of building one: [DEPLOYMENT.md](DEPLOYMENT.md#published-image). With Docker, `firebase-config.json` is now read from the project folder, so a change needs no new image.
-- Ten built-in checks that run inside the scope.
+- An image to download instead of building one: [DEPLOYMENT.md](DEPLOYMENT.md#published-image). With Docker, `firebase-config.json` is now read from the project folder, so a change needs no new image.
+- Twelve built-in checks that run inside the scope, including JSON Web Tokens and a security.txt disclosure contact (RFC 9116).
+- A scope entry can authorize a public IP range in CIDR form (`203.0.113.0/24`); a range that overlaps a private range, or that is broader than `/16`, is refused.
+- A Model Context Protocol server (`mcp/server.js`, `npm run mcp`) lets an AI assistant drive IshAstra through the existing HTTP API: list capabilities and scope, check a target, start a scope-gated assessment and read the report. It adds no new capability.
 - Assessments in the background that survive a restart and can be cancelled.
 - Import of Nuclei, ZAP and SARIF results.
 - Regulatory controls for NRB CRG 2023 and NTA Byelaw 2077 with signed bundles, a time-limited link for auditors, drift alerts and incident report drafts.
@@ -41,6 +59,12 @@
 
 ### Changed
 
+- The executive report shows for each target which checks ran in full and when. It gives a rating only when the security headers and the exposed files of at least one target were checked, and lists separately what a check confirmed as fixed, what was only reported as fixed and what a person closed.
+- **Download signed JSON** saves the report that is on the screen. Before, it made a new one with another number. Reports and proofs carry the organization name from **Settings**.
+- **Regulatory controls** says "Complete" or "Incomplete" instead of "Attested" or "Unproven". The API keeps its words.
+- Without a database nothing is kept after a restart. Before, scans, scope and audit log came back from a file but the findings did not, so a bad result looked clean. `ISHASTRA_JOB_QUEUE_FILE` switches the file on.
+- The profiles **Mobile** and **Cloud** also check the security headers, so that they can confirm fixes.
+- A request may have 100 KB, and 2 MB where files are checked or imported.
 - A finding that somebody only reported as fixed no longer counts for a control. A new check must confirm it.
 - Each clause was compared with the text of the regulation, and every framework links its source. The report to NTA (clause 53) and the audit by a designated auditor (clause 55) are never shown as proven, because IshAstra cannot see them.
 - An evidence bundle names the country of the chosen framework. It used to say Nepal for all of them. An unknown `framework_id` answers 404.
@@ -71,8 +95,22 @@
 
 ### Fixed
 
-- `nuclei`, `nikto` and `sqlmap` never started unless local targets were allowed, which they are not in production: the network guard refused the scan proxy its own address. The report showed them as blocked.
-- The server now prints a clear error and exits with code 1 when its port is already in use, instead of failing with a hidden error.
+- A firewall or a maintenance page that answers every address in the same way could make a problem look fixed. IshAstra now also asks for a page that does not exist, and confirms nothing when that answer has changed.
+- A public folder that nothing links to any more counted as fixed. It is now visited again.
+- A check counted as complete although a port did not answer, a scanner crashed, single requests got no answer or a list of results was cut. The scan is now incomplete, and confirms no fix.
+- Opening a finding again left its proof of fix valid.
+- The page **Regulatory controls** and the signed control bundle could call a control complete that the report counted as failing, for example with an open high finding. All three now follow one rule.
+- A hostile web page could block the server for seconds with a text that is slow to search.
+- When PostgreSQL stopped answering without closing the connection, requests waited forever. They now end after 60 seconds with HTTP 503.
+- A second server on the same database started the running scans of the first one again when it started. It now continues only scans whose server is gone, after one to two minutes, also without a restart.
+- With more than 5,000 entries in the audit log, a workspace could miss its own older entries on the page **Audit log**.
+- An auditor link could show an organization name that its creator typed. It shows the name of the workspace, and a testing permit names the workspace that issued it.
+- A line break in an exported audit entry could forge a second one in the CEF format.
+- The address of Azure's internal service (168.63.129.16) is refused as a target.
+- A server without an API key and a database, such as `npm run dev`, asks nobody to sign in, but everybody in the same network could open it. It can now be reached only from its own computer.
+- When its port is already in use, the server says so and stops. Before, it showed an unrelated error.
+- nuclei, nikto and sqlmap never started unless local targets were allowed, which they are not in production: the network guard refused the scan proxy its own address. The report showed them as blocked.
+- The page stayed empty when Google's servers for fonts or sign-in did not answer. It now appears without them after 3 seconds at the latest, says so, and adds Google sign-in when it arrives.
 - Nikto sends a few requests without the port of the site. They went to port 80, so the report of one site could list problems of another site on the same host. They now go to the scanned site.
 - When the target URL has no query parameters, sqlmap has nothing to test. The report counted it as done. It is now listed as skipped, and the scan as partial.
 - sqlmap gave up on a parameter after a first quick look, and the report still said that it was tested at level 1. It now runs all tests of that level, about 90 requests for each parameter.

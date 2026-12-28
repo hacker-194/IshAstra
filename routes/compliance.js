@@ -12,17 +12,11 @@ import {
 } from '../lib/compliance_packs.js';
 import { formatBikramSambat } from '../public/js/bikram_sambat.js';
 
-const SIGNED_OFF = new Set(['verified', 'false_positive', 'risk_accepted']);
-
 export function registerComplianceRoutes(app, ctx) {
   const {
     appVersion,
     requireAuth,
-    requirePlanTier,
-    isAdmin,
     computeComplianceContext,
-    verifyAuditChain,
-    getVisibleAuditLogs,
     getLastAuditHash,
     platformSettings,
     signManifest,
@@ -31,13 +25,9 @@ export function registerComplianceRoutes(app, ctx) {
     visibleValues,
     getVisibleRecord,
     jobs,
-    findings,
     getTenantScope,
     evidenceBundles,
-    ptaasReviews,
-    validReviewStatuses,
     sha256Hex,
-    nowEpoch,
   } = ctx;
 
   app.get('/api/compliance/overview', requireAuth, async (req, res) => {
@@ -75,45 +65,6 @@ export function registerComplianceRoutes(app, ctx) {
       legal_review_required: loaded.pack.legal_review?.required === true,
       legally_reviewed: Boolean(loaded.pack.legal_review?.reviewer),
     });
-  });
-
-  app.get('/api/compliance/evidence-pack/:id', requireAuth, requirePlanTier('standard'), async (req, res) => {
-    const fw = getFrameworkById(req.params.id);
-    if (!fw) return res.status(404).json({ detail: 'Framework not found' });
-    const locale = req.query.locale === 'ne' ? 'ne' : 'en';
-    const evaluated = evaluateFrameworkCoverage(fw, await computeComplianceContext(req.tenant.tenant_id));
-    const generatedIso = new Date().toISOString();
-    const chainStatus = verifyAuditChain();
-    const visibleAuditCount = getVisibleAuditLogs(req).length;
-    const pack = {
-      schema: 'ishastra-compliance-evidence-v2',
-      product: locale === 'ne' ? 'इशअस्त्र (IshAstra)' : 'IshAstra',
-      version: appVersion,
-      locale,
-      generated_at: generatedIso,
-      generated_bs: formatBikramSambat(new Date(generatedIso), locale),
-      residency_region: platformSettings.residency_region,
-      disclaimer: locale === 'ne'
-        ? 'यो नियन्त्रण नक्साङ्कन सूचनाको लागि मात्र हो; औपचारिक नियामकीय प्रमाणीकरणको लागि अधिकृत लेखापरीक्षकको हस्ताक्षर आवश्यक हुन्छ।'
-        : 'This mapping is for information. Formal acceptance by a regulator needs the sign-off of an accredited auditor.',
-      framework: evaluated,
-      audit_chain: {
-        valid: chainStatus.valid,
-        length: visibleAuditCount,
-        detail: isAdmin(req) ? chainStatus.detail : `Verified workspace entries (${visibleAuditCount})`,
-      },
-      latest_audit_hash: getLastAuditHash(),
-    };
-    const signature = signManifest(pack);
-    await appendAudit({
-      event: 'compliance_pack_exported',
-      target: fw.id,
-      locale,
-      tenant_id: req.tenant.tenant_id,
-      actor: req.tenant.tenant_id,
-    });
-    await commitWorkspaceChanges();
-    res.json({ pack, signature, algorithm: 'HMAC-SHA256' });
   });
 
   app.post('/api/evidence/generate', requireAuth, async (req, res) => {
@@ -222,82 +173,5 @@ export function registerComplianceRoutes(app, ctx) {
         ? 'The signature and the SHA-256 digests of all members match.'
         : (!signatureValid ? 'TAMPERED: the signature does not match the manifest.' : `TAMPERED: ${problems.join('; ')}`),
     });
-  });
-
-  app.get('/api/ptaas/reviews', requireAuth, requirePlanTier('pro'), (req, res) => {
-    const items = visibleValues(ptaasReviews, req).reverse();
-    res.json({ items, total: items.length });
-  });
-
-  app.post('/api/ptaas/reviews', requireAuth, requirePlanTier('pro'), async (req, res) => {
-    const b = req.body || {};
-    const findingFp = String(b.finding_fingerprint || '').trim();
-    const reviewer = String(b.reviewer || '').trim();
-    if (!reviewer) return res.status(400).json({ detail: 'Reviewer name or email is required' });
-    if (findingFp && !getVisibleRecord(findings, req, findingFp)) {
-      return res.status(404).json({ detail: 'Unknown finding' });
-    }
-    const id = `rev_${crypto.randomBytes(5).toString('hex')}`;
-    const review = {
-      id,
-      tenant_id: req.tenant.tenant_id,
-      finding_fingerprint: findingFp || null,
-      job_id: String(b.job_id || '').trim() || null,
-      target: String(b.target || getTenantScope(req).doc?.include?.[0] || 'workspace').trim(),
-      reviewer,
-      reviewer_credentials: String(b.reviewer_credentials || 'Independent Security Tester').trim(),
-      status: 'pending_review',
-      exploitability_notes: String(b.exploitability_notes || '').trim(),
-      attestation_hash: null,
-      created_at: nowEpoch(),
-      updated_at: nowEpoch(),
-    };
-    ptaasReviews.set(id, review);
-    await appendAudit({ event: 'ptaas_review_created', target: id, reviewer, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-    await commitWorkspaceChanges();
-    res.status(201).json(review);
-  });
-
-  app.patch('/api/ptaas/reviews/:id', requireAuth, requirePlanTier('pro'), async (req, res) => {
-    const review = getVisibleRecord(ptaasReviews, req, req.params.id);
-    if (!review) return res.status(404).json({ detail: 'Review item not found' });
-    const b = req.body || {};
-    const status = b.status ?? review.status;
-    if (!validReviewStatuses.has(status)) return res.status(400).json({ detail: `Unknown review status '${status}'` });
-    const signedOff = SIGNED_OFF.has(status);
-    const notes = typeof b.exploitability_notes === 'string' ? b.exploitability_notes.trim() : review.exploitability_notes;
-    if (signedOff && !notes) {
-      return res.status(400).json({ detail: 'A sign-off needs the result of the reviewer in exploitability_notes' });
-    }
-    review.exploitability_notes = notes;
-    if (typeof b.reviewer === 'string' && b.reviewer.trim()) review.reviewer = b.reviewer.trim();
-    if (typeof b.reviewer_credentials === 'string') review.reviewer_credentials = b.reviewer_credentials.trim();
-    review.status = status;
-    review.updated_at = nowEpoch();
-    review.attestation_hash = null; // a reopened review is no longer signed
-    if (signedOff) {
-      review.attestation_hash = signManifest({
-        type: 'ptaas_review', // so that it never passes for the signature of another record
-        id: review.id,
-        reviewer: review.reviewer,
-        credentials: review.reviewer_credentials,
-        status: review.status,
-        notes: review.exploitability_notes,
-        updated_at: review.updated_at,
-      });
-      if (review.finding_fingerprint) {
-        const f = getVisibleRecord(findings, req, review.finding_fingerprint);
-        if (f) {
-          f.verification = `human_${review.status}`;
-          if (review.status === 'false_positive') f.status = 'false_positive';
-          if (review.status === 'risk_accepted') f.status = 'risk_accepted';
-          findings.set(f.fingerprint, f);
-        }
-      }
-    }
-    ptaasReviews.set(review.id, review);
-    await appendAudit({ event: 'ptaas_review_updated', target: review.id, status: review.status, attestation: Boolean(review.attestation_hash), tenant_id: review.tenant_id, actor: req.tenant.tenant_id });
-    await commitWorkspaceChanges();
-    res.json(review);
   });
 }

@@ -20,6 +20,7 @@ export function registerImportRoutes(app, ctx) {
     jobs,
     ptaasReviews,
     tenants,
+    workspaceName,
     getVisibleRecord,
     appendAudit,
     commitWorkspaceChanges,
@@ -126,7 +127,7 @@ export function registerImportRoutes(app, ctx) {
       && r.finding_fingerprint === f.fingerprint && r.status === 'verified' && r.updated_at >= f.fix.verified_at);
     res.json(signProof({
       statement: 'A check found this problem. Later the same check ran in full on the same target and did not find it again. This says nothing about other problems.',
-      workspace: tenants.get(f.tenant_id)?.name ?? f.tenant_id,
+      workspace: workspaceName(f.tenant_id),
       finding: f.fingerprint,
       title: f.title,
       severity: f.severity,

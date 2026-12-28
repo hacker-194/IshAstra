@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns, findingsFromProbe } from '../lib/adapters.js';
+import { withScopedNetworkPolicy } from '../lib/network_guard.js';
 import { runAdapterScan } from '../lib/scanner.js';
 import { createScanLookup, resolvePublicTarget, runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
 import { freePort, startTarget } from './helpers/server.js';
@@ -437,7 +438,9 @@ test('The TCP check tells an open port from a closed one, also for a host name',
   assert.match(`${closed.state} ${closed.detail}`, /^ok .*is closed/);
 });
 
-test('A check that got no answer for some paths is incomplete and stays inside its time budget', async () => {
+test('A check that got no answer for some paths is incomplete and stays inside its time budget', async (t) => {
+  const alive = setInterval(() => {}, 1000); // a time limit alone does not keep Node 22 running, a server does
+  t.after(() => clearInterval(alive));
   const limited = await check('ishastra-git-exposure', ({ pathname }) => {
     if (pathname === '/.git/HEAD') return [200, 'ref: refs/heads/main\n'];
     return pathname === '/' ? [200, 'home'] : [429, 'slow down'];
@@ -579,4 +582,67 @@ test('Only two external scanners run at once, and a cancelled scan does not wait
 test('a check that had nothing to test does not count as done', async () => {
   const { runs } = await runAdapterScan('web-full', 'https://example.com/', ['sqlmap'], ADAPTER_LIST, { dnsLookup: PUBLIC_DNS });
   assert.equal(runs.sqlmap.state, 'skipped');
+});
+
+test('External scanners run in production, where local targets are not allowed', async (t) => {
+  const scopeDoc = { include: ['example.com'], exclude: [], allowed_ports: [443] };
+  for (const id of ['nuclei', 'nikto', 'sqlmap']) {
+    const { runs } = await runAdapterScan('web-full', 'https://example.com/?id=1', [id], ADAPTER_LIST, {
+      scopeDoc, dnsLookup: PUBLIC_DNS, fetch: mockFetch({}).fetchFn, isBinaryAvailable: async () => true,
+      runBinary: async () => ({ error: null, stdout: 'not injectable', stderr: '', timedOut: false }),
+    });
+    assert.equal(runs[id].state, 'ok', `${id}: ${runs[id].detail}`);
+  }
+  const { port } = await startTarget(t);
+  await assert.rejects(withScopedNetworkPolicy({ scopeDoc }, () => new Promise((resolve, reject) => {
+    net.connect(port, '127.0.0.1', resolve).on('error', reject);
+  })), /private\/loopback/, 'a connection to a local address is still refused');
+});
+
+const runWith = (adapter, target, opts) => runAdapterScan('x', target, [adapter], ADAPTER_LIST, { dnsLookup: PUBLIC_DNS, isBinaryAvailable: async () => true, ...opts });
+
+test('what a scanner did not see for certain is never counted as checked', async () => {
+  const { fetchFn } = mockFetch({ '/': { body: 'hello' } });
+  const scan = async (adapter, result, target = 'http://app.test/?id=1') => (await runWith(adapter, target, {
+    fetch: fetchFn, runBinary: async () => ({ error: null, stderr: '', timedOut: false, ...result }),
+  })).runs[adapter].state;
+
+  const port = (state, service = '') => `<port protocol="tcp" portid="80"><state state="${state}" reason="x"/>${service}</port>`;
+  assert.equal(await scan('nmap', { stdout: port('closed') }), 'ok', 'a closed port is an answer');
+  assert.equal(await scan('nmap', { stdout: port('filtered') }), 'unreachable', 'a firewall that drops everything is not');
+  assert.equal(await scan('nmap', { stdout: '<nmaprun></nmaprun>' }), 'unreachable');
+  assert.equal(await scan('nmap', { stdout: port('open', '<service name="tcpwrapped" method="probed"/>') }), 'incomplete', 'the server hung up on nmap');
+
+  const match = (i) => JSON.stringify({ 'template-id': `t${i}`, info: { name: `Problem ${i}`, severity: 'low' } });
+  assert.equal(await scan('nuclei', { stdout: match(1) }), 'ok');
+  assert.equal(await scan('nuclei', { stdout: match(1), error: Object.assign(new Error('killed'), { signal: 'SIGKILL' }) }), 'incomplete', 'out of memory');
+  assert.equal(await scan('sqlmap', { stdout: 'GET parameter id might not be injectable', error: Object.assign(new Error('crashed'), { code: 1 }) }), 'incomplete');
+  assert.equal(await scan('nuclei', { stdout: Array.from({ length: 201 }, (_, i) => match(i)).join('\n') }), 'incomplete', 'a match that is not listed would look fixed');
+  assert.equal(await scan('nikto', { stdout: Array.from({ length: 201 }, (_, i) => `+ /file${i}: Problem ${i}`).join('\n') }), 'incomplete');
+});
+
+test('a public folder is found again when nothing links to it any more', async () => {
+  const listing = 'http://app.test/files/';
+  const pages = { '/': { body: '<a href="/files/">files</a>' }, '/files/': { body: '<title>Index of /files</title>' } };
+  const crawl = (routes, opts) => runWith('ishastra-crawl', 'http://app.test/', { fetch: mockFetch(routes).fetchFn, ...opts });
+  const listings = ({ findings }) => findings.filter((f) => f.title === 'Directory Listing Enabled').length;
+
+  assert.equal(listings(await crawl(pages)), 1);
+  const unlinked = { ...pages, '/': { body: 'no link' } };
+  assert.equal(listings(await crawl(unlinked, { revisit: [listing] })), 1);
+  const closed = await crawl({ '/': { body: 'no link' } }, { revisit: [listing] });
+  assert.deepEqual([listings(closed), closed.runs['ishastra-crawl'].state], [0, 'ok']);
+  const scopeDoc = { include: ['app.test'], allowed_ports: [80] };
+  const outside = await crawl(unlinked, { revisit: ['http://other.test/files/'], scopeDoc });
+  assert.equal(outside.runs['ishastra-crawl'].state, 'incomplete', 'not allowed to look is not fixed');
+});
+
+test('no answer of a target can make a check slow', async () => {
+  const filler = '\n'.repeat(65_000);
+  for (const body of [`${filler}x`, `10${filler}x`, `FROM x\n${filler}x`, `services:${filler}x`, `A${' '.repeat(65_000)}x`]) {
+    const started = Date.now();
+    await runWith('ishastra-git-exposure', 'http://app.test/', { fetch: async () => new Response(body, { headers: { 'content-type': 'text/plain' } }) });
+    const took = Date.now() - started;
+    assert.ok(took < 700, `took ${took} ms`);
+  }
 });

@@ -20,14 +20,15 @@ The audit entry is written before the first connection to a target. If it cannot
 | Files | Content |
 |---|---|
 | `server.js` | Start-up, access control, assessments, findings, policies, scope, tenants |
-| `routes/` | Sign-in and keys, approvals and domains, imports, compliance and evidence, regulatory controls, passports and permits |
+| `routes/` | Sign-in and keys, approvals and domains, imports, compliance and evidence, regulatory controls, passports |
+| `ee/` | The enterprise edition: permits, independent reviews, evidence packs, creating workspaces. `server.js` loads it when `ISHASTRA_ENTERPRISE=1`. |
 | `lib/scope_gate.js`, `lib/approvals.js` | Decides whether a target may be scanned |
 | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, `lib/network_guard.js` | Every outgoing connection: address checks, filtering proxy for external scanners, guard inside the process |
 | `lib/scanner.js`, `lib/adapters.js` | The checks, profiles, time limits, SARIF and the CI gate |
 | `lib/findings.js`, `lib/importers.js` | Deduplication, import of Nuclei, ZAP and SARIF |
 | `lib/audit_chain.js`, `lib/control_bundle.js`, `lib/fix_proof.js`, `lib/executive_report.js` | Audit log, signatures, proof of fix, reports |
 | `lib/compliance.js`, `lib/regulatory_controls.js`, `compliance_packs/` | Frameworks, clauses with their sources, and the evidence they need. The wording of every clause is in `lib/compliance.js`. |
-| `lib/trust_network.js` | Trust Passports and testing permits |
+| `lib/trust_network.js` | Trust Passports |
 | `lib/permissions.js`, `lib/auth_guard.js`, `lib/mfa.js` | Roles, plans, allowlist, second factor |
 | `src/db/`, `drizzle/`, `scripts/migrate.mjs` | Tables, storage and migrations |
 | `public/` | The dashboard: plain HTML, CSS and JavaScript modules, no build step |
@@ -57,7 +58,7 @@ Limits that you should know:
 | `revoked_permit_ids` | Revoked permits |
 | `users` | People who signed in with Google |
 
-The server keeps the records in memory and writes each change through to PostgreSQL. A request is answered only after its changes are stored. Several servers can share one database: they reload when another one has changed something, claim jobs and schedules with database locks, and append to the audit log one at a time. This is meant for replacing a server without downtime, not for more speed: [CLAIMS.md](CLAIMS.md#status) has the measured numbers. Databases in several regions have not been tested.
+The server keeps the records in memory and writes each change through to PostgreSQL. A request is answered only after its changes are stored. Several servers can share one database: they reload when another one has changed something, claim jobs and schedules with database locks, and append to the audit log one at a time. When a server is gone, another one continues its scans after one to two minutes. This is meant for replacing a server without downtime, not for more speed: [CLAIMS.md](CLAIMS.md#status) has the measured numbers. Databases in several regions have not been tested.
 
 Without a database everything is in memory. This is for trying it out; in production the server refuses to start that way.
 
@@ -67,7 +68,7 @@ Without a database everything is in memory. This is for trying it out; in produc
 
 **Signatures** of bundles, reports, passports and permits are HMACs with secrets of your installation: your own server, or whoever has the secret, can verify them. A proof of fix has an Ed25519 signature, which anybody can verify with the public key. That key is derived from `ISHASTRA_BUNDLE_SECRET`.
 
-**Proof of fix.** Each finding remembers the check that found it. **Check the fix** runs the same assessment once more; any later assessment counts too. The finding is fixed and has a proof only when that check ran in full (state `ok`), the target answered with the same HTTP status as before, and the problem was not found. When a later assessment finds the problem again, the finding is open again, and `/verify` says that the proof is no longer current. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
+**Proof of fix.** Each finding remembers the check that found it. **Check the fix** runs the same assessment once more; any later assessment counts too. The finding is fixed and has a proof only when that check ran in full (state `ok`), the target answered with the same HTTP status as before, also for a page that does not exist, and the problem was not found. When a later assessment finds the problem again, the finding is open again, and `/verify` says that the proof is no longer current. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
 
 **Retention.** Records are kept until you delete them.
 
@@ -83,10 +84,10 @@ Without a database everything is in memory. This is for trying it out; in produc
 
 Somebody who signs in with Google is `approver` in their own workspace, or `admin` when listed in `ISHASTRA_ADMIN_EMAILS`. Each person sees only their own workspace; administrators see all.
 
-| Plan | Targets | Also includes |
+| Plan | Targets | Also includes, in the enterprise edition |
 |---|---|---|
 | `free` | 10 | |
-| `standard` | 50 | Testing permits |
+| `standard` | 50 | Testing permits, evidence packs |
 | `pro` | 250 | Independent reviews |
 | `enterprise` | 1,000 | |
 | `unlimited` | no practical limit | |
@@ -103,9 +104,9 @@ Send `Authorization: Bearer <key>`. If a sensitive action answers 403 with the c
 | `/api/scope`, `/api/policies`, `/api/approvals`, `/api/domains` | Authorization |
 | `/api/evidence`, `/api/reports/executive`, `/api/audit` | Evidence, report, audit log, each with `verify` |
 | `/api/controls`, `/api/posture`, `/api/drift`, `/api/incidents`, `/api/compliance` | Controls, auditor link, incident drafts, frameworks |
-| `/api/passports`, `/api/permits`, `/api/ptaas/reviews` | Passports, permits, independent reviews |
+| `/api/passports`, `/api/permits`, `/api/ptaas/reviews` | Passports; permits and independent reviews (enterprise edition) |
 | `/api/auth/api-keys`, `/api/auth/mfa`, `/api/settings`, `/api/tenants`, `/api/schedules` | Administration |
 | `/api/findings/:id/retest`, `/api/findings/:id/proof` | Check a finding again, download the proof |
 | `/api/health`, `/api/ready`, `/api/public/passport/:id`, `/api/public/signing-key`, `/api/public/proofs/verify` | Public |
 
-Approvals and domain verification have no page in the dashboard.
+`DELETE /api/controls/auditor/links` revokes all auditor links of a workspace. Domains are proven with a DNS record on the page **Customer Approvals**.

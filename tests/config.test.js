@@ -6,7 +6,7 @@ import path from 'node:path';
 import tls from 'node:tls';
 import { spawn, spawnSync } from 'node:child_process';
 import { REQUIRED_SECRETS, REQUIRED_SQL_VARS, sqlSslOptions, validateProductionConfig } from '../lib/config.js';
-import { freePort } from './helpers/server.js';
+import { boot, bootServer, freePort, startTarget } from './helpers/server.js';
 
 function strongEnv() {
   const env = { ...process.env, NODE_ENV: 'production', ISHASTRA_ALLOWED_DOMAINS: 'pilot.example.com' };
@@ -40,6 +40,20 @@ test('Production config validation rejects missing secrets and in-memory storage
   const dev = validateProductionConfig({ NODE_ENV: 'development' });
   assert.equal(dev.ok, true);
   assert.ok(dev.warnings.length > 0);
+});
+
+test('A server that lets everybody in can be reached only from its own computer', async (t) => {
+  assert.match((await boot(t, { ISHASTRA_API_KEY: '' })).getOutput(), /running on http:\/\/127\.0\.0\.1:/);
+  assert.match((await boot(t)).getOutput(), /running on http:\/\/0\.0\.0\.0:/);
+});
+
+test('Server says why it stops when its port is in use', async (t) => {
+  const { port } = await startTarget(t);
+  await assert.rejects(bootServer({ PORT: String(port) }), ({ message }) => {
+    assert.match(message, /Cannot listen on \S+: .*EADDRINUSE/);
+    assert.doesNotMatch(message, /running on|TypeError/);
+    return true;
+  });
 });
 
 test('Server refuses to start in production when required config is missing', async () => {

@@ -1,7 +1,18 @@
 IshAstra
-Copyright (c) the IshAstra contributors
+Copyright (c) 2026 Anjal (https://github.com/hacker-194) and the IshAstra contributors
 
-This product is licensed under the Apache License, Version 2.0. See LICENSE.
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3, as published by
+the Free Software Foundation. See LICENSE. It comes without any warranty.
+
+The files in the folder "ee" are not part of this license. They are licensed
+under the PolyForm Small Business License 1.0.0. See ee/LICENSE and ee/NOTICE.
+
+Additional permission under section 7 of the GNU Affero General Public License:
+you may combine this program with the files in the folder "ee", and convey the
+resulting work, although those files are under another license.
+
+Versions published under the Apache License 2.0 before stay available under it.
 
 The names, metrics and API key prefixes exposed by this software use the
 "ishastra" prefix. Third-party trademarks referenced in documentation

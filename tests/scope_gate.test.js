@@ -8,6 +8,7 @@ import {
   isHostAllowedInScope,
   loadScopeFromFile,
   narrowScopeWithPolicy,
+  normalizeCidr,
 } from '../lib/scope_gate.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -70,7 +71,7 @@ test('loadScopeFromFile fails closed with no default scope file and loads explic
 
 test('an exclusion nobody can match stops every scan instead of being ignored', () => {
   const unreadable = [
-    'http://127.0.0.1:8080/', '127.0.0.1:8080', '127.0.0.1/admin', '127.0.0.0/8', '127.0.0.*', '127.0.0.x', '127.0.x.x',
+    'http://127.0.0.1:8080/', '127.0.0.1:8080', '127.0.0.1/admin', '127.0.0.*', '127.0.0.x', '127.0.x.x',
     '127.0.0.1-20', '127.0.0.1 # production', '127.0.0.1, 10.0.0.1',
   ];
   for (const pattern of unreadable) {
@@ -127,4 +128,23 @@ test('an empty port list means the default web ports, not every port', () => {
   const scope = { include: ['app.example.test'], allowed_ports: [] };
   assert.equal(checkScopeGate('https://app.example.test/', scope).allowed, true);
   assert.equal(checkScopeGate('https://app.example.test:22/', scope).allowed, false);
+});
+
+test('a CIDR include authorizes every address in the range, and a CIDR exclusion carves one out', () => {
+  assert.equal(hostMatchesPattern('203.0.113.42', '203.0.113.0/24'), true);
+  assert.equal(hostMatchesPattern('203.0.114.42', '203.0.113.0/24'), false);
+  assert.equal(hostMatchesPattern('203.0.113.7', '203.0.113.7/32'), true);
+  assert.equal(hostMatchesPattern('203.0.113.8', '203.0.113.7/32'), false);
+  assert.equal(hostMatchesPattern('example.com', '203.0.113.0/24'), false);
+  assert.equal(normalizeCidr('203.0.113.42/24'), '203.0.113.0/24', 'host bits are dropped to the network address');
+  assert.equal(normalizeCidr('203.0.113.0/33'), null, 'a prefix over 32 is not a CIDR');
+  assert.equal(normalizeCidr('203.0.113.0'), null, 'a bare address is not a CIDR');
+
+  const scope = { include: ['203.0.113.0/24', '*.corp.test'], exclude: ['203.0.113.1', '*.admin.corp.test'] };
+  const inScope = (t) => checkScopeGate(t, scope).allowed;
+  assert.equal(inScope('https://203.0.113.50/'), true);
+  assert.equal(inScope('https://203.0.113.1/'), false, 'host excluded by exact address');
+  assert.equal(inScope('https://203.0.114.5/'), false, 'host outside the CIDR');
+  assert.equal(inScope('https://web.corp.test/'), true);
+  assert.equal(inScope('https://dc.admin.corp.test/'), false, 'host excluded by wildcard');
 });

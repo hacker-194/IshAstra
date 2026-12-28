@@ -185,7 +185,6 @@ test('host patterns that can never match are refused when they are saved', async
   const { policy_id: id } = (await api('POST', '/api/policies', { name: 'Before', include: ['a.example.test'] })).json;
   const requests = [
     ['POST', '/api/scope', { include: ['a.example.test'], exclude: ['https://b.example.test/'] }],
-    ['POST', '/api/scope', { include: ['203.0.113.0/24'] }],
     ['POST', '/api/policies', { name: 'New', exclude: ['b.example.test:8443'] }],
     ['PATCH', `/api/policies/${id}`, { name: 'After', exclude: 'b.example.test, c.example.test' }],
     ['PATCH', `/api/policies/${id}`, { name: 'After', expires_at: 'tomorrow' }],
@@ -194,7 +193,7 @@ test('host patterns that can never match are refused when they are saved', async
   for (const [method, route, body] of requests) {
     const { status, json } = await api(method, route, body);
     assert.equal(status, 400, `${method} ${route} ${JSON.stringify(body)}`);
-    assert.match(json.detail, /host name, \*\.domain or IP address|expires_at/);
+    assert.match(json.detail, /host name, \*\.domain|expires_at/);
   }
   assert.equal((await api('GET', '/api/scope')).json.configured, false);
   assert.equal((await api('GET', `/api/policies/${id}`)).json.name, 'Before', 'a refused change alters nothing');
@@ -278,9 +277,9 @@ test('scheduled runs scan what the scope names, on the ports it allows', async (
 
 test('every route needs a key, and a read-only key changes nothing', async (t) => {
   const forEverybody = ['/api/health', '/api/ready', '/api/auth/client-config', '/api/public/signing-key', '/api/public/proofs/verify',
-    '/api/public/passport/:id', '/api/controls/auditor/:token', '/api/controls/auditor/verify'];
-  const onlyReads = ['/api/scope/check', '/api/compliance/packs/load', '/api/evidence/verify', '/api/passports/verify', '/api/permits/verify', '/api/reports/executive/verify'];
-  const source = ['server.js', ...readdirSync('routes').map((file) => `routes/${file}`)].map((file) => readFileSync(file, 'utf8')).join('\n');
+    '/api/public/passport/:id', '/api/controls/auditor/:token', '/api/controls/auditor/verify', '/api/reports/executive/verify'];
+  const onlyReads = ['/api/scope/check', '/api/compliance/packs/load', '/api/evidence/verify', '/api/passports/verify', '/api/permits/verify'];
+  const source = ['server.js', ...readdirSync('routes').map((file) => `routes/${file}`), 'ee/routes.js'].map((file) => readFileSync(file, 'utf8')).join('\n');
   const routes = [...source.matchAll(/app\.(get|post|put|patch|delete)\('(\/api\/[^']+)'/g)].map((m) => [m[1].toUpperCase(), m[2]]);
   assert.ok(routes.length > 90, 'the routes are read from the source, so that a new one is checked too');
 
@@ -291,4 +290,24 @@ test('every route needs a key, and a read-only key changes nothing', async (t) =
     assert.equal((await call('')).status, 401, `${method} ${route} without a key`);
     if (method !== 'GET' && !onlyReads.includes(route)) assert.equal((await call(viewer)).status, 403, `${method} ${route} with a read-only key`);
   }
+});
+
+test('a private address cannot be saved in a scope that will never let it be scanned', async (t) => {
+  const { api } = await boot(t);
+  for (const host of ['10.0.0.5', '192.168.1.1', 'localhost', '*.corp.internal', '[::1]']) {
+    const { status, json } = await api('POST', '/api/scope', { include: ['app.example.com', host] });
+    assert.deepEqual([status, /private address/.test(json.detail)], [400, true], host);
+  }
+  assert.equal((await api('POST', '/api/scope', { include: ['*.example.com', '192.0.2.10'], exclude: ['10.0.0.5'] })).status, 200);
+});
+
+test('a public CIDR scope is accepted; a private or over-broad CIDR is refused', async (t) => {
+  const { api } = await boot(t);
+  assert.equal((await api('POST', '/api/scope', { include: ['203.0.113.0/24'] })).status, 200);
+  const priv = await api('POST', '/api/scope', { include: ['10.0.0.0/24'] });
+  assert.equal(priv.status, 400);
+  assert.match(priv.json.detail, /private/i);
+  const broad = await api('POST', '/api/scope', { include: ['8.0.0.0/8'] });
+  assert.equal(broad.status, 400);
+  assert.match(broad.json.detail, /broad/i);
 });

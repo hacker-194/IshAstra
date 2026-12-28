@@ -120,6 +120,10 @@ export async function bootServer(extraEnv = {}) {
       return { key: created.json.api_key, id: created.json.id };
     },
     exited: new Promise((resolve) => child.once('exit', resolve)), // resolves to the exit code
+    kill() {
+      child.kill('SIGKILL');
+      return this.exited;
+    },
     stop() {
       child.kill('SIGTERM');
       return this.exited;

@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { Client } from 'pg';
 import { db, pool } from './index.ts';
 import {
   auditEntries,
@@ -11,7 +12,7 @@ import {
 function sanitizeDbError(context: string, error: unknown): Error {
   // Drizzle repeats every query parameter in its own message, which would log MFA secrets.
   const driverError = ((error as Error)?.cause ?? error) as { code?: string; message?: string };
-  console.error(`[DB] ${context} failed: ${driverError?.code || ''} ${driverError?.message || ''}`);
+  console.error(`[DB] ${context} failed: ${driverError?.code || ''} ${(driverError?.message || '').replace(/[\r\n]+/g, ' ')}`); // one line, or it could look like two entries
   const safe = new Error('Database operation failed. Please try again later.', { cause: error });
   return Object.assign(safe, { status: 503, expose: true });
 }
@@ -198,8 +199,8 @@ export async function clearCollection(collection: string): Promise<void> {
   }
 }
 
-/** Returns the newest `limit` entries, oldest first. */
-export async function loadAuditChain(limit: number): Promise<
+/** Returns the newest `limit` entries, of all workspaces or of one, oldest first. */
+export async function loadAuditChain(limit: number, tenantId?: string): Promise<
   Array<{ seq: number; prevHash: string; chainHash: string; payload: unknown }>
 > {
   if (!db) return [];
@@ -212,6 +213,7 @@ export async function loadAuditChain(limit: number): Promise<
         payload: auditEntries.payload,
       })
       .from(auditEntries)
+      .where(tenantId === undefined ? undefined : eq(auditEntries.tenantId, tenantId))
       .orderBy(desc(auditEntries.seq))
       .limit(limit);
     return newestFirst.reverse();
@@ -303,6 +305,7 @@ export async function appendAuditTransactional(
 ): Promise<{ seq: number; prevHash: string; chainHash: string } | null> {
   if (!pool) return null;
   const client = await pool.connect();
+  let failed = false;
   try {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock($1)', [AUDIT_CHAIN_LOCK_ID]);
@@ -337,14 +340,10 @@ export async function appendAuditTransactional(
     await client.query('COMMIT');
     return { seq, prevHash, chainHash };
   } catch (error) {
-    try {
-      await client.query('ROLLBACK');
-    } catch {
-      // ignore rollback errors
-    }
+    failed = true;
     throw sanitizeDbError('appendAuditTransactional', error);
   } finally {
-    client.release();
+    client.release(failed); // closing the connection undoes the transaction, also when it does not answer any more
   }
 }
 
@@ -378,6 +377,59 @@ export async function tryClaimQueuedJob(jobId: string): Promise<boolean> {
   }
 }
 
+const INSTANCE_LOCKS = 748293; // the first number of these locks, the second one is the server
+let presence: Client | null = null;
+
+/** Holds a lock for as long as this server runs, so that others can tell its scans from those of a server that is gone. */
+export async function holdInstanceLock(instance: number): Promise<void> {
+  if (!pool || presence) return;
+  const client = new Client(pool.options);
+  client.on('error', () => {}); // "end" follows
+  client.on('end', () => { if (presence === client) presence = null; });
+  try {
+    await client.connect();
+    await client.query('SELECT pg_try_advisory_lock($1, $2)', [INSTANCE_LOCKS, instance]);
+    presence = client;
+  } catch (error) {
+    void client.end().catch(() => {});
+    throw sanitizeDbError('holdInstanceLock', error);
+  }
+}
+
+/** The servers that run now. */
+export async function listRunningInstances(): Promise<Set<number>> {
+  if (!pool) return new Set();
+  try {
+    const { rows } = await pool.query<{ instance: string }>(
+      `SELECT objid::text AS instance FROM pg_locks
+        WHERE locktype = 'advisory' AND granted AND classid = $1 AND objsubid = 2
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+      [INSTANCE_LOCKS],
+    );
+    return new Set(rows.map((row) => Number(row.instance)));
+  } catch (error) {
+    throw sanitizeDbError('listRunningInstances', error);
+  }
+}
+
+/** Gives a job of a server that is gone to this one. False when another server was faster. */
+export async function takeOverJob(jobId: string, from: number | undefined, to: number): Promise<boolean> {
+  if (!pool) return true;
+  try {
+    const { rowCount } = await pool.query(
+      `UPDATE workspace_records
+          SET data = data || jsonb_build_object('runner', $2::int, 'state', 'queued'), updated_at = NOW()
+        WHERE collection = 'jobs' AND record_id = $1
+          AND data->>'state' IN ('queued', 'running')
+          AND data->>'runner' IS NOT DISTINCT FROM $3`,
+      [jobId, to, from === undefined ? null : String(from)],
+    );
+    return (rowCount || 0) > 0;
+  } catch (error) {
+    throw sanitizeDbError(`takeOverJob(${jobId})`, error);
+  }
+}
+
 /**
  * Runs a scheduler tick while holding a PostgreSQL session advisory lock on a
  * single checked-out client connection, preventing duplicate scheduled scans
@@ -391,12 +443,14 @@ export async function withSchedulerLock<T>(
   }
   const client = await pool.connect();
   let acquired = false;
+  let usable = false;
   try {
     const lockRes = await client.query<{ locked: boolean }>(
       'SELECT pg_try_advisory_lock($1) AS locked',
       [SCHEDULER_LOCK_ID],
     );
     acquired = Boolean(lockRes.rows[0]?.locked);
+    usable = true;
     if (!acquired) {
       return { acquired: false };
     }
@@ -404,9 +458,9 @@ export async function withSchedulerLock<T>(
     return { acquired: true, result };
   } finally {
     if (acquired) {
-      await client.query('SELECT pg_advisory_unlock($1)', [SCHEDULER_LOCK_ID]).catch(() => {});
+      await client.query('SELECT pg_advisory_unlock($1)', [SCHEDULER_LOCK_ID]).catch(() => { usable = false; });
     }
-    client.release();
+    client.release(!usable); // closing the connection also ends the lock
   }
 }
 

@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>Check a proof of fix · IshAstra</title>
+  <title>Check a proof or report · IshAstra</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Calistoga&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Serif+Devanagari:wght@500;600&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <script type="module" async src="/static/js/fonts.js"></script>
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
 </head>
@@ -23,16 +23,17 @@
           </svg>
           <span class="brand-name">IshAstra</span>
         </div>
-        <h1 id="verify-title">Check a proof of fix</h1>
-        <p class="card-subtitle">A proof says that a check found a problem, ran again later and did not find it any more. Here you see whether this installation issued the proof, and whether it still holds. You need no account.</p>
+        <h1 id="verify-title">Check a proof or report</h1>
+        <p class="card-subtitle">A proof says that a check found a problem, ran again later and did not find it any more. A report sums up what was checked and found. Here you see whether this installation issued the file, and whether a proof still holds. You need no account.</p>
         <form id="verify-form">
           <div class="form-group">
-            <label for="proof-file" class="form-label">Proof file (JSON)</label>
+            <label for="proof-file" class="form-label">Proof or report (JSON file)</label>
             <input type="file" class="input" id="proof-file" accept=".json,application/json" required>
           </div>
           <button class="btn btn-primary" type="submit">Check</button>
         </form>
         <div id="verify-result" role="status"></div>
+        <p class="version-info"><a href="https://github.com/hacker-194/IshAstra" target="_blank" rel="noopener">Source code</a></p>
       </div>
     </section>
   </main>

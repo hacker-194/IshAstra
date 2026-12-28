@@ -26,6 +26,9 @@ export const isAuthRequired = () => Boolean(authConfig?.auth_required);
 
 export const isGoogleAvailable = () => auth !== null;
 
+/** This server offers Google sign-in, but Google has not answered. */
+export const isGoogleMissing = () => !auth && Boolean(authConfig?.firebase?.apiKey);
+
 export const getCurrentUser = () => auth?.currentUser ?? null;
 
 export async function getFreshIdToken() {

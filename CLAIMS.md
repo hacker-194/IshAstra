@@ -6,7 +6,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 |---|---|
 | Every assessment was checked against a recorded scope before it started | That the person who recorded the scope had the right to authorize it. Read the signed authorization. |
 | The audit log was not changed after it was written, as long as the audit key stayed secret | That everything that happened was logged, or that nobody with the key rewrote the log |
-| Proof of fix: a check found the problem, and later the same check ran in full on the same target and did not find it | That the cause is gone, or that nothing else is wrong. A firewall that blocks only the scanner can make a problem look fixed. |
+| Proof of fix: a check found the problem, and later the same check ran in full on the same target and did not find it | That the cause is gone, or that nothing else is wrong. IshAstra confirms nothing when the site answers in another way than before, but a firewall that hides only this one problem from the scanner can still make it look fixed. |
 | An evidence bundle or report is the one this installation signed | That a regulator accepts it |
 | Which evidence exists for a clause of a framework, and the text the clause was read in | Compliance with that framework. A qualified person must confirm the clauses and the evidence. |
 | What the checks found on the day of the scan | That there are no other weaknesses. It does not replace a penetration test or a statutory audit. |
@@ -18,7 +18,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 | Area | Status |
 |---|---|
 | Scope gate, approvals, policies, permits | Working, covered by automated tests |
-| Ten built-in checks | Working, covered by automated tests against local targets |
+| Twelve built-in checks | Working, covered by automated tests against local targets |
 | Proof of fix | Working, covered by automated tests with the built-in checks. Imported findings cannot get a proof: IshAstra did not find them itself. |
 | `nmap`, `nuclei`, `nikto`, `sqlmap` | Optional. The versions in `scripts/install-scanners.sh` were run in the container against a local test server and stayed inside the scope. Other versions are not tested. |
 | PostgreSQL storage, backup, restore | Working, covered by automated tests with PostgreSQL 16 |
@@ -40,6 +40,9 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 ## Known limits
 
 - The secret of the second factor is encrypted with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`. Whoever has the database and this key can read it.
+- Only addresses on the public internet can be scanned. Internal systems are out of reach.
+- The rating of a report rests on what the checks saw from outside, without signing in. The report lists the checks for each target.
+- The number of records in one workspace is not limited. All records are held in memory, so very large workspaces need a larger server.
 - A workspace has one second factor for all of its people.
 - Whoever may manage API keys can create a second key. An independent approver is therefore only as independent as the people who hold this right.
 - Rate limits are counted by each server separately.

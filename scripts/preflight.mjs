@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import { REQUIRED_SQL_VARS, sqlSslOptions, validateProductionConfig } from '../lib/config.js';
 import { checkFirebaseDomainConfig } from '../lib/auth_guard.js';
-import { checkScopeGate, loadScopeFromFile, normalizeHostPattern } from '../lib/scope_gate.js';
+import { checkScopeGate, loadScopeFromFile, normalizeCidr, normalizeHostPattern } from '../lib/scope_gate.js';
+import { isPrivateOrBlockedHost } from '../lib/ssrf_guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -57,7 +58,12 @@ async function main() {
   } else {
     const { doc } = loadScopeFromFile(ROOT); // says itself why a file cannot be used
     const include = [doc?.include ?? []].flat();
-    const [host] = include.map((pattern) => normalizeHostPattern(pattern)?.replace('*.', 'www.')).filter(Boolean);
+    const [host] = include.map((pattern) => {
+      const canon = normalizeHostPattern(pattern)?.replace('*.', 'www.');
+      if (canon) return canon;
+      const base = normalizeCidr(pattern)?.split('/')[0]; // a public CIDR authorizes its network address; a private one authorizes nothing scannable
+      return base && !isPrivateOrBlockedHost(base) ? base : undefined;
+    }).filter(Boolean);
     const gate = checkScopeGate(`https://${host?.includes(':') ? `[${host}]` : host}:${[doc?.allowed_ports ?? 443].flat()[0]}/`, doc);
     if (!doc) fail(`scope file ${scopeFile} cannot be read`);
     else if (!host) fail(`scope file ${scopeFile} names no usable host in "include"`);

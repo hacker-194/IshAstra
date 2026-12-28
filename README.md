@@ -9,15 +9,15 @@ IshAstra runs security assessments against systems you are authorized to test, a
 
 Regulators ask for more than a report. Nepal Rastra Bank wants a validation after the fix (Cyber Resilience Guidelines 2023, §§140 and 143), and the Nepal Telecommunications Authority wants vulnerabilities rectified (Byelaw 2077, clauses 54 and 56). Often a vendor runs the system and only writes "fixed" in an e-mail. IshAstra runs the same check again and issues a signed proof that the bank, the vendor, the auditor and the regulator can each check alone.
 
-- Nothing is scanned without a written scope: hosts, ports, exclusions and an end date.
-- Ten built-in checks look at headers, exposed files, API descriptions, access control, cookies, open ports and more. They do not change data on the target. `nmap`, `nuclei`, `nikto` and `sqlmap` can be [built in](DEPLOYMENT.md#external-scanners).
-- A finding counts as fixed only when a new check no longer finds it. Anybody can check the signed proof of fix on the page `/verify`, or offline with the public key, without an account.
+- Nothing is scanned without a written scope: hosts, public IP ranges (CIDR), ports, exclusions and, if you set one, an end date.
+- Twelve built-in checks look at headers, exposed files, API descriptions, access control, cookies, open ports, JSON Web Tokens, a security.txt disclosure contact and more. They do not change data on the target. `nmap`, `nuclei`, `nikto` and `sqlmap` can be [built in](DEPLOYMENT.md#external-scanners).
+- A finding counts as fixed only when a new check no longer finds it. Anybody can check the signed proof of fix on the page `/verify`, or offline with the public key, without an account. The page checks reports too.
 - Findings are deduplicated, tracked until they are fixed and exported as SARIF. Results of Nuclei, ZAP and SARIF tools can be imported.
 - Evidence bundles and reports are signed. In the audit log every entry seals the one before it.
 - The compliance mapping shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate.
-- Vendors can hand out a signed summary of their security practice (Trust Passport), and testers get time-limited permits.
+- Vendors can hand out a signed summary of their security practice (Trust Passport).
 
-The dashboard is in English, with menus in Nepali as well. Everything it does is also available through the HTTP API.
+The dashboard is in English, with menus in Nepali as well. Everything it does is also available through the HTTP API, and through a Model Context Protocol server (`npm run mcp`) that lets an AI assistant run the same read-only and scope-gated actions.
 
 > IshAstra is beta software and has not been audited by a third party. [CLAIMS.md](CLAIMS.md) lists what it proves and what it does not.
 
@@ -34,49 +34,55 @@ npm run dev
 
 Open <http://127.0.0.1:3000>. Data is kept in memory and is gone when you stop it.
 
-1. **Scope**: enter a public website that you own or may test. [`scope.example.json`](scope.example.json) is a template.
+1. **Scope**: enter a public website that you own or may test. Private addresses such as `192.168.1.10` are refused. [`scope.example.json`](scope.example.json) is a template.
 2. **Assessments**: start one. It takes a few seconds.
 3. **Findings**: fix one of the problems on your website, then select **Check the fix**. When it is gone, download the proof.
 4. Open <http://127.0.0.1:3000/verify> and check the file.
 
-## Validation targets
+### Practice targets
 
-| Target | What to validate in IshAstra |
+These programs are made for practice. Run one on your own computer, and start IshAstra with `ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE=1 npm run dev`, so that it may scan `127.0.0.1`.
+
+| Target | What you can try |
 |---|---|
-| OWASP Juice Shop | Web application security assessment |
-| crAPI | API security assessment |
-| DVWA | Common web vulnerabilities |
-| WebGoat | Authentication and authorization weaknesses |
-| HackerOne public programs | Real-world authorized assessment workflows |
+| [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) | A modern web application |
+| [OWASP crAPI](https://github.com/OWASP/crAPI) | An API with several services |
+| [DVWA](https://github.com/digininja/DVWA) | A classic PHP application |
+| [OWASP WebGoat](https://github.com/WebGoat/WebGoat) | An application behind a sign-in |
+
+IshAstra looks at what is reachable without signing in, so it finds only a part of their weaknesses. On real websites test only what you own, or a public bug bounty program whose rules allow automated scanning.
 
 ## Install
 
 You need Docker with Compose 2.24.4 or newer.
 
-1. Create the settings file and fill in random secrets:
+```bash
+git clone https://github.com/hacker-194/IshAstra.git
+cd IshAstra
+scripts/setup.sh you@example.com
+```
 
-   ```bash
-   cp .env.example .env
-   chmod 600 .env
-   for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHASTRA_PASSPORT_SECRET SQL_PASSWORD; do
-     sed -i "s/^$name=.*/$name=$(openssl rand -hex 32)/" .env
-   done
-   ```
-
-2. Set `ISHASTRA_ALLOWED_DOMAINS` or `ISHASTRA_ALLOWED_EMAILS` in `.env`: who may sign in with Google.
-
-3. Start the database, the application and the HTTPS proxy:
-
-   ```bash
-   docker compose up -d --build
-   curl -fsS http://127.0.0.1:3000/api/ready
-   ```
-
-4. Open <https://localhost> (the browser warns about the local certificate) or <http://127.0.0.1:3000>, and sign in with the value of `ISHASTRA_API_KEY`.
-
-5. Record a scope on the **Scope** page. Then start the first assessment.
+This writes the settings with new secrets to `.env`, starts the database, the application and an HTTPS proxy, and shows how to sign in. Then open <http://localhost:3000>, record a scope on the **Scope** page and start the first assessment.
 
 [DEPLOYMENT.md](DEPLOYMENT.md) covers a public server with a real certificate, Google sign-in, backups, upgrades and the go-live checklist.
+
+## Editions
+
+IshAstra is open source. Everything you need to test your own systems is free for everybody, also for large companies. The few functions that mostly large organizations need are in the folder [`ee/`](ee) and have another license: free for small companies, paid for large ones.
+
+| | Community | Enterprise |
+|---|---|---|
+| Scope, approvals, policies, second factor, audit log | ✓ | ✓ |
+| All checks and scanners, schedules, CI gate, API | ✓ | ✓ |
+| Findings, proof of fix, reports, evidence bundles, compliance mapping, Trust Passports | ✓ | ✓ |
+| Signed, time-limited permits for testers | | ✓ |
+| Reviews of findings by an independent person, with sign-off | | ✓ |
+| Signed evidence packs for a complete framework | | ✓ |
+| Workspaces for other organizations, such as your customers | | ✓ |
+| License | [GNU AGPL 3.0](LICENSE) | [PolyForm Small Business 1.0.0](ee/LICENSE) |
+| Price | Free | Free for companies with fewer than 100 people and less than 1 million USD revenue a year (2019 value, see the license). Others [buy a license](SUPPORT.md#enterprise). |
+
+The enterprise functions are off until you set `ISHASTRA_ENTERPRISE=1`. Without the folder `ee/` everything else works the same.
 
 ## Documentation
 
@@ -94,4 +100,8 @@ You need Docker with Compose 2.24.4 or newer.
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[GNU Affero General Public License 3.0](LICENSE), except for the folder `ee/`: [PolyForm Small Business License 1.0.0](ee/LICENSE).
+
+In short, and without replacing the license: everybody may use, change and pass on IshAstra, also commercially. Whoever changes it and passes it on, or lets others use it over a network, must offer them the changed source code under the same license. If your company cannot do that, [ask for a commercial license](SUPPORT.md#enterprise).
+
+Versions published under the Apache License 2.0 before stay available under it.

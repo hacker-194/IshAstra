@@ -105,6 +105,12 @@ import { findRecoverableJobs, loadLocalQueueSnapshot, resolveQueueFilePath, save
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const SHARED_HEAD = readFileSync(path.join(PUBLIC_DIR, 'partials', 'head.html'), 'utf8').trimEnd();
+const BRAND_PATHS = readFileSync(path.join(PUBLIC_DIR, 'partials', 'brand-paths.html'), 'utf8').trimEnd();
+const renderPage = (file) => readFileSync(path.join(PUBLIC_DIR, file), 'utf8')
+  .replace('<!-- shared-head -->', SHARED_HEAD)
+  .replaceAll('<!-- brand-paths -->', BRAND_PATHS);
+const PAGES = { index: renderPage('index.html'), verify: renderPage('verify.html') };
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = (process.env.ISHASTRA_API_KEY || '').trim() || isDatabaseConfigured() ? '0.0.0.0' : '127.0.0.1';
@@ -2583,8 +2589,8 @@ app.get('/favicon.ico', (_req, res) => res.sendFile('favicon.ico', { root: PUBLI
 
 app.use('/static', express.static(PUBLIC_DIR, { index: false }));
 
-app.get('/', (_req, res) => res.sendFile('index.html', { root: PUBLIC_DIR }));
-app.get('/verify', (_req, res) => res.sendFile('verify.html', { root: PUBLIC_DIR }));
+app.get('/', (_req, res) => res.set('Cache-Control', 'public, max-age=0').type('html').send(PAGES.index));
+app.get('/verify', (_req, res) => res.set('Cache-Control', 'public, max-age=0').type('html').send(PAGES.verify));
 
 app.use((req, res) => {
   if (req.method === 'GET' || req.method === 'HEAD') {

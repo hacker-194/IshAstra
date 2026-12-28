@@ -16,6 +16,8 @@ const PUBLIC_FILES = [
   'public/js/i18n.js',
   'public/verify.html',
   'public/verify.js',
+  'public/partials/head.html',
+  'public/partials/brand-paths.html',
 ];
 
 test('escapeHtml neutralizes HTML and attribute XSS payloads', () => {

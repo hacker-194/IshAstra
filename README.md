@@ -5,26 +5,50 @@
   </picture>
 </h1>
 
+# IshAstra — Authorized Security Assessment Platform
+
+[![CI](https://github.com/hacker-194/IshAstra/actions/workflows/ci.yml/badge.svg)](https://github.com/hacker-194/IshAstra/actions/workflows/ci.yml)
+[![License: AGPL-3.0 + PolyForm Small Business](https://img.shields.io/badge/license-AGPL--3.0%20%2B%20PolyForm%20Small%20Business-blue)](LICENSE)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D22-brightgreen)](package.json)
+
+> "Another scanner that hands you a PDF. Did anyone check that the fix is real?"
+
+**What you can install:** IshAstra is beta software that you run yourself. You get the web dashboard, the HTTP API and the command-line tool, with an optional Docker Compose stack (PostgreSQL, application and HTTPS proxy). There is no hosted service, no desktop app and no mobile app. The project has not been audited by a third party. [CLAIMS.md](CLAIMS.md) lists what it proves and what it does not.
+
 IshAstra runs security assessments against systems you are authorized to test, and proves which problems are really fixed.
 
 Regulators ask for more than a report. Nepal Rastra Bank wants a validation after the fix (Cyber Resilience Guidelines 2023, §§140 and 143), and the Nepal Telecommunications Authority wants vulnerabilities rectified (Byelaw 2077, clauses 54 and 56). Often a vendor runs the system and only writes "fixed" in an e-mail. IshAstra runs the same check again and issues a signed proof that the bank, the vendor, the auditor and the regulator can each check alone.
 
-- Nothing is scanned without a written scope: hosts, public IP ranges (CIDR), ports, exclusions and, if you set one, an end date.
-- Twelve built-in checks look at headers, exposed files, API descriptions, access control, cookies, open ports, JSON Web Tokens, a security.txt disclosure contact and more. They do not change data on the target. `nmap`, `nuclei`, `nikto` and `sqlmap` can be [built in](DEPLOYMENT.md#external-scanners).
-- A finding counts as fixed only when a new check no longer finds it. Anybody can check the signed proof of fix on the page `/verify`, or offline with the public key, without an account. The page checks reports too.
-- Findings are deduplicated, tracked until they are fixed and exported as SARIF. Results of Nuclei, ZAP and SARIF tools can be imported.
-- Every check states how to fix the problem. The Findings page shows the advice and exports a **Remediation brief** in Markdown with owners, due dates and the authorization reference of the scope.
-- Evidence bundles and reports are signed. In the audit log every entry seals the one before it.
-- The compliance mapping shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate.
-- Vendors can hand out a signed summary of their security practice (Trust Passport).
+## Roadmap
 
-The dashboard is in English, with menus in Nepali as well. Everything it does is also available through the HTTP API.
+Product priority, in order. A later item does not ship ahead of an earlier one.
 
-> IshAstra is beta software and has not been audited by a third party. [CLAIMS.md](CLAIMS.md) lists what it proves and what it does not.
+1. **Independent penetration test and security audit of IshAstra.** Planned for 30 April 2027.
+2. **Scanners in separate, isolated worker processes.** Planned for 30 June 2027.
+3. **One second factor per person.** No date yet.
+4. **Reviewed Nepali translation of the complete dashboard.** No date yet.
 
-## Try it
+Tell us what you need in an [issue](https://github.com/hacker-194/IshAstra/issues). The full list is in [ROADMAP.md](ROADMAP.md).
 
-You need Node.js 22 or newer. You need no database or account.
+## Install
+
+### With Docker (recommended)
+
+Required: Docker with Compose 2.24.4 or newer, running.
+
+```bash
+git clone https://github.com/hacker-194/IshAstra.git
+cd IshAstra
+scripts/setup.sh you@example.com
+```
+
+`setup.sh` writes the settings with new secrets to `.env`, starts the database, the application and an HTTPS proxy, and shows how to sign in. Then open <http://localhost:3000>, record a scope on the **Scope** page and start the first assessment.
+
+To use the published image (`ghcr.io/hacker-194/ishastra-server`, version tag or `:edge`), set `ISHASTRA_IMAGE` in `.env` and follow [DEPLOYMENT.md](DEPLOYMENT.md#published-image). [DEPLOYMENT.md](DEPLOYMENT.md) also covers a public server with a real certificate, Google sign-in, backups, upgrades and the go-live checklist.
+
+### Without Docker (try it)
+
+You need Node.js 22 or newer. You need no database or account. Data is kept in memory and is gone when you stop it.
 
 ```bash
 git clone https://github.com/hacker-194/IshAstra.git
@@ -33,12 +57,14 @@ npm ci
 npm run dev
 ```
 
-Open <http://127.0.0.1:3000>. Data is kept in memory and is gone when you stop it.
+Open <http://127.0.0.1:3000>.
 
 1. **Scope**: enter a public website that you own or may test. Private addresses such as `192.168.1.10` are refused. [`scope.example.json`](scope.example.json) is a template.
 2. **Assessments**: start one. It takes a few seconds.
 3. **Findings**: fix one of the problems on your website, then select **Check the fix**. When it is gone, download the proof.
 4. Open <http://127.0.0.1:3000/verify> and check the file.
+
+macOS works for development. Windows is untested. Tested with Node.js 22 and 24 on Linux, PostgreSQL 16 and Docker Compose 5.
 
 ### Practice targets
 
@@ -53,19 +79,95 @@ These programs are made for practice. Run one on your own computer, and start Is
 
 IshAstra looks at what is reachable without signing in, so it finds only a part of their weaknesses. On real websites test only what you own, or a public bug bounty program whose rules allow automated scanning.
 
-## Install
+## What is IshAstra?
 
-You need Docker with Compose 2.24.4 or newer.
+The "security scanner" space is full of tools that print a list and leave the proof to someone else. That is not what this is.
 
-```bash
-git clone https://github.com/hacker-194/IshAstra.git
-cd IshAstra
-scripts/setup.sh you@example.com
+IshAstra is an authorized security assessment platform. It records the written scope, checks every connection against it, runs non-destructive checks, tracks each finding until a later check no longer finds it, and signs the result. The dashboard and the HTTP API do the same work, so a person and a CI pipeline can both use it.
+
+- Nothing is scanned without a written scope: hosts, public IP ranges (CIDR), ports, exclusions and, if you set one, an end date. Customer approvals and testing permits narrow it further.
+- A finding counts as fixed only when a new check no longer finds it. The finding remembers the check that found it, so "fixed" is not an e-mail.
+- Anybody can check the signed proof of fix on the page `/verify`, or offline with the public key, without an account. The page checks reports too.
+- Every check states how to fix the problem. The Findings page shows the advice and exports a **Remediation brief** in Markdown with owners, due dates and the authorization reference of the scope.
+- Findings are deduplicated, tracked until they are fixed and exported as SARIF. Results of Nuclei, ZAP and SARIF tools can be imported.
+- Evidence bundles and reports are signed. In the audit log every entry seals the one before it.
+- The compliance mapping shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate.
+- Vendors can hand out a signed summary of their security practice (Trust Passport).
+
+## Why IshAstra?
+
+**Proof of fix, not "fixed" claims.** A finding is closed only when the same check runs in full on the same target and does not find it again. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
+
+**A scope gate on every connection.** Hosts, CIDR ranges, ports, exclusions, end dates, policies and approvals are checked before every request. Private, loopback, link-local and cloud metadata addresses are refused. Redirects are checked again, and external scanners go through a filtering proxy.
+
+**Fail closed.** The audit entry is written before the first connection to a target. If it cannot be stored, the scan does not start. Changing or withdrawing a scope, policy or approval stops running scans.
+
+**Output that anyone can verify.** Proofs of fix carry an Ed25519 signature that needs only the public key. Evidence bundles, reports, passports and permits are signed. Changing, removing or reordering an audit entry breaks the chain.
+
+**Findings that fit audit work.** Deduplication, import of Nuclei, ZAP and SARIF results, SARIF export, a remediation brief with owners and due dates, and a CI gate for pipelines.
+
+**Compliance mapping with sources.** The dashboard shows which evidence exists for a clause, and the text the clause was read in. A qualified compliance officer must confirm it before regulatory use.
+
+**Two editions, one codebase.** Everything you need to test your own systems is free. The enterprise functions live in [`ee/`](ee) and are off until you set `ISHASTRA_ENTERPRISE=1`.
+
+**Plain files in the browser.** The dashboard is plain HTML, CSS and JavaScript modules with no build step. It is in English, with menus in Nepali as well.
+
+## Architecture
+
+One Node.js process (Express 5) serves the API and the dashboard, runs the scans and writes to PostgreSQL.
+
+```mermaid
+flowchart LR
+    Client["Browser, script or CI"] --> Access["Sign-in, role,<br/>rate limit, second factor"]
+    Access --> Gate{"Scope gate"}
+    Gate -->|refused| Audit[("Audit log")]
+    Gate -->|allowed| Audit
+    Audit --> Checks["Checks through the<br/>filtering proxy"]
+    Checks --> Target["Target"]
+    Checks --> Records[("Findings, evidence,<br/>PostgreSQL")]
 ```
 
-This writes the settings with new secrets to `.env`, starts the database, the application and an HTTPS proxy, and shows how to sign in. Then open <http://localhost:3000>, record a scope on the **Scope** page and start the first assessment.
+External scanners run as separate programs and get a filtering proxy that applies the scope rules to every request. Without a database everything is in memory; in production the server refuses to start that way. On a shared database, several servers can reload changes, claim jobs with locks and continue the scans of a server that is gone, so you can replace a server without downtime.
 
-[DEPLOYMENT.md](DEPLOYMENT.md) covers a public server with a real certificate, Google sign-in, backups, upgrades and the go-live checklist.
+→ [ARCHITECTURE.md](ARCHITECTURE.md) for the full design, roles, plans, API and limits.
+
+## Checks
+
+Twelve built-in checks look at the target from outside. They do not change data on the target.
+
+| Check | What it looks at |
+|---|---|
+| HTTP & Security Headers | HTTP/TLS security header baseline |
+| Web Crawler | Same-origin links, directory listing, server banners |
+| Git & Config Exposure | Exposed `.git`, `.env`, `.svn`, backup files |
+| OpenAPI Analyzer | OpenAPI/Swagger discovery and security schemes |
+| JWT Weakness Review | Decode-only review of tokens in responses (no secret testing) |
+| Security.txt Disclosure Check | RFC 9116 vulnerability-disclosure contact |
+| Authz Differential | Unauthenticated admin/API exposure, header overrides |
+| SSRF & Redirect Surface Check | Open redirects and risky URL parameters (no out-of-band callback) |
+| Dynamic Validation | CORS reflection, cookie flags, canary encoding hygiene |
+| Mobile App Deep-Link & Config Review | `assetlinks.json` and `apple-app-site-association` |
+| Cloud & Runtime Config Exposure | Runtime/cloud config endpoints |
+| TCP Port Scanner | Connect and banner check on the allowed port |
+
+Optional external scanners: `nmap`, `nuclei`, `nikto` and `sqlmap`. Build the image with `ISHASTRA_EXTERNAL_SCANNERS=1`, or install them as described in [DEPLOYMENT.md](DEPLOYMENT.md#external-scanners). Nuclei runs HTTP templates with DoS, fuzz and brute-force tags disabled; sqlmap runs at level 1 and risk 1 on URLs with query parameters.
+
+## Compliance mapping
+
+Frameworks and standards in the evidence and compliance pages, each clause with a link to its source:
+
+| Region | Framework |
+|---|---|
+| Nepal | NTA Cyber Security Byelaw 2077, NRB Cyber Resilience Guidelines 2023 |
+| Singapore | MAS TRM Guidelines |
+| Malaysia | BNM RMiT |
+| Indonesia | OJK SEOJK 29/2022 |
+| Philippines | BSP Memorandum M-2024-029 |
+| Thailand | BOT SorKorChor 5/2566 |
+| India | RBI, CERT-In and SEBI CSCRF |
+| International | PCI DSS 4.0.1, ISO/IEC 27001:2022, SOC 2, NIST CSF 2 |
+
+The mapping is for information. The clauses were read in the linked texts in December 2026. The ISO/IEC 27001 and SOC 2 texts are sold and were not read for the mapping. Check for newer versions and let a qualified person confirm the result.
 
 ## Editions
 
@@ -85,22 +187,78 @@ IshAstra is open source. Everything you need to test your own systems is free fo
 
 The enterprise functions are off until you set `ISHASTRA_ENTERPRISE=1`. Without the folder `ee/` everything else works the same.
 
+## Command line
+
+```bash
+node bin/ishastra.mjs <command>
+```
+
+| Command | Use |
+|---|---|
+| `start` | Start the IshAstra server (PORT defaults to 3000) |
+| `preflight` | Check secrets, scope config, Firebase config and PostgreSQL schema |
+| `verify-bundle <file-or-token>` | Check a proof of fix, evidence bundle or control bundle offline |
+| `version` (`--version`, `-v`) | Print the version |
+| `help` | Show usage |
+
+Development commands from `package.json`:
+
+| Command | Use |
+|---|---|
+| `npm run dev` | Server on <http://127.0.0.1:3000> with data in memory, no sign-in |
+| `npm run lint` | ESLint and TypeScript checks |
+| `npm test` | Automated tests |
+| `npm run db:migrate` | Apply database migrations |
+| `npm run preflight` | Same checks as `ishastra preflight` |
+
 ## Documentation
 
-| Document | Content |
+| Topic | Doc |
 |---|---|
-| [DEPLOYMENT.md](DEPLOYMENT.md) | Installing, operating, backing up, upgrading |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | How it works, roles, API, limits |
-| [CLAIMS.md](CLAIMS.md) | What IshAstra proves and what it does not |
-| [SECURITY.md](SECURITY.md) | Reporting a vulnerability |
-| [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) | You need the owner's permission for every target |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Development and pull requests |
-| [CHANGELOG.md](CHANGELOG.md) | Changes, and what to do when you upgrade |
-| [SUPPORT.md](SUPPORT.md) | Where to ask |
-| [GOVERNANCE.md](GOVERNANCE.md) | Maintainer, releases and decision rules |
-| [ROADMAP.md](ROADMAP.md) | What is planned next |
-| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licenses of third-party components |
-| [docs/legal/privacy.md](docs/legal/privacy.md) | Which data the server holds |
+| Installing, operating, backing up, upgrading | [DEPLOYMENT.md](DEPLOYMENT.md) |
+| How it works, roles, API, limits | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| What IshAstra proves and what it does not | [CLAIMS.md](CLAIMS.md) |
+| Reporting a vulnerability | [SECURITY.md](SECURITY.md) |
+| Permission for every target | [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) |
+| Development and pull requests | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Changes and upgrade notes | [CHANGELOG.md](CHANGELOG.md) |
+| Where to ask | [SUPPORT.md](SUPPORT.md) |
+| Maintainer, releases and decision rules | [GOVERNANCE.md](GOVERNANCE.md) |
+| What is planned next | [ROADMAP.md](ROADMAP.md) |
+| Licenses of third-party components | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
+| Which data the server holds | [docs/legal/privacy.md](docs/legal/privacy.md) |
+
+## Contributing
+
+For a larger change please open an issue first. Every commit needs a sign-off (`git commit -s`); CI requires it.
+
+```bash
+git clone https://github.com/hacker-194/IshAstra.git
+cd IshAstra
+npm ci
+npm run dev        # http://127.0.0.1:3000, data in memory, no sign-in
+npm run lint       # ESLint and types
+npm test
+```
+
+Tests that need PostgreSQL are skipped unless you name a server where they may create and drop their own databases. → [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## Support
+
+IshAstra is maintained by volunteers, without a guaranteed response time.
+
+| You have | Go to |
+|---|---|
+| A question, a bug or an idea | [Issues](https://github.com/hacker-194/IshAstra/issues) |
+| A security vulnerability | [Private report](https://github.com/hacker-194/IshAstra/security/advisories/new), never a public issue |
+
+When you report a problem, include the version, how you installed it, the output of `npm run preflight`, the steps and the exact message. Remove keys, customer host names and other confidential data first. → [SUPPORT.md](SUPPORT.md)
+
+## Disclaimer
+
+Do not use this project on any system or network without explicit written authorization from the system owner. Unauthorized access to computer systems is illegal. You are solely responsible for your actions. The authors and contributors assume no liability for misuse.
+
+A scope document or testing permit is a technical control. It is not legal authority if the asset owner did not give consent. Read [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) and [CLAIMS.md](CLAIMS.md) before you test a real system or share a report.
 
 ## License
 
@@ -109,3 +267,16 @@ The enterprise functions are off until you set `ISHASTRA_ENTERPRISE=1`. Without 
 In short, and without replacing the license: everybody may use, change and pass on IshAstra, also commercially. Whoever changes it and passes it on, or lets others use it over a network, must offer them the changed source code under the same license. If your company cannot do that, [ask for a commercial license](SUPPORT.md#enterprise).
 
 Versions published under the Apache License 2.0 before stay available under it.
+
+## Acknowledgements
+
+Thanks to the maintainers and contributors of the projects IshAstra builds on. Upstream licenses and attribution notices remain applicable; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+| Project | Role in IshAstra |
+|---|---|
+| [Node.js](https://nodejs.org/) and [Express](https://expressjs.com/) | Runtime and HTTP server |
+| [PostgreSQL](https://www.postgresql.org/) and [Drizzle ORM](https://orm.drizzle.team/) | Database and schema |
+| [Firebase Admin SDK](https://firebase.google.com/) | Google sign-in |
+| [Caddy](https://caddyserver.com/) | HTTPS proxy in the Compose stack |
+| [`nmap`](https://nmap.org/), [`nuclei`](https://github.com/projectdiscovery/nuclei), [`nikto`](https://github.com/sullo/nikto), [`sqlmap`](https://sqlmap.org/) | Optional external scanners |
+| [OWASP Juice Shop](https://github.com/juice-shop/juice-shop), [crAPI](https://github.com/OWASP/crAPI), [DVWA](https://github.com/digininja/DVWA), [WebGoat](https://github.com/WebGoat/WebGoat) | Practice targets for trying IshAstra |

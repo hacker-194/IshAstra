@@ -1,12 +1,7 @@
-// Testing permits. This file is covered by ee/LICENSE.
 import crypto from 'node:crypto';
 import { formatBikramSambat } from '../public/js/bikram_sambat.js';
 import { signToken, verifyToken } from '../lib/trust_network.js';
 
-/**
- * Issues a cryptographically signed Safe-Harbor Digital Testing Permit
- * proving exact hosts, tester identity, legal basis, and time window.
- */
 export function issueTestingPermit({
   program,
   issuedBy,
@@ -27,7 +22,7 @@ export function issueTestingPermit({
     permit_id: permitId,
     program: String(program || 'Authorized Security Assessment').trim(),
     issued_by: String(issuedBy || 'CISO Office').trim(),
-    workspace, // who really issued it; the field above is free text
+    workspace,
     tester_name: String(testerName || '').trim(),
     tester_org: String(testerOrg || 'Independent Researcher').trim(),
     hosts: Array.isArray(hosts) ? hosts.map((h) => String(h).trim().toLowerCase()).filter(Boolean) : [],

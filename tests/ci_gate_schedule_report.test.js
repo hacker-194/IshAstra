@@ -77,7 +77,6 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
           break;
         }
       } catch {
-        // waiting for server
       }
       await sleep(150);
     }
@@ -88,14 +87,12 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
       'Content-Type': 'application/json',
     };
 
-    // 1. Test Schedule settings retrieval
     const schedGet = await fetch(`${baseUrl}/api/schedules`, { headers: authHeaders });
     assert.equal(schedGet.status, 200);
     const schedData = await schedGet.json();
     assert.equal(typeof schedData.enabled, 'boolean');
     assert.equal(typeof schedData.frequency, 'string');
 
-    // 2. Test Schedule configuration update
     const schedPost = await fetch(`${baseUrl}/api/schedules`, {
       method: 'POST',
       headers: authHeaders,
@@ -111,7 +108,6 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.equal(updatedSched.schedule.frequency, 'hourly');
     assert.ok(updatedSched.schedule.next_run_at > 0);
 
-    // Approve explicit scope before running CI/CD gate (no default scope fallback)
     const scopeRes = await fetch(`${baseUrl}/api/scope`, {
       method: 'POST',
       headers: authHeaders,
@@ -125,7 +121,6 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     });
     assert.equal(scopeRes.status, 200);
 
-    // 3. Test CI/CD Gate with in-scope target
     const ciGateRes = await fetch(`${baseUrl}/api/ci/gate`, {
       method: 'POST',
       headers: authHeaders,
@@ -135,7 +130,6 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
         fail_on: 'critical',
       }),
     });
-    // In scope, evaluated cleanly
     assert.ok(ciGateRes.status === 200 || ciGateRes.status === 422, 'CI gate should return 200 or 422 depending on findings');
     const ciGateBody = await ciGateRes.json();
     assert.equal(typeof ciGateBody.passed, 'boolean');
@@ -144,7 +138,6 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.ok(ciGateBody.sarif !== undefined);
     assert.ok(ciGateBody.audit_chain_hash !== undefined);
 
-    // 4. Test CI/CD Gate with out-of-scope target
     const ciGateDenied = await fetch(`${baseUrl}/api/ci/gate`, {
       method: 'POST',
       headers: authHeaders,
@@ -158,7 +151,6 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.equal(deniedBody.passed, false);
     assert.equal(deniedBody.exit_code, 2);
 
-    // 5. Test Executive Report JSON
     const reportJsonRes = await fetch(`${baseUrl}/api/reports/executive?format=json`, {
       headers: authHeaders,
     });
@@ -170,7 +162,6 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.ok(reportJson.cryptographic_integrity.chain_length > 0, 'chain_length must reflect verified audit entries');
     assert.ok(reportJson.signature?.hmac_sha256, 'signature must carry an hmac_sha256 digest');
 
-    // 6. Test Executive Report HTML
     const reportHtmlRes = await fetch(`${baseUrl}/api/reports/executive?format=html`, {
       headers: authHeaders,
     });
@@ -181,7 +172,6 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     assert.deepEqual(reportHtml.match(/<script[^>]*>/gi), ['<script type="application/json" id="report-data">'], 'data only, nothing that runs');
     assert.ok(reportHtml.includes('ISHASTRA-AUD-'));
 
-    // 7. Test favicon.ico route returns 200
     const favRes = await fetch(`${baseUrl}/favicon.ico`);
     assert.equal(favRes.status, 200);
   } finally {

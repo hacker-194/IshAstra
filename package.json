@@ -5,6 +5,19 @@
   "type": "module",
   "description": "Authorized security assessment platform: scope gate, adapters, findings and evidence",
   "license": "AGPL-3.0-only AND PolyForm-Small-Business-1.0.0",
+  "author": "Anjal (https://github.com/hacker-194)",
+  "homepage": "https://github.com/hacker-194/IshAstra#readme",
+  "bugs": {
+    "url": "https://github.com/hacker-194/IshAstra/issues"
+  },
+  "keywords": [
+    "security",
+    "security-assessment",
+    "vulnerability-scanner",
+    "scope-gate",
+    "compliance",
+    "audit-log"
+  ],
   "repository": {
     "type": "git",
     "url": "https://github.com/hacker-194/IshAstra.git"
@@ -42,12 +55,10 @@
     "start": "node --import tsx/esm server.js",
     "db:migrate": "node scripts/migrate.mjs",
     "preflight": "node scripts/preflight.mjs",
-    "mcp": "node --env-file-if-exists=.env mcp/server.js",
     "test": "NODE_ENV=test ISHASTRA_ENTERPRISE=1 node --test --test-concurrency=2 tests/*.test.js",
     "lint": "eslint . && tsc --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.3",
     "drizzle-orm": "^0.45.4",
     "express": "^5.3.0",
     "firebase-admin": "^14.7.0",

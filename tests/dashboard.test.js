@@ -15,9 +15,8 @@ const html = read('public/index.html');
 const script = read('public/app.js');
 const matches = (text, pattern) => [...text.matchAll(pattern)].map((m) => m[1]);
 
-/** A client whose server gives these answers in turn. codes: what the user enters when asked. */
 function clientFor(t, answers, { codes = [], idToken = null, apiKey = null } = {}) {
-  t.mock.restoreAll(); // a mock on top of a mock is not taken back at the end of the test
+  t.mock.restoreAll();
   const requests = [];
   const questions = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {

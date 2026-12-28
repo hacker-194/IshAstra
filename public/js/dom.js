@@ -16,7 +16,6 @@ class Markup {
   toString() { return this.text; }
 }
 
-/** Builds HTML from a template. Every value is escaped, except what html itself built. */
 export function html(strings, ...values) {
   const toText = (value) => {
     if (Array.isArray(value)) return value.map(toText).join('');

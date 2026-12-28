@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import '../lib/env.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,12 +55,12 @@ async function main() {
   if (!scopeFile) {
     warn('ISHASTRA_SCOPE_FILE is not set; workspace starts default-deny until scope is approved');
   } else {
-    const { doc } = loadScopeFromFile(ROOT); // says itself why a file cannot be used
+    const { doc } = loadScopeFromFile(ROOT);
     const include = [doc?.include ?? []].flat();
     const [host] = include.map((pattern) => {
       const canon = normalizeHostPattern(pattern)?.replace('*.', 'www.');
       if (canon) return canon;
-      const base = normalizeCidr(pattern)?.split('/')[0]; // a public CIDR authorizes its network address; a private one authorizes nothing scannable
+      const base = normalizeCidr(pattern)?.split('/')[0];
       return base && !isPrivateOrBlockedHost(base) ? base : undefined;
     }).filter(Boolean);
     const gate = checkScopeGate(`https://${host?.includes(':') ? `[${host}]` : host}:${[doc?.allowed_ports ?? 443].flat()[0]}/`, doc);

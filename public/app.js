@@ -15,7 +15,7 @@ let lang = stored('ishastra_lang', ['en', 'ne']);
 let theme = stored('ishastra_theme', ['light', 'dark']);
 let view = 'dashboard';
 let apiKey = '';
-let overview = null; // of the signed-in workspace
+let overview = null;
 
 const { apiRequest, apiFetch, send, fetchAll } = createApiClient({
   getFreshIdToken,
@@ -26,7 +26,6 @@ const { apiRequest, apiFetch, send, fetchAll } = createApiClient({
   },
 });
 
-// ---- Page helpers
 
 const byId = (id) => document.getElementById(id);
 const setText = (id, text) => { byId(id).textContent = text; };
@@ -43,7 +42,6 @@ const nepaliDate = (epoch) => (epoch && formatBikramSambat(new Date(epoch * 1000
 const withNepaliDate = (epoch) => [formatDate(epoch), nepaliDate(epoch)].filter(Boolean).join(' · ');
 const dayAndBs = (epoch) => html`${formatDate(epoch)}<div class="cell-note">${nepaliDate(epoch)}</div>`;
 
-/** Runs what a control starts, once at a time, and shows why it failed: in its dialog, because the rest of the page is inert then. */
 async function run(action, control) {
   if (control.ariaBusy === 'true') return;
   control.ariaBusy = 'true';
@@ -61,7 +59,6 @@ async function run(action, control) {
 
 const on = (id, type, action) => byId(id).addEventListener(type, () => run(action, byId(id)));
 
-/** One listener for the buttons in all rows of a table. */
 function onRowButton(id, actions) {
   byId(id).addEventListener('click', ({ target }) => {
     const button = target.closest('[data-action]');
@@ -83,7 +80,7 @@ function fillTable(id, rows, rowHtml, emptyText, total = rows.length) {
   const markup = String(rows.length
     ? html`${rows.map(rowHtml)}${total > rows.length ? note(`Showing ${rows.length} of ${total}. Search or filter to find the others.`) : ''}`
     : note(emptyText));
-  if (body.shown === markup) return; // a refresh without news keeps the focus where it is
+  if (body.shown === markup) return;
   body.shown = markup;
   body.innerHTML = markup;
 }
@@ -97,7 +94,6 @@ function openModal(id) {
 
 const closeModal = (id) => byId(id).close();
 
-/** Resolves to true when the dialog is confirmed, and to false when it is closed. */
 function askInDialog(id) {
   byId(id).returnValue = '';
   openModal(id);
@@ -143,7 +139,6 @@ function showCheck(id, valid, detail) {
   byId(id).innerHTML = html`${valid ? badge('Valid', 'severity-low') : badge('Not valid', 'severity-high')} ${detail}`;
 }
 
-/** The answer of a verifier, which refuses a wrong token with an error. */
 async function showTokenCheck(id, request) {
   try {
     const { reason, detail } = await request;
@@ -153,7 +148,6 @@ async function showTokenCheck(id, request) {
   }
 }
 
-// ---- Views: each one loads its data and returns the function that shows it
 
 const VIEWS = {
   async dashboard() {
@@ -239,7 +233,7 @@ const VIEWS = {
       fillTable('findings-rows', items, (f) => html`
         <tr>
           <td><input type="checkbox" value="${f.fingerprint}" aria-label="Select ${f.title}"></td>
-          <td class="cell-wrap">${f.title}<div class="cell-note">${[f.cwe, f.category].filter(Boolean).join(' · ')}</div></td>
+          <td class="cell-wrap">${f.title}<div class="cell-note">${[f.cwe, f.category].filter(Boolean).join(' · ')}</div>${f.remediation ? html`<details class="finding-fix"><summary>How to fix</summary><p>${f.remediation}</p></details>` : ''}</td>
           <td>${severityBadge(f.severity)}</td>
           <td>${text(f.status)}${fixNote(f)}</td>
           <td class="cell-wrap">${f.asset}</td>
@@ -446,7 +440,6 @@ const VIEWS = {
   },
 };
 
-// ---- Navigation and access
 
 let loadTurn = 0;
 let refreshTimer;
@@ -457,7 +450,7 @@ async function loadView() {
   const turn = loadTurn;
   try {
     const show = await VIEWS[view]();
-    if (turn !== loadTurn) return; // the user has moved on
+    if (turn !== loadTurn) return;
     setText('view-problem', '');
     show();
   } catch (err) {
@@ -484,7 +477,6 @@ function setSidebarOpen(open) {
   byId('menu-btn').ariaExpanded = String(open);
 }
 
-/** Shows the view that the address names. */
 function showView() {
   const name = location.hash.slice(1);
   const hidden = (name === 'tenants' && !overview.is_admin) || (['permits', 'reviews'].includes(name) && !overview.enterprise);
@@ -500,7 +492,6 @@ function showView() {
   return loadView();
 }
 
-/** Goes to a view, or loads it again when it is already open. */
 function openView(name) {
   if (location.hash === `#${name}`) return loadView();
   location.hash = name;
@@ -510,7 +501,6 @@ function openView(name) {
 let accessTurn = 0;
 let shownUser;
 
-/** Asks the server what the credential of this page may see, after every change of that credential. */
 async function refreshAccess() {
   accessTurn += 1;
   const turn = accessTurn;
@@ -529,7 +519,7 @@ async function refreshAccess() {
   if (!problem && isGoogleMissing()) problem = 'Google sign-in does not answer. Check the connection, or a blocker in this browser.';
   setText('sign-in-problem', problem);
   byId('btn-google-sign-in').hidden = !isGoogleAvailable();
-  if (!isGoogleAvailable()) byId('sign-in-key').open = true; // the only way in
+  if (!isGoogleAvailable()) byId('sign-in-key').open = true;
   if (!overview) return;
   setText('account-name', user ? user.displayName || user.email : apiKey ? 'API key' : 'No sign-in');
   setText('account-workspace', `${overview.tenant_id} · ${overview.tier}`);
@@ -543,7 +533,7 @@ on('btn-google-sign-in', 'click', async () => {
 });
 
 onSubmit('api-key-form', async () => {
-  if (getCurrentUser()) await signOutUser(); // their sign-in would be used instead of the key
+  if (getCurrentUser()) await signOutUser();
   apiKey = fieldValue('api-key-input');
   await refreshAccess();
   if (overview) byId('api-key-form').reset();
@@ -552,15 +542,13 @@ onSubmit('api-key-form', async () => {
 
 on('btn-sign-out', 'click', async () => {
   if (getCurrentUser()) await signOutUser();
-  location.reload(); // so that nothing of this person stays in the page
+  location.reload();
 });
 
-// ---- Dashboard
 
 on('action-new-assessment', 'click', newAssessment);
 on('action-new-policy', 'click', newPolicy);
 
-// ---- Assessments
 
 const isActive = (job) => ['queued', 'running'].includes(job.state);
 const activeJobs = new Set();
@@ -572,7 +560,7 @@ function jobBadge(state) {
 }
 
 async function newAssessment() {
-  if ((await loadSetup()).some((step) => !step.done && ['scopes', 'approvals'].includes(step.view))) { // the server would refuse every target
+  if ((await loadSetup()).some((step) => !step.done && ['scopes', 'approvals'].includes(step.view))) {
     openView('dashboard');
     window.scrollTo(0, 0);
     throw new Error(I18N[lang].setup.refused);
@@ -635,7 +623,7 @@ on('btn-report', 'click', async () => {
   openModal('modal-report');
 });
 on('btn-print-report', 'click', () => byId('report-frame').contentWindow.print());
-on('btn-download-report', 'click', () => { // the report on the screen, not a new one
+on('btn-download-report', 'click', () => {
   const report = JSON.parse(byId('report-frame').contentDocument.getElementById('report-data').textContent);
   downloadJsonFile(`${report.report_id}.json`, report);
 });
@@ -668,7 +656,6 @@ on('btn-run-schedule', 'click', async () => {
   await loadView();
 });
 
-// ---- Targets
 
 on('btn-add-target', 'click', () => openModal('modal-target'));
 
@@ -684,7 +671,6 @@ onSubmit('target-form', async () => {
   await openView('targets');
 });
 
-// ---- Findings
 
 let findings = new Map();
 
@@ -712,6 +698,10 @@ onSubmit('bulk-form', async () => {
 
 on('btn-export-selected', 'click', () => downloadJsonFile('findings.json', selectedFindings().map((id) => findings.get(id))));
 on('btn-export-findings', 'click', async () => downloadJsonFile('findings.json', await fetchAll('/api/findings')));
+on('btn-export-brief', 'click', async () => {
+  const brief = await apiRequest('/api/remediation-brief?format=markdown');
+  downloadFile('remediation-brief.md', await brief.text(), 'text/markdown');
+});
 
 onRowButton('findings-rows', {
   async retest(fingerprint) {
@@ -733,7 +723,6 @@ onRowButton('findings-rows', {
   },
 });
 
-// ---- Scope
 
 let scopeRegion;
 
@@ -790,12 +779,10 @@ onSubmit('scope-check-form', async () => {
   byId('scope-check-result').innerHTML = html`${allowed ? badge('In scope', 'severity-low') : badge('Out of scope', 'severity-high')} ${reason}`;
 });
 
-// ---- Customer approvals and domains
 
 let approvals = new Map();
 let dnsValues = new Map();
 
-// The server compares every approval with the scope of now.
 const isUsable = (a) => a.scope_matches_current && !a.expired;
 const approvalLimits = (a) => [
   a.exclude.length && `without ${a.exclude.join(', ')}`, `ports ${a.allowed_ports.join(', ')}`, a.methods.join(', '),
@@ -867,9 +854,7 @@ onRowButton('domains-rows', {
   },
 });
 
-// ---- Policies
 
-/** Offers the tenants in a list that only administrators see. */
 async function offerTenants(select) {
   if (!overview.is_admin) return;
   const { items } = await apiFetch('/api/tenants');
@@ -904,7 +889,6 @@ onRowButton('policies-rows', {
   },
 });
 
-// ---- Testing permits
 
 let permitTokens = new Map();
 
@@ -935,7 +919,6 @@ onRowButton('permits-rows', {
 
 onSubmit('permit-verify-form', () => showTokenCheck('permit-verify-result', send('POST', '/api/permits/verify', { token: fieldValue('permit-token') })));
 
-// ---- Trust passports
 
 let openPassportId = '';
 
@@ -994,7 +977,6 @@ on('btn-copy-passport', 'click', () => copy(`${location.origin}/api/public/passp
 on('btn-print-passport', 'click', () => window.print());
 onSubmit('passport-verify-form', () => showTokenCheck('passport-verify-result', send('POST', '/api/passports/verify', { token: fieldValue('passport-token') })));
 
-// ---- Regulatory controls
 
 function showControls({ summary, controls }) {
   setText('controls-summary', `${summary.attested} of ${summary.total} controls have all the evidence they need.${overview.enterprise ? '' : ' Independent reviews belong to the enterprise edition, so controls that need one stay open.'}`);
@@ -1021,7 +1003,6 @@ onSubmit('control-verify-form', async () => {
   showCheck('control-verify-result', valid, detail);
 });
 
-// ---- Evidence
 
 async function verifyBundle(bundle) {
   const { valid, detail } = await send('POST', '/api/evidence/verify', { bundle });
@@ -1055,7 +1036,6 @@ onSubmit('evidence-verify-form', async () => {
   await verifyBundle(bundle);
 });
 
-// ---- Independent reviews
 
 let reviewedFinding = null;
 
@@ -1089,7 +1069,6 @@ onRowButton('reviews-rows', {
   retest_requested: (id) => recordReviewResult(id, 'retest_requested'),
 });
 
-// ---- Audit log
 
 on('btn-verify-audit', 'click', async () => {
   const { valid, detail } = await apiFetch('/api/audit/verify');
@@ -1100,7 +1079,6 @@ on('btn-export-audit', 'click', async () => {
   downloadFile('audit-log.ndjson', await log.text(), 'application/x-ndjson');
 });
 
-// ---- Tenants
 
 on('btn-new-tenant', 'click', () => openModal('modal-tenant'));
 
@@ -1120,7 +1098,7 @@ async function changeTenant(id, change) {
     await send('PATCH', `/api/tenants/${id}`, change);
     showToast('Tenant saved', 'success');
   } finally {
-    byId('tenants-rows').shown = null; // a refused choice goes back to what the server has
+    byId('tenants-rows').shown = null;
     await loadView();
   }
 }
@@ -1134,7 +1112,6 @@ onRowButton('tenants-rows', {
 });
 byId('tenants-rows').addEventListener('change', ({ target }) => run(() => changeTenant(target.dataset.tenant, { tier: target.value }), target));
 
-// ---- Settings
 
 on('btn-new-key', 'click', async () => {
   await offerTenants(byId('key-tenant'));
@@ -1206,7 +1183,6 @@ on('btn-reset', 'click', async () => {
   await loadView();
 });
 
-// ---- Page
 
 function applyTheme() {
   document.documentElement.dataset.theme = theme;
@@ -1242,25 +1218,25 @@ document.addEventListener('input', debounce(({ target }) => {
 }, 250));
 
 window.addEventListener('hashchange', async () => {
-  if (!overview || location.hash === '#main-content') return; // the skip link
+  if (!overview || location.hash === '#main-content') return;
   showView();
   byId('page-title').focus();
 });
 
-window.addEventListener('focus', () => { // an approval is often given in another window
+window.addEventListener('focus', () => {
   if (overview && view === 'dashboard') loadView();
 });
 
 applyTheme();
 showTitles();
 apiFetch('/api/health').then(({ version }) => setText('version-info', `v${version}`), () => {});
-const showAnyway = setTimeout(refreshAccess, GOOGLE_WAIT_MS); // Google may never answer
+const showAnyway = setTimeout(refreshAccess, GOOGLE_WAIT_MS);
 await initAuth((user) => {
   clearTimeout(showAnyway);
-  if (overview && user?.uid !== shownUser) location.reload(); // someone else signed in, or signed out in another tab
+  if (overview && user?.uid !== shownUser) location.reload();
   else refreshAccess();
 });
-if (!isGoogleAvailable()) { // otherwise initAuth reports the user, or that there is none
+if (!isGoogleAvailable()) {
   clearTimeout(showAnyway);
   await refreshAccess();
 }

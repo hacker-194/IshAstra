@@ -8,7 +8,6 @@ import { spawnSync } from 'node:child_process';
 import { canonicalJson } from '../lib/audit_chain.js';
 import { boot, startTarget } from './helpers/server.js';
 
-// A site whose Git folder is public until somebody fixes it
 async function setUp(t) {
   const site = { exposed: true, status: 200, protected: false };
   const target = await startTarget(t, (req, res) => {
@@ -50,7 +49,6 @@ test('a finding is verified as fixed only by a check that ran again and did not 
   assert.match((await retest()).verdict, /^Still there/);
   assert.equal((await stored()).status, 'open');
 
-  // Blocking the scanner is not a fix
   site.exposed = false;
   for (site.status of [403, 503]) assert.match((await retest()).verdict, /^Not decided/);
   assert.equal((await stored()).status, 'open');
@@ -63,7 +61,6 @@ test('a finding is verified as fixed only by a check that ran again and did not 
   assert.match(fixed.fix.audit_hash, /^[0-9a-f]{64}$/);
   assert.equal(fixed.retest_history.at(-1).outcome, 'verified_fixed');
 
-  // Asked directly, a check also decides about findings that somebody accepted, and confirms a fix again
   assert.match((await retest()).verdict, /^Fixed/);
   await api('PATCH', url, { status: 'risk_accepted' });
   assert.match((await retest()).verdict, /^Fixed/);
@@ -116,7 +113,6 @@ test('anybody can check a proof of fix with the public key, and a changed or for
   assert.equal(proof.accepted_by.reviewer, 'A. Auditor');
   assert.ok(proof.first_seen <= proof.fix.verified_at);
 
-  // No sign-in, as for an auditor or a customer
   const open = async (route, body) => (await fetch(baseUrl + route, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
   assert.match(await (await fetch(`${baseUrl}/verify`)).text(), /Check a proof or report/);
   const { public_key: publicKey } = await open('/api/public/signing-key');
@@ -152,7 +148,7 @@ test('anybody can check a proof of fix with the public key, and a changed or for
 test('a robot check that starts during the scan is no answer of the site, and proves no fix', async (t) => {
   const { api, site, scan, leakOf } = await setUp(t);
   const { fingerprint } = leakOf(await scan());
-  site.protected = true; // the file is still public for everybody else
+  site.protected = true;
   const job = await scan();
   assert.equal(job.state, 'partial');
   const { state, detail } = job.coverage.adapters.find((run) => run.adapter === 'ishastra-git-exposure');
@@ -186,7 +182,6 @@ test('a site that refuses or hides everything has not fixed anything', async (t)
   assert.equal(isFixed(await scan()), true);
   assert.equal((await api('GET', `/api/findings/${fingerprint}/proof`)).status, 200);
 
-  // Whoever opens it again says that the fix does not hold
   await api('PATCH', `/api/findings/${fingerprint}`, { status: 'open' });
   await api('POST', '/api/findings/bulk', { fingerprints: [fingerprint], status: 'resolved' });
   assert.equal((await api('GET', `/api/findings/${fingerprint}/proof`)).status, 409, 'typing "resolved" is no proof');

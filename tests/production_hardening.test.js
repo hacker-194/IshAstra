@@ -6,7 +6,6 @@ import path from 'node:path';
 import { formatAuditAsCef } from '../lib/audit_chain.js';
 import { boot, startTarget, totpNext, totpNow } from './helpers/server.js';
 
-// A second customer workspace, seen through its own approver key
 async function addWorkspace(api, tenantId) {
   assert.equal((await api('POST', '/api/tenants', { tenant_id: tenantId, display_name: tenantId })).status, 201);
   const created = await api('POST', '/api/auth/api-keys', { name: `${tenantId} key`, tenant_id: tenantId, role: 'approver' });

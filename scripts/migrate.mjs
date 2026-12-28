@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-// Applies the SQL files in drizzle/ that the database does not have yet. Safe to run at every start.
 import '../lib/env.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -13,7 +11,7 @@ Connects as SQL_ADMIN_USER, or as SQL_USER if no administrator is set. If the tw
 differ, SQL_USER is given the rights the application needs on all tables.`;
 
 const MIGRATIONS_DIR = new URL('../drizzle/', import.meta.url);
-const MIGRATION_LOCK = 4_741_002; // any number that all instances share
+const MIGRATION_LOCK = 4_741_002;
 
 function readOptions() {
   try {
@@ -25,7 +23,6 @@ function readOptions() {
 }
 
 async function applyMigrations(client, dryRun) {
-  // Instances that start together wait here for each other. The lock ends with the connection.
   await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK]);
   const { rows: [{ ledger }] } = await client.query("SELECT to_regclass('schema_migrations') IS NOT NULL AS ledger");
   if (!ledger && !dryRun) {
@@ -55,7 +52,7 @@ async function applyMigrations(client, dryRun) {
       console.log(`[plan] ${file}`);
       continue;
     }
-    await client.query('BEGIN'); // an error ends the connection, which undoes the open transaction
+    await client.query('BEGIN');
     await client.query(sql);
     await client.query('INSERT INTO "schema_migrations" ("name", "checksum") VALUES ($1, $2)', [file, checksum]);
     await client.query('COMMIT');

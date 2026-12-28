@@ -10,7 +10,7 @@ function readReport(text) {
     const file = JSON.parse(text);
     return file?.report_id ? file : null;
   } catch {
-    return null; // the server says what is wrong with it
+    return null;
   }
 }
 

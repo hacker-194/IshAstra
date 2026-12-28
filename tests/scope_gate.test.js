@@ -29,7 +29,6 @@ test('Scope Gate rejects unsupported protocols, missing hosts, invalid ports, an
     allowed_ports: [443, 8443],
   };
 
-  // Explicit exclusion overrides include
   const excludedRoot = checkScopeGate('https://portal.bank.com.np/login', scope);
   assert.equal(excludedRoot.allowed, false);
   assert.match(excludedRoot.reason, /excluded/i);
@@ -37,18 +36,15 @@ test('Scope Gate rejects unsupported protocols, missing hosts, invalid ports, an
   const excludedSub = checkScopeGate('https://admin.sandbox.bank.com.np/', scope);
   assert.equal(excludedSub.allowed, false);
 
-  // Valid wildcard subdomain on allowed custom HTTPS port
   const allowed = checkScopeGate('https://api.sandbox.bank.com.np:8443/v1', scope);
   assert.equal(allowed.allowed, true);
   assert.equal(allowed.host, 'api.sandbox.bank.com.np');
   assert.equal(allowed.port, 8443);
 
-  // Port 80 default not permitted when allowed_ports is [443, 8443]
   const deniedPort = checkScopeGate('http://api.sandbox.bank.com.np/', scope);
   assert.equal(deniedPort.allowed, false);
   assert.match(deniedPort.reason, /Port 80/);
 
-  // Non-HTTP protocols rejected fail-closed
   assert.equal(checkScopeGate('ftp://api.sandbox.bank.com.np/file', scope).allowed, false);
   assert.equal(checkScopeGate('javascript:alert(1)', scope).allowed, false);
   assert.equal(checkScopeGate('not-a-valid-url', scope).allowed, false);

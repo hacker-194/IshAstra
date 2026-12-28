@@ -30,6 +30,7 @@
 
 ### Added
 
+- Remediation brief: the Findings page and `GET /api/remediation-brief` export the open findings, worst first, with owners, due dates, fix guidance and the authorization details of the scope. Findings show their fix advice in the dashboard, the SARIF report carries it in `rules[].help` and the executive report lists it with the scope authorization reference.
 - Anybody who was given an executive report can check it on the page `/verify`, like a proof of fix.
 - `DELETE /api/controls/auditor/links` revokes all auditor links of a workspace.
 - At most 4 scans of one workspace and 12 of one server run at the same time. The others wait for their turn, and when 100 of a workspace wait, new ones are refused with HTTP 429.
@@ -44,7 +45,6 @@
 - An image to download instead of building one: [DEPLOYMENT.md](DEPLOYMENT.md#published-image). With Docker, `firebase-config.json` is now read from the project folder, so a change needs no new image.
 - Twelve built-in checks that run inside the scope, including JSON Web Tokens and a security.txt disclosure contact (RFC 9116).
 - A scope entry can authorize a public IP range in CIDR form (`203.0.113.0/24`); a range that overlaps a private range, or that is broader than `/16`, is refused.
-- A Model Context Protocol server (`mcp/server.js`, `npm run mcp`) lets an AI assistant drive IshAstra through the existing HTTP API: list capabilities and scope, check a target, start a scope-gated assessment and read the report. It adds no new capability.
 - Assessments in the background that survive a restart and can be cancelled.
 - Import of Nuclei, ZAP and SARIF results.
 - Regulatory controls for NRB CRG 2023 and NTA Byelaw 2077 with signed bundles, a time-limited link for auditors, drift alerts and incident report drafts.
@@ -59,6 +59,8 @@
 
 ### Changed
 
+- The documentation was checked against the code: CIDR scope entries, the scripts under `scripts/`, the public API routes and the new checks are now described everywhere.
+- Unused bitmap copies of the logo and comments in the source code were removed. Setup and security notes stay in the README and the documents.
 - The executive report shows for each target which checks ran in full and when. It gives a rating only when the security headers and the exposed files of at least one target were checked, and lists separately what a check confirmed as fixed, what was only reported as fixed and what a person closed.
 - **Download signed JSON** saves the report that is on the screen. Before, it made a new one with another number. Reports and proofs carry the organization name from **Settings**.
 - **Regulatory controls** says "Complete" or "Incomplete" instead of "Attested" or "Unproven". The API keeps its words.

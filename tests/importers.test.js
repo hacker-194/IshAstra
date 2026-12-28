@@ -1,4 +1,3 @@
-// Results of other scanners: real file formats, no lost results, and the same recording rules as our own scans.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { importScannerResults } from '../lib/importers.js';
@@ -117,7 +116,7 @@ test('large and malformed files get a quick, clear answer', () => {
   for (const text of ['<', '<p', '< ']) {
     read('zap', { site: [{ '@name': 'https://a.test', alerts: [{ name: 'x', riskcode: '1', desc: fill(text) }] }] });
   }
-  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`); // quadratic parsing takes minutes
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
 
   const many = (count) => lines(Array.from({ length: count }, (_, i) => ({ 'template-id': `t${i}`, info: { severity: 'low' }, host: 'a.test' })));
   assert.equal(read('nuclei', many(5000)).length, 5000);
@@ -141,7 +140,7 @@ test('a finding that is seen again follows the report and keeps what people deci
 
   const sources = {
     import: [importWith('medium'), importWith('high')],
-    scan: [scan(target.url), scan(target.url.replace(/\/$/, ''))], // the same site, typed without the last slash
+    scan: [scan(target.url), scan(target.url.replace(/\/$/, ''))],
   };
   for (const [name, [first, again]] of Object.entries(sources)) {
     const { fingerprint, first_seen, due_at } = await first();

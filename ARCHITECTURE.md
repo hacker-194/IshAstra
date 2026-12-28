@@ -21,6 +21,7 @@ The audit entry is written before the first connection to a target. If it cannot
 |---|---|
 | `server.js` | Start-up, access control, assessments, findings, policies, scope, tenants |
 | `routes/` | Sign-in and keys, approvals and domains, imports, compliance and evidence, regulatory controls, passports |
+| `scripts/` | Setup (`setup.sh`), database migrations, preflight checks, backups and restores, image test, load test, offline bundle check |
 | `ee/` | The enterprise edition: permits, independent reviews, evidence packs, creating workspaces. `server.js` loads it when `ISHASTRA_ENTERPRISE=1`. |
 | `lib/scope_gate.js`, `lib/approvals.js` | Decides whether a target may be scanned |
 | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, `lib/network_guard.js` | Every outgoing connection: address checks, filtering proxy for external scanners, guard inside the process |
@@ -35,7 +36,7 @@ The audit entry is written before the first connection to a target. If it cannot
 
 ## Scope and network
 
-1. A target must match `include` (a host name or `*.example.com`), must not match `exclude`, must use an allowed port, and the scope must not have ended. A policy can narrow this further. Every refusal is written to the audit log.
+1. A target must match `include` (a host name, `*.example.com` or a public IP address or CIDR range), must not match `exclude`, must use an allowed port, and the scope must not have ended. A policy can narrow this further. Every refusal is written to the audit log.
 2. The host name is resolved once and every address is checked. Private, loopback, link-local, carrier-grade NAT and cloud metadata addresses are refused, as are excluded addresses behind an allowed name. The connection then uses the checked address.
 3. Redirects are checked in the same way before they are followed.
 4. External scanners get a filtering proxy that applies the same rules to every request. The proxy makes the HTTPS connections itself, and it reads the requests inside a tunnel, so it also controls what is sent to HTTPS sites. It lets `GET`, `HEAD`, `OPTIONS` and `POST` through, or the methods that the customer approved. `nmap` gets the checked address and does no name lookups.
@@ -101,12 +102,13 @@ Send `Authorization: Bearer <key>`. If a sensitive action answers 403 with the c
 | `/api/assess`, `/api/assess/:id`, `…/sarif`, `…/cancel` | Run and read assessments; `"async": true` answers 202 at once |
 | `/api/ci/gate` | One call for pipelines, see [DEPLOYMENT.md](DEPLOYMENT.md#scans-from-a-ci-pipeline) |
 | `/api/assets`, `/api/findings`, `/api/imports/findings` | Targets, findings, retest, import (at most 2 MB and 5,000 results) |
+| `/api/remediation-brief` | Open findings with owners, due dates and fix guidance, as JSON or Markdown (`?format=markdown`) |
 | `/api/scope`, `/api/policies`, `/api/approvals`, `/api/domains` | Authorization |
 | `/api/evidence`, `/api/reports/executive`, `/api/audit` | Evidence, report, audit log, each with `verify` |
 | `/api/controls`, `/api/posture`, `/api/drift`, `/api/incidents`, `/api/compliance` | Controls, auditor link, incident drafts, frameworks |
 | `/api/passports`, `/api/permits`, `/api/ptaas/reviews` | Passports; permits and independent reviews (enterprise edition) |
 | `/api/auth/api-keys`, `/api/auth/mfa`, `/api/settings`, `/api/tenants`, `/api/schedules` | Administration |
 | `/api/findings/:id/retest`, `/api/findings/:id/proof` | Check a finding again, download the proof |
-| `/api/health`, `/api/ready`, `/api/public/passport/:id`, `/api/public/signing-key`, `/api/public/proofs/verify` | Public |
+| `/api/health`, `/api/ready`, `/api/auth/client-config`, `/api/public/passport/:id`, `/api/public/signing-key`, `/api/public/proofs/verify`, `/api/reports/executive/verify`, `/api/controls/auditor/:token`, `/api/controls/auditor/verify` | Public |
 
 `DELETE /api/controls/auditor/links` revokes all auditor links of a workspace. Domains are proven with a DNS record on the page **Customer Approvals**.

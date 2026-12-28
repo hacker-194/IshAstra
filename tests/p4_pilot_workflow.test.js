@@ -50,7 +50,6 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
   const api = (method, route, body, key) => server.api(method, route, body, { key });
 
   try {
-    // 1. Set explicit scope for local fixture only
     const future = new Date(Date.now() + 86400_000).toISOString();
     const scopeRes = await api('POST', '/api/scope', {
       include: ['127.0.0.1'],
@@ -61,7 +60,6 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     });
     assert.equal(scopeRes.status, 200);
 
-    // 2. Scan must be BLOCKED (403) without valid customer approval
     const blockedRun = await api('POST', '/api/assess', {
       target: fixture.url,
       profile: 'quick-evidence',
@@ -69,7 +67,6 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.equal(blockedRun.status, 403);
     assert.equal(blockedRun.json.code, 'APPROVAL_REQUIRED');
 
-    // 3. Domain ownership challenge creation
     const domRes = await api('POST', '/api/domains/challenge', { domain: 'app.example.test' });
     assert.equal(domRes.status, 201);
     assert.ok(domRes.json.txt_value.startsWith('ishastra-verify='));
@@ -78,7 +75,6 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.equal(domCheck.status, 400);
     assert.match(domCheck.json.detail, /_ishastra\.app\.example\.test/, 'says where the record was expected');
 
-    // 4. Create customer approval request and approve it
     const aprCreate = await api('POST', '/api/approvals', {
       approver_email: 'ciso@customer.test',
       approver_name: 'Customer CISO',
@@ -98,14 +94,12 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.equal(aprDecide.status, 200);
     assert.equal(aprDecide.json.status, 'approved');
 
-    // 5. Scan now succeeds against local fixture
     const okRun = await api('POST', '/api/assess', {
       target: fixture.url,
       profile: 'quick-evidence',
     });
     assert.equal(okRun.status, 201);
 
-    // 6. Changing scope invalidates approval and blocks scans again
     const scopeChanged = await api('POST', '/api/scope', {
       include: ['127.0.0.1', 'api.example.test'],
       exclude: [],
@@ -122,7 +116,6 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.equal(blockedAfterChange.status, 403);
     assert.equal(blockedAfterChange.json.code, 'APPROVAL_REQUIRED');
 
-    // 7. Import external scanner results (Nuclei) & retest finding
     const imported = await api('POST', '/api/imports/findings', {
       format: 'nuclei',
       content: JSON.stringify({
@@ -145,7 +138,6 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.equal(retest.json.finding.status, 'resolved');
     assert.equal(retest.json.finding.retest_history.length, 1);
 
-    // 8. Export and verify executive report + audit chain
     const report = await api('GET', '/api/reports/executive?format=json');
     assert.equal(report.status, 200);
     assert.ok(report.json.signature?.hmac_sha256);
@@ -154,7 +146,6 @@ test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invali
     assert.equal(audit.status, 200);
     assert.equal(audit.json.valid, true);
 
-    // 9. Error monitor endpoint is admin-only
     const viewerKeyRes = await api('POST', '/api/auth/api-keys', { name: 'readonly-test', role: 'viewer' });
     assert.equal(viewerKeyRes.status, 201);
     const viewerOps = await api('GET', '/api/ops/errors', undefined, viewerKeyRes.json.api_key);

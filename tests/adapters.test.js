@@ -58,7 +58,6 @@ test('evaluateAdapterRuns reports unavailable adapters honestly and never fakes 
   assert.equal(nuclei?.state, 'unavailable');
   assert.equal(nuclei?.elapsed_ms, 0);
 
-  // Runtime scan results override the static fallback state
   const withScan = evaluateAdapterRuns('web-full', null, ADAPTER_LIST, {
     nuclei: { state: 'ok', elapsed_ms: 1234, detail: 'nuclei completed with 1 match.' },
   });

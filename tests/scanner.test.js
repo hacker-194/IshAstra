@@ -214,7 +214,7 @@ test('runSafeHttpGet blocks private hosts before using fetch', async () => {
 
 test('a lost connection is asked again within the same time limit, a refused one is not', async (t) => {
   let requests = 0;
-  let ignored = 1; // requests that never get an answer
+  let ignored = 1;
   const target = await startTarget(t, (_req, res) => { requests += 1; if (requests > ignored) res.end('hello'); });
   const get = async (url) => {
     requests = 0;
@@ -277,7 +277,6 @@ async function listen(t, server) {
   return server.address().port;
 }
 
-// Runs one built-in check against a site described by answer(url, headers) => [status, body, headers].
 async function check(adapterId, answer, target = 'https://example.com/') {
   const { runs, findings } = await runAdapterScan('web', target, [adapterId], ADAPTER_LIST, {
     dnsLookup: PUBLIC_DNS,
@@ -439,7 +438,7 @@ test('The TCP check tells an open port from a closed one, also for a host name',
 });
 
 test('A check that got no answer for some paths is incomplete and stays inside its time budget', async (t) => {
-  const alive = setInterval(() => {}, 1000); // a time limit alone does not keep Node 22 running, a server does
+  const alive = setInterval(() => {}, 1000);
   t.after(() => clearInterval(alive));
   const limited = await check('ishastra-git-exposure', ({ pathname }) => {
     if (pathname === '/.git/HEAD') return [200, 'ref: refs/heads/main\n'];

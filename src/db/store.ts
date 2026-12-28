@@ -10,15 +10,12 @@ import {
 } from './schema.ts';
 
 function sanitizeDbError(context: string, error: unknown): Error {
-  // Drizzle repeats every query parameter in its own message, which would log MFA secrets.
   const driverError = ((error as Error)?.cause ?? error) as { code?: string; message?: string };
-  console.error(`[DB] ${context} failed: ${driverError?.code || ''} ${(driverError?.message || '').replace(/[\r\n]+/g, ' ')}`); // one line, or it could look like two entries
+  console.error(`[DB] ${context} failed: ${driverError?.code || ''} ${(driverError?.message || '').replace(/[\r\n]+/g, ' ')}`);
   const safe = new Error('Database operation failed. Please try again later.', { cause: error });
   return Object.assign(safe, { status: 503, expose: true });
 }
 
-// jsonb rejects NUL and half of a surrogate pair (an emoji cut by slice()). Scanned targets and imported
-// reports can contain both. JSON.stringify writes them as escapes; a doubled backslash is ordinary text.
 const UNSTORABLE_ESCAPES = /(?<!\\)((?:\\\\)*)\\u(?:0000|d[89a-f][0-9a-f]{2})/g;
 
 export function toStorable<T>(value: T): T {
@@ -141,7 +138,6 @@ export async function upsertRecords(
 ): Promise<void> {
   if (!db || records.length === 0) return;
   try {
-    // One multi-row upsert per chunk avoids one query per finding.
     for (let i = 0; i < records.length; i += 250) {
       const chunk = records.slice(i, i + 250);
       await db
@@ -199,7 +195,6 @@ export async function clearCollection(collection: string): Promise<void> {
   }
 }
 
-/** Returns the newest `limit` entries, of all workspaces or of one, oldest first. */
 export async function loadAuditChain(limit: number, tenantId?: string): Promise<
   Array<{ seq: number; prevHash: string; chainHash: string; payload: unknown }>
 > {
@@ -343,16 +338,12 @@ export async function appendAuditTransactional(
     failed = true;
     throw sanitizeDbError('appendAuditTransactional', error);
   } finally {
-    client.release(failed); // closing the connection undoes the transaction, also when it does not answer any more
+    client.release(failed);
   }
 }
 
 const SCHEDULER_LOCK_ID = 748292;
 
-/**
- * Atomically claims a queued job in PostgreSQL so two replicas cannot execute
- * the same queued assessment concurrently. Returns true in non-SQL mode.
- */
 export async function tryClaimQueuedJob(jobId: string): Promise<boolean> {
   if (!pool) return true;
   try {
@@ -377,14 +368,13 @@ export async function tryClaimQueuedJob(jobId: string): Promise<boolean> {
   }
 }
 
-const INSTANCE_LOCKS = 748293; // the first number of these locks, the second one is the server
+const INSTANCE_LOCKS = 748293;
 let presence: Client | null = null;
 
-/** Holds a lock for as long as this server runs, so that others can tell its scans from those of a server that is gone. */
 export async function holdInstanceLock(instance: number): Promise<void> {
   if (!pool || presence) return;
   const client = new Client(pool.options);
-  client.on('error', () => {}); // "end" follows
+  client.on('error', () => {});
   client.on('end', () => { if (presence === client) presence = null; });
   try {
     await client.connect();
@@ -396,7 +386,6 @@ export async function holdInstanceLock(instance: number): Promise<void> {
   }
 }
 
-/** The servers that run now. */
 export async function listRunningInstances(): Promise<Set<number>> {
   if (!pool) return new Set();
   try {
@@ -412,7 +401,6 @@ export async function listRunningInstances(): Promise<Set<number>> {
   }
 }
 
-/** Gives a job of a server that is gone to this one. False when another server was faster. */
 export async function takeOverJob(jobId: string, from: number | undefined, to: number): Promise<boolean> {
   if (!pool) return true;
   try {
@@ -430,11 +418,6 @@ export async function takeOverJob(jobId: string, from: number | undefined, to: n
   }
 }
 
-/**
- * Runs a scheduler tick while holding a PostgreSQL session advisory lock on a
- * single checked-out client connection, preventing duplicate scheduled scans
- * across multiple replicas.
- */
 export async function withSchedulerLock<T>(
   fn: () => Promise<T>,
 ): Promise<{ acquired: boolean; result?: T }> {
@@ -460,15 +443,10 @@ export async function withSchedulerLock<T>(
     if (acquired) {
       await client.query('SELECT pg_advisory_unlock($1)', [SCHEDULER_LOCK_ID]).catch(() => { usable = false; });
     }
-    client.release(!usable); // closing the connection also ends the lock
+    client.release(!usable);
   }
 }
 
-/**
- * Verifies the complete audit_entries chain directly from PostgreSQL starting
- * at genesis using keyset pagination so chains larger than 5,000 events stay
- * verifiable with bounded memory.
- */
 export async function verifyAuditChainFromDb(
   computeChainHashFn: (prevHash: string, payload: unknown) => string,
   safeEqualFn: (a: string, b: string) => boolean,

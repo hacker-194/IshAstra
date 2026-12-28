@@ -124,6 +124,6 @@ test('.env is read from the project folder, not from the folder a command starts
 
   fs.rmSync(path.join(dir, 'app/.env'));
   assert.equal(load().stderr, '', 'a missing .env is fine');
-  fs.mkdirSync(path.join(dir, 'app/.env')); // unreadable for every user, root included
+  fs.mkdirSync(path.join(dir, 'app/.env'));
   assert.match(load().stderr, /\.env exists but cannot be read/);
 });

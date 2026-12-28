@@ -49,7 +49,6 @@ async function bootServer(extraEnv = {}) {
         break;
       }
     } catch {
-      // retry
     }
     await sleep(150);
   }
@@ -75,7 +74,6 @@ test('Pilot #2/#5/#8: Admin schedule run succeeds, /api/scope honors expires_at,
   const adminHeaders = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 
   try {
-    // Scope with future expires_at must be saved and returned
     const futureIso = new Date(Date.now() + 3600 * 1000).toISOString();
     const scopeRes = await fetch(`${baseUrl}/api/scope`, {
       method: 'POST',
@@ -92,7 +90,6 @@ test('Pilot #2/#5/#8: Admin schedule run succeeds, /api/scope honors expires_at,
     const scopeJson = await scopeRes.json();
     assert.equal(scopeJson.scope.expires_at, futureIso, 'POST /api/scope must preserve expires_at');
 
-    // Register an in-scope asset, then trigger POST /api/schedules/run (previously threw candidateTargets ReferenceError 500)
     const assetRes = await fetch(`${baseUrl}/api/assets`, {
       method: 'POST',
       headers: adminHeaders,
@@ -109,13 +106,11 @@ test('Pilot #2/#5/#8: Admin schedule run succeeds, /api/scope honors expires_at,
     assert.equal(schedBody.success, true);
     assert.equal(schedBody.summary.target_count, 1);
 
-    // Export signed executive report JSON, reorder keys, and verify via /api/reports/executive/verify
     const execRes = await fetch(`${baseUrl}/api/reports/executive?format=json`, { headers: adminHeaders });
     assert.equal(execRes.status, 200);
     const report = await execRes.json();
     assert.ok(report.signature);
 
-    // Reverse top-level key order (simulating PostgreSQL JSONB key reordering)
     const reordered = {};
     for (const k of Object.keys(report).reverse()) {
       reordered[k] = report[k];
@@ -129,7 +124,6 @@ test('Pilot #2/#5/#8: Admin schedule run succeeds, /api/scope honors expires_at,
     const verifyBody = await verifyRes.json();
     assert.equal(verifyBody.valid, true, 'Executive report HMAC must remain valid after JSON key reordering');
 
-    // Tampering report fails verification
     const tampered = { ...reordered, tenant_id: 'tampered-tenant' };
     const tamperedRes = await fetch(`${baseUrl}/api/reports/executive/verify`, {
       method: 'POST',

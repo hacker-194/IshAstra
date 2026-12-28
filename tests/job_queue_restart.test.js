@@ -51,7 +51,6 @@ async function bootServer(extraEnv = {}) {
         break;
       }
     } catch {
-      // retry
     }
     await sleep(120);
   }
@@ -128,12 +127,10 @@ test('Job Queue #4: Queued/in-flight jobs survive SIGKILL restart and finish aut
     const queuedJob = await queueRes.json();
     assert.ok(['queued', 'running'].includes(queuedJob.state));
 
-    // Wait until the worker actually starts probing the slow target, then crash-kill server #1
     await firstHit;
     srv1.child.kill('SIGKILL');
     await new Promise((resolve) => srv1.child.once('exit', resolve));
 
-    // Speed up target server for resumed attempt and boot server #2 against same queue file
     slowDelayMs = 10;
     const hitsBeforeRestart = hitCount;
     srv2 = await bootServer({ ISHASTRA_JOB_QUEUE_FILE: queueFile });
@@ -230,7 +227,6 @@ test('Job Queue #4: Cancelled running job stops live probes and stays cancelled,
     const cancelledBody = await cancelRes.json();
     assert.equal(cancelledBody.state, 'cancelled');
 
-    // Wait briefly to verify async worker does not overwrite 'cancelled' with 'completed'
     await sleep(300);
     const afterRes = await fetch(`${srv1.baseUrl}/api/assess/${job.id}`, {
       headers: { Authorization: `Bearer ${srv1.apiKey}` },
@@ -241,7 +237,6 @@ test('Job Queue #4: Cancelled running job stops live probes and stays cancelled,
     srv1.child.kill('SIGTERM');
     await new Promise((resolve) => srv1.child.once('exit', resolve));
 
-    // Pre-seed an expired queued job in queueFile and verify restart cancels it fail-closed with 0 hits
     let hitsAfterExpiry = 0;
     const expSrv = await startLocalServer((_req, res) => {
       hitsAfterExpiry += 1;

@@ -68,7 +68,6 @@ test('MFA-required mode blocks privileged actions until enrollment and accepts a
           break;
         }
       } catch {
-        // retry until booted
       }
       await sleep(150);
     }

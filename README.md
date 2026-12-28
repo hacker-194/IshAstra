@@ -13,11 +13,12 @@ Regulators ask for more than a report. Nepal Rastra Bank wants a validation afte
 - Twelve built-in checks look at headers, exposed files, API descriptions, access control, cookies, open ports, JSON Web Tokens, a security.txt disclosure contact and more. They do not change data on the target. `nmap`, `nuclei`, `nikto` and `sqlmap` can be [built in](DEPLOYMENT.md#external-scanners).
 - A finding counts as fixed only when a new check no longer finds it. Anybody can check the signed proof of fix on the page `/verify`, or offline with the public key, without an account. The page checks reports too.
 - Findings are deduplicated, tracked until they are fixed and exported as SARIF. Results of Nuclei, ZAP and SARIF tools can be imported.
+- Every check states how to fix the problem. The Findings page shows the advice and exports a **Remediation brief** in Markdown with owners, due dates and the authorization reference of the scope.
 - Evidence bundles and reports are signed. In the audit log every entry seals the one before it.
 - The compliance mapping shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate.
 - Vendors can hand out a signed summary of their security practice (Trust Passport).
 
-The dashboard is in English, with menus in Nepali as well. Everything it does is also available through the HTTP API, and through a Model Context Protocol server (`npm run mcp`) that lets an AI assistant run the same read-only and scope-gated actions.
+The dashboard is in English, with menus in Nepali as well. Everything it does is also available through the HTTP API.
 
 > IshAstra is beta software and has not been audited by a third party. [CLAIMS.md](CLAIMS.md) lists what it proves and what it does not.
 
@@ -96,6 +97,9 @@ The enterprise functions are off until you set `ISHASTRA_ENTERPRISE=1`. Without 
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development and pull requests |
 | [CHANGELOG.md](CHANGELOG.md) | Changes, and what to do when you upgrade |
 | [SUPPORT.md](SUPPORT.md) | Where to ask |
+| [GOVERNANCE.md](GOVERNANCE.md) | Maintainer, releases and decision rules |
+| [ROADMAP.md](ROADMAP.md) | What is planned next |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licenses of third-party components |
 | [docs/legal/privacy.md](docs/legal/privacy.md) | Which data the server holds |
 
 ## License

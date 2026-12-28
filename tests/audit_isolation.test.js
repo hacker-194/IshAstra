@@ -31,7 +31,6 @@ async function bootServer() {
         break;
       }
     } catch {
-      // retry
     }
     await sleep(150);
   }
@@ -60,7 +59,6 @@ test('Tenant isolation: overview audit_events, audit verify count, compliance pa
     const hA = { Authorization: `Bearer ${keyA.key}`, 'Content-Type': 'application/json' };
     const hB = { Authorization: `Bearer ${keyB.key}`, 'Content-Type': 'application/json' };
 
-    // Generate audit events solely for tenant A
     await fetch(`${baseUrl}/api/scope`, {
       method: 'POST', headers: hA, body: JSON.stringify({ program: 'A', include: ['a.internal.test'] }),
     });

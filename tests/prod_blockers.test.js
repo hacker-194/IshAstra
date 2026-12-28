@@ -107,14 +107,12 @@ test('All five newly implemented built-in adapters detect real issues on authori
     assert.ok(res.findings.some((f) => f.category === 'cloud-config' && f.evidence.includes('/config.json')));
     assert.match(res.runs['ishastra-cloud-config'].detail, /cloud credentials/i);
 
-    // Ensure forbidden header overrides cannot hijack Host
     await runSafeHttpGet(`${fixture.origin}/`, {
       allowLoopback: true,
       headers: { Host: 'evil.example.com', 'X-Safe': 'ok', 'X-Bad': 'a\r\nInjected: 1' },
     });
     assert.equal(receivedHostHeader, `127.0.0.1:${fixture.port}`);
 
-    // Out-of-scope target must be blocked on all 5 checks with zero target hits
     let forbiddenHits = 0;
     const forbidden = await startFixtureServer((_req, res2) => {
       forbiddenHits += 1;

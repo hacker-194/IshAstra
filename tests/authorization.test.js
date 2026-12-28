@@ -1,4 +1,3 @@
-// Scans may only do what the workspace scope, the policy and the customer's approval allow at that moment.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,7 +11,7 @@ const inAnHour = () => new Date(Date.now() + 3600_000).toISOString();
 
 function temporaryDirectory() {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-authorization-'));
-  process.once('exit', () => rmSync(dir, { recursive: true, force: true })); // a server that stops still writes into it
+  process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
@@ -70,7 +69,6 @@ test('withdrawing any part of the authorization stops the running scan', async (
   });
   const limits = { include: ['127.0.0.1'], allowed_ports: [target.port] };
   const withdrawals = {
-    // first, while no other approval covers the target
     'approval revoked': ({ approval }) => api('POST', `/api/approvals/${approval}/revoke`),
     'scope narrowed': () => api('POST', '/api/scope', { ...limits, exclude: ['127.0.0.1'] }),
     'policy revoked': ({ policy }) => api('POST', `/api/policies/${policy}/revoke`),
@@ -86,7 +84,7 @@ test('withdrawing any part of the authorization stops the running scan', async (
     const answer = await withdraw({ policy, approval });
     assert.equal(answer.status, 200);
     if (name === 'policy revoked') assert.equal(answer.json.cancelled_jobs, 1);
-    await sleep(50); // requests already on their way
+    await sleep(50);
     const sentBefore = requests;
     const stopped = (await api('GET', `/api/assess/${job.id}`)).json;
     assert.equal(stopped.state, 'cancelled', name);
@@ -135,7 +133,7 @@ test('a restart does not resume a scan whose approval was revoked', async (t) =>
     ISHASTRA_JOB_QUEUE_FILE: path.join(temporaryDirectory(), 'queue.json'),
   };
   let requests = 0;
-  const target = await startTarget(t, () => { requests += 1; }); // never answers, so the scan is running at the restart
+  const target = await startTarget(t, () => { requests += 1; });
   const first = await boot(t, env);
   await setScope(first.api, { include: ['127.0.0.1'], allowed_ports: [target.port] });
   await approve(first.api, { targets: ['127.0.0.1'], allowed_ports: [target.port] });
@@ -143,7 +141,7 @@ test('a restart does not resume a scan whose approval was revoked', async (t) =>
   while (requests === 0) await sleep(20);
   await first.stop();
 
-  const second = await boot(t, env); // approvals live in PostgreSQL, so without it none is left
+  const second = await boot(t, env);
   requests = 0;
   let state;
   for (let i = 0; i < 40 && !['cancelled', 'completed', 'partial'].includes(state); i += 1) {

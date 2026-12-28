@@ -33,7 +33,6 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
           break;
         }
       } catch {
-        // retry until booted
       }
       await sleep(150);
     }
@@ -67,7 +66,6 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
     const keyA = await issueKey('tenant-a', 'approver');
     const keyB = await issueKey('tenant-b', 'approver');
 
-    // Key listing never leaks raw secrets or hashes and is tenant-scoped
     const listB = await (await fetch(`${baseUrl}/api/auth/api-keys`, { headers: jsonHeaders(keyB.key) })).json();
     assert.ok(listB.keys.length === 1 && listB.keys[0].tenant_id === 'tenant-b');
     for (const k of listB.keys) {
@@ -75,7 +73,6 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
       assert.equal(k.secret_hash, undefined);
     }
 
-    // Scopes are per workspace: tenant A can set its own scope, tenant B cannot use it, and admin scope is unchanged
     const headersA = jsonHeaders(keyA.key);
     const headersB = jsonHeaders(keyB.key);
     const adminScope = await fetch(`${baseUrl}/api/scope`, {
@@ -107,7 +104,6 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
     const adminScopeRead = await (await fetch(`${baseUrl}/api/scope`, { headers: adminHeaders })).json();
     assert.equal(adminScopeRead.program, 'Admin Scope');
 
-    // Tenant A creates asset, policy, passport, assessment
     const assetA = await (await fetch(`${baseUrl}/api/assets`, {
       method: 'POST', headers: headersA, body: JSON.stringify({ asset: 'https://app.internal.test' }),
     })).json();
@@ -116,7 +112,6 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
       method: 'POST', headers: headersA, body: JSON.stringify({ name: 'A Policy', include: ['app.internal.test'] }),
     })).json();
     assert.equal(policyA.tenant_id, 'tenant-a');
-    // Policy tenant override by non-admin is ignored
     assert.notEqual(policyA.tenant_id, 'tenant-b');
     const passportA = await (await fetch(`${baseUrl}/api/passports`, {
       method: 'POST', headers: headersA, body: JSON.stringify({ org_name: 'A Org', domain: 'app.internal.test' }),
@@ -129,7 +124,6 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
     const jobA = await jobRes.json();
     assert.equal(jobA.tenant_id, 'tenant-a');
 
-    // Tenant B cannot read or modify any tenant A record
     assert.equal((await fetch(`${baseUrl}/api/assets/${assetA.asset_key}`, { headers: headersB })).status, 404);
     assert.equal((await fetch(`${baseUrl}/api/policies/${policyA.policy_id}`, { headers: headersB })).status, 404);
     assert.equal((await fetch(`${baseUrl}/api/passports/${passportA.id}`, { headers: headersB })).status, 404);
@@ -148,7 +142,6 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
     assert.equal((await fetch(`${baseUrl}/api/findings/${fpA}`, { headers: headersB })).status, 404);
     assert.equal((await fetch(`${baseUrl}/api/auth/api-keys/${keyA.id}`, { method: 'DELETE', headers: headersB })).status, 404);
 
-    // Admin-only platform routes reject non-admin tenants
     assert.equal((await fetch(`${baseUrl}/api/tenants`, {
       method: 'POST', headers: headersB, body: JSON.stringify({ tenant_id: 'tenant-c' }),
     })).status, 403);
@@ -165,11 +158,9 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
     assert.equal((await fetch(`${baseUrl}/api/licensing/orders`, { headers: adminHeaders })).status, 404);
     assert.equal((await fetch(`${baseUrl}/api/pricing`)).status, 404);
 
-    // Tenant listing is scoped to own workspace for non-admin
     const tenantsB = await (await fetch(`${baseUrl}/api/tenants`, { headers: headersB })).json();
     assert.deepEqual(Object.keys(tenantsB.tenants), ['tenant-b']);
 
-    // Plan-tier enforcement: standard tenant gets compliance pack but not PTaaS; free tenant gets neither
     const packRes = await fetch(`${baseUrl}/api/compliance/evidence-pack/nta-2077`, { headers: headersA });
     assert.equal(packRes.status, 200);
     assert.equal((await fetch(`${baseUrl}/api/ptaas/reviews`, { headers: headersA })).status, 402);

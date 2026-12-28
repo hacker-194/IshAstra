@@ -1,9 +1,3 @@
-/**
- * Measures how fast a test installation answers when many people work at once. It adds targets, so do not run it
- * against an installation in use. Start that server with ISHASTRA_RATE_LIMIT_DISABLED=1, or the limit is measured.
- *
- *   ISHASTRA_API_KEY=... node scripts/load-test.mjs http://127.0.0.1:3000 [http://127.0.0.1:3001 ...]
- */
 const servers = process.argv.slice(2);
 const key = process.env.ISHASTRA_API_KEY;
 if (!servers.length || !key) {
@@ -12,7 +6,6 @@ if (!servers.length || !key) {
 }
 
 const SECONDS = 15;
-// What a person with an open dashboard causes, and one change in ten requests
 const READS = ['/api/overview', '/api/findings?page_size=200', '/api/assess?page_size=200', '/api/audit?limit=200', '/api/controls/status'];
 const run = Date.now().toString(36);
 

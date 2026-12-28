@@ -1,24 +1,3 @@
-// Regulatory Control & Auditor Portal routes.
-//
-// Exposes:
-//   GET  /api/controls                 list registry controls
-//   POST /api/controls/attest           evaluate controls against current evidence, sign a bundle
-//   GET  /api/controls/status           per-control status (Attested/Unproven) + posture score
-//   GET  /api/controls/:controlId       one control with its status and digest
-//   POST /api/controls/auditor/link     issue a read-only auditor link
-//   DELETE /api/controls/auditor/links  revoke all auditor links of the workspace
-//   GET  /api/controls/auditor/:token   what the link shows (time-limited, no auth)
-//   POST /api/controls/auditor/verify   verify an auditor bundle token independently
-//   GET  /api/posture                   regulatory posture score + history
-//   GET  /api/drift                     drift alerts vs. previous attestation
-//   POST /api/incidents                 log an incident
-//   GET  /api/incidents                 list incidents
-//   GET  /api/incidents/:id             one incident + its signed report
-//   GET  /api/incidents/:id/report      incident report draft (JSON/HTML)
-//   GET  /api/controls/crosswalk        one evidence item across frameworks (evidence reuse)
-//
-// The auditor route is intentionally unauthenticated but protected by an
-// unguessable, expiring token and read-only.
 
 import crypto from 'node:crypto';
 import {
@@ -80,9 +59,8 @@ export function registerRegulatoryRoutes(app, ctx) {
     auditHmacSecret,
   } = ctx;
 
-  const auditorSecret = auditHmacSecret || crypto.randomBytes(32).toString('hex'); // without a key only in development
+  const auditorSecret = auditHmacSecret || crypto.randomBytes(32).toString('hex');
 
-  // Single evaluation path for every endpoint, over the records of this one workspace.
   async function evaluateTenant(tenantId, controls = ALL_CONTROLS) {
     const records = await computeComplianceContext(tenantId);
     const results = controls.map((control) => evaluateControl(control, records, records.auditValid));
@@ -100,7 +78,6 @@ export function registerRegulatoryRoutes(app, ctx) {
     };
   }
 
-  // ---- Registry -----------------------------------------------------------
   app.get('/api/controls', requireAuth, (req, res) => {
     const framework = req.query.framework ? String(req.query.framework) : null;
     const controls = listControls(framework).map((c) => ({
@@ -126,7 +103,6 @@ export function registerRegulatoryRoutes(app, ctx) {
     });
   });
 
-  // ---- Evaluate + attest --------------------------------------------------
   app.post('/api/controls/attest', requireAuth, async (req, res) => {
     const requested = req.body?.control_ids ?? ALL_CONTROLS.map((c) => c.id);
     const controls = Array.isArray(requested) ? requested.map(getControlById) : [];
@@ -149,7 +125,6 @@ export function registerRegulatoryRoutes(app, ctx) {
       issuedAt: new Date().toISOString(),
     });
 
-    // Persist the signed bundle for the auditor portal and history.
     const stored = {
       id: bundle.bundle_id,
       tenant_id: tenantId,
@@ -210,7 +185,6 @@ export function registerRegulatoryRoutes(app, ctx) {
     };
   }
 
-  // ---- Per-control status ------------------------------------------------
   app.get('/api/controls/status', requireAuth, async (req, res) => {
     const { signals, auditValid, results, summary } = await evaluateTenant(req.tenant.tenant_id);
     res.json({
@@ -264,7 +238,6 @@ export function registerRegulatoryRoutes(app, ctx) {
     });
   });
 
-  // Issue a time-limited, read-only auditor link for a tenant.
   app.post('/api/controls/auditor/link', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, async (req, res) => {
     const tenantId = req.tenant.tenant_id;
     const b = req.body || {};
@@ -298,7 +271,6 @@ export function registerRegulatoryRoutes(app, ctx) {
     res.json({ revoked: true, detail: 'All auditor links of this workspace stopped working.' });
   });
 
-  // ---- Auditor Portal (read-only, time-limited link) ----------------------
   app.get('/api/controls/auditor/:token', async (req, res) => {
     const verified = verifyAuditorToken(req.params.token, auditorSecret);
     if (!verified.valid) return res.status(403).json({ valid: false, detail: verified.reason });
@@ -309,7 +281,6 @@ export function registerRegulatoryRoutes(app, ctx) {
     if (tenant?.status !== 'active') return res.status(403).json({ valid: false, detail: 'This workspace is no longer active' });
     if ((payload.generation ?? 0) !== (tenant.auditor_links ?? 0)) return res.status(403).json({ valid: false, detail: 'This link was revoked' });
 
-    // The state of now, not of the time when the link was issued
     const requested = payload.control_ids?.length ? payload.control_ids.map(getControlById).filter(Boolean) : ALL_CONTROLS;
     const { auditValid, results, summary: { posture_score: _score, ...summary } } = await evaluateTenant(tenantId, requested);
 
@@ -341,8 +312,7 @@ export function registerRegulatoryRoutes(app, ctx) {
     const verified = verifyBundle(token);
     if (!verified.valid) return res.status(400).json({ valid: false, detail: verified.reason });
     const { registry_version: version } = verified.payload;
-    const sameRegistry = version === CONTROL_REGISTRY_VERSION; // another version may word its controls differently
-    // Independently recompute each control digest from the stored evaluation input.
+    const sameRegistry = version === CONTROL_REGISTRY_VERSION;
     const recomputed = verified.payload.controls.map((c) => {
       const control = getControlById(c.control_id);
       let expected = null;
@@ -372,7 +342,6 @@ export function registerRegulatoryRoutes(app, ctx) {
     });
   });
 
-  // ---- Posture score -----------------------------------------------------
   app.get('/api/posture', requireAuth, async (req, res) => {
     const { auditValid, summary } = await evaluateTenant(req.tenant.tenant_id);
     res.json({
@@ -384,12 +353,11 @@ export function registerRegulatoryRoutes(app, ctx) {
     });
   });
 
-  // ---- Drift alerting ----------------------------------------------------
   app.get('/api/drift', requireAuth, async (req, res) => {
     const tenantId = req.tenant.tenant_id;
     const { auditValid, results, summary } = await evaluateTenant(tenantId);
     const [previous = null] = visibleValues(evidenceBundles, req)
-      .filter((b) => b.tenant_id === tenantId && b.controls) // exported evidence bundles have none
+      .filter((b) => b.tenant_id === tenantId && b.controls)
       .sort((a, b) => new Date(b.issued_at) - new Date(a.issued_at));
 
     const alerts = [];
@@ -405,7 +373,6 @@ export function registerRegulatoryRoutes(app, ctx) {
     } else {
       alerts.push({ control_id: null, type: 'no_prior_attestation', detail: 'Controls were never attested, so there is nothing to compare with.' });
     }
-    // Always flag governance triggers.
     if (!auditValid) alerts.push({ control_id: null, type: 'audit_chain_invalid', detail: 'Audit chain is invalid; all attestations are suspect.' });
 
     res.json({
@@ -421,7 +388,6 @@ export function registerRegulatoryRoutes(app, ctx) {
     });
   });
 
-  // ---- Incidents ---------------------------------------------------
   app.post('/api/incidents', requireAuth, async (req, res) => {
     const b = req.body || {};
     const title = String(b.title || '').trim();

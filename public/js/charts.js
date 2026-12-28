@@ -1,6 +1,5 @@
 import { escapeHtml, safeNum } from '/static/js/dom.js';
 
-/** Draws how many findings were last seen on each day. */
 export function renderTrendsSvg(container, buckets, lang) {
   const total = buckets.reduce((sum, b) => sum + safeNum(b.observations, 0), 0);
   if (total === 0) {

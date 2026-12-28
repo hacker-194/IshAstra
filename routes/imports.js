@@ -3,7 +3,6 @@ import { recordFinding } from '../lib/findings.js';
 import { isGenuineProof, PUBLIC_KEY, signProof } from '../lib/fix_proof.js';
 import { importScannerResults } from '../lib/importers.js';
 
-// What a person can say about a finding. That a fix was verified is only recorded by an assessment.
 const STATEMENTS = {
   still_open: ['open', 'retest_still_open'],
   reported_fixed: ['resolved', 'reported_fixed'],

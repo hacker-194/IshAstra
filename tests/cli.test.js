@@ -44,7 +44,7 @@ test('CLI: preflight refuses a scope file that authorizes nothing', (t) => {
 });
 
 test('CLI: verify-bundle accepts genuine bundles and refuses every altered, forged or unchecked one', async (t) => {
-  const secret = 'ishastra_hardening_bundle_key_2026'; // the signing key of bootServer()
+  const secret = 'ishastra_hardening_bundle_key_2026';
   const target = await startTarget(t);
   const server = await bootServer({ ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
   t.after(() => server.stop());
@@ -75,7 +75,6 @@ test('CLI: verify-bundle accepts genuine bundles and refuses every altered, forg
   assert.match(verify(altered((b) => { b.members['findings.json'] = '[]'; })), /^1 .*Digest mismatch/s);
   assert.match(verify(altered((b) => { b.manifest.target = 'https://other.example.test/'; })), /^1 .*signature/is);
   assert.match(verify(altered((b) => { b.manifest.signature = 'x'; delete b.signature; })), /^1 .*no signature/s);
-  // A member may be called like a built-in property; it still needs a digest.
   assert.match(verify(altered((b) => { b.members.constructor = 'added later'; })), /^1 .*without a digest/s);
   assert.match(verify(genuine, ''), /^1 .*ISHASTRA_BUNDLE_SECRET is not set/s);
   assert.match(verify(control, ''), /^1 .*ISHASTRA_BUNDLE_SECRET is not set/s);

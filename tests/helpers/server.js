@@ -7,10 +7,8 @@ import { computeTotpCode } from '../../lib/mfa.js';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const totpNow = (secret) => computeTotpCode(secret, Math.floor(Date.now() / 30_000));
-// Every code works once. The next one is accepted already, for clocks that are a little ahead.
 export const totpNext = (secret) => computeTotpCode(secret, Math.floor(Date.now() / 30_000) + 1);
 
-// A port of this test process, below the kernel's ephemeral range, so that test files that start at the same time do not pick the same port.
 let nextPort = 10_000 + (process.pid % 18_000);
 export async function freePort() {
   for (let i = 0; i < 100; i += 1) {
@@ -25,13 +23,11 @@ export async function freePort() {
       await new Promise((resolve) => server.close(resolve));
       return String(port);
     } catch {
-      // Another process is using this port. Try the next one.
     }
   }
   throw new Error('No free local port found');
 }
 
-// Serves `handler` on a free local port; scans may reach it with ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE=1.
 export async function startTarget(t, handler = (_req, res) => res.end('ok')) {
   const target = http.createServer(handler);
   await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve));
@@ -40,7 +36,6 @@ export async function startTarget(t, handler = (_req, res) => res.end('ok')) {
   return { url: `http://127.0.0.1:${port}/`, port };
 }
 
-// Stands in for Google sign-in with the protocol of the Firebase emulator. signIn() returns the bearer token of a person.
 export async function startSignIn(t) {
   const { projectId } = JSON.parse(readFileSync('firebase-config.json', 'utf8'));
   const { port } = await startTarget(t, (req, res) => {
@@ -62,7 +57,6 @@ export async function startSignIn(t) {
   };
 }
 
-// Boots server.js with local .env settings neutralized. api() sends JSON as the platform admin by default.
 export async function bootServer(extraEnv = {}) {
   const apiKey = 'ishastra_hardening_admin_key_2026';
   const child = spawn(process.execPath, ['--import', 'tsx/esm', 'server.js'], {
@@ -119,7 +113,7 @@ export async function bootServer(extraEnv = {}) {
       assert.equal(created.status, 201);
       return { key: created.json.api_key, id: created.json.id };
     },
-    exited: new Promise((resolve) => child.once('exit', resolve)), // resolves to the exit code
+    exited: new Promise((resolve) => child.once('exit', resolve)),
     kill() {
       child.kill('SIGKILL');
       return this.exited;
@@ -131,7 +125,6 @@ export async function bootServer(extraEnv = {}) {
   };
 }
 
-// The same, stopped when the test ends
 export async function boot(t, env) {
   const server = await bootServer(env);
   t.after(() => server.stop());

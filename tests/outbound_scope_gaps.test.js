@@ -48,7 +48,6 @@ async function bootTestServer(extraEnv = {}) {
         break;
       }
     } catch {
-      // wait
     }
     await sleep(150);
   }
@@ -109,7 +108,6 @@ test('Gap 3: API bypasses — passport probe, revoked policy, non-admin schedule
   const adminHeaders = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 
   try {
-    // Configure scope allowing ONLY 127.0.0.1 on allowedSrv.port
     const scopeRes = await fetch(`${baseUrl}/api/scope`, {
       method: 'POST',
       headers: adminHeaders,
@@ -122,7 +120,6 @@ test('Gap 3: API bypasses — passport probe, revoked policy, non-admin schedule
     });
     assert.equal(scopeRes.status, 200);
 
-    // 3a. Passport probe must enforce Scope Gate (out-of-scope target MUST return 403, not 200)
     const pstRes = await fetch(`${baseUrl}/api/passports`, {
       method: 'POST',
       headers: adminHeaders,
@@ -138,7 +135,6 @@ test('Gap 3: API bypasses — passport probe, revoked policy, non-admin schedule
     });
     assert.equal(probeDenied.status, 403, 'Passport probe must enforce Scope Gate with HTTP 403');
 
-    // 3b. Revoked policy must NOT authorize outbound assessments
     const polRes = await fetch(`${baseUrl}/api/policies`, {
       method: 'POST',
       headers: adminHeaders,
@@ -168,7 +164,6 @@ test('Gap 3: API bypasses — passport probe, revoked policy, non-admin schedule
     assert.equal(revokedAssess.status, 403, 'Revoked policy must be rejected before outbound connection');
     assert.equal(forbiddenHits.length, 0, 'Forbidden server must receive 0 requests from revoked policy');
 
-    // 3c. Non-admin tenant must NOT be able to trigger admin schedule run
     const tnRes = await fetch(`${baseUrl}/api/tenants`, {
       method: 'POST',
       headers: adminHeaders,
@@ -187,7 +182,6 @@ test('Gap 3: API bypasses — passport probe, revoked policy, non-admin schedule
     });
     assert.equal(schedRunRes.status, 403, 'Non-admin tenant must not invoke /api/schedules/run');
 
-    // 3d. Authorized local target succeeds when ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE=1
     const okAssess = await fetch(`${baseUrl}/api/assess`, {
       method: 'POST',
       headers: adminHeaders,

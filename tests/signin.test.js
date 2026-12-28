@@ -1,4 +1,3 @@
-// Who may sign in, and what an administrator can do about a workspace.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -45,7 +44,7 @@ test('an administrator can change the tier of a workspace, suspend it and let it
 
   let reached;
   const requested = new Promise((resolve) => { reached = resolve; });
-  const target = await startTarget(t, () => reached()); // never answers
+  const target = await startTarget(t, () => reached());
   await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] }, asha);
   const job = (await api('POST', '/api/assess?async=1', { target: target.url, async: true }, asha)).json;
   await requested;
@@ -85,7 +84,7 @@ test('only a Google sign-in counts, not another method of the same Firebase proj
   const { env, signIn } = await startSignIn(t);
   const { api } = await boot(t, { ...env, ISHASTRA_ALLOWED_EMAILS: 'asha@example.test' });
   assert.equal((await api('GET', '/api/overview', undefined, signIn('asha@example.test'))).status, 200);
-  for (const provider of ['custom', 'password']) { // whoever owns the project can make these for any address
+  for (const provider of ['custom', 'password']) {
     const forged = signIn('asha@example.test', { firebase: { sign_in_provider: provider, identities: {} } });
     assert.notEqual((await api('GET', '/api/overview', undefined, forged)).status, 200, provider);
   }

@@ -1,7 +1,3 @@
-/**
- * The steps to the first scan, in order. name: the words in i18n.js; view: where to do it.
- * Only a guide: the server checks all of this again for every scan.
- */
 export function setupSteps({ mfa, scope, approvals, scans }, now = Date.now()) {
   const ended = Date.parse(scope.expires_at) <= now;
   const usable = approvals.items.filter((a) => a.tenant_id === scope.workspace_id && a.scope_matches_current && !a.expired);

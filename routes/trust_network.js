@@ -27,7 +27,6 @@ export function registerTrustNetworkRoutes(app, ctx) {
     nowEpoch,
   } = ctx;
 
-  /** The controls that IshAstra can see itself. Nobody can tick them. */
   function observedSignals(tenantId, domain, lastProbe) {
     const since = nowEpoch() - 90 * 86400;
     const isAbout = (host) => host === domain || host.endsWith(`.${domain}`);
@@ -152,7 +151,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
       return res.status(403).json(probeResult);
     }
     let passport = existing;
-    if (probeResult.mode === 'live_checked') { // anything else says nothing about the vendor
+    if (probeResult.mode === 'live_checked') {
       passport = {
         ...issuePassport({
           id: existing.id,
@@ -185,7 +184,6 @@ export function registerTrustNetworkRoutes(app, ctx) {
     res.json({ id: req.params.id, deleted: true });
   });
 
-  // Intentionally unauthenticated read-only shareable badge endpoint (strictly non-sensitive fields)
   app.get('/api/public/passport/:id', (req, res) => {
     const p = passports.get(req.params.id);
     if (!p) return res.status(404).json({ detail: 'Public Trust Passport not found' });

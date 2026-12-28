@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-// Checks evidence bundles and control bundles without contacting the server.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { inspect, parseArgs } from 'node:util';
@@ -35,7 +33,6 @@ function readArgs() {
   }
 }
 
-// Returns the parsed JSON of a file, or the token itself.
 function readBundle(input) {
   if (input.startsWith('ISHASTRA-') && !fs.existsSync(input)) return input;
   try {
@@ -73,7 +70,6 @@ if (values.help) {
 }
 const inputs = [...positionals, values['bundle-token']].filter(Boolean);
 if (!inputs.length) usageError('pass a bundle file or a control bundle token');
-// An Ed25519 key in base64. Anything else says nothing about the proof.
 if (values['public-key'] && !/^MCowBQYDK2VwAyEA[\w+/]{43}=$/.test(values['public-key'])) usageError('--public-key is not a public key: copy "public_key" from https://<that installation>/api/public/signing-key');
 const bundles = inputs.map(readBundle);
 
@@ -83,7 +79,7 @@ if (!secret && !bundles.every((bundle) => bundle?.type === PROOF_TYPE)) {
   console.log('INVALID: ISHASTRA_BUNDLE_SECRET is not set, so no signature can be checked');
   process.exit(1);
 }
-const { checkEvidenceBundle, verifyBundle } = await import('../lib/control_bundle.js'); // reads the secret when it loads
+const { checkEvidenceBundle, verifyBundle } = await import('../lib/control_bundle.js');
 
 let ok = true;
 for (const [i, bundle] of bundles.entries()) {

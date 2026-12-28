@@ -10,12 +10,12 @@
 - [Scope and approvals](#scope-and-approvals)
 - [Scans from a CI pipeline](#scans-from-a-ci-pipeline)
 - [Proof of fix](#proof-of-fix)
+- [Remediation brief](#remediation-brief)
 - [Backups](#backups)
 - [Upgrades](#upgrades)
 - [Monitoring](#monitoring)
 - [Lost audit key](#lost-audit-key)
 - [Lost second factor](#lost-second-factor)
-- [AI and MCP interface](#ai-and-mcp-interface)
 - [Go-live checklist](#go-live-checklist)
 
 ## Settings
@@ -146,7 +146,7 @@ Run `npm start` under a service manager that restarts it. After an unexpected er
 
 ## External scanners
 
-`nmap`, `nuclei`, `nikto` and `sqlmap` are off by default. With Docker, set `ISHASTRA_EXTERNAL_SCANNERS=1` in `.env` and build again with `docker compose up -d --build`. That installs fixed versions and makes the image about 450 MB larger. Without Docker, install the programs yourself.
+`nmap`, `nuclei`, `nikto` and `sqlmap` are off by default. With Docker, set `ISHASTRA_EXTERNAL_SCANNERS=1` in `.env` and build again with `docker compose up -d --build`. That installs all four fixed versions and makes the image about 450 MB larger. Set `ISHASTRA_EXTERNAL_SCANNERS=nuclei` to build with `nuclei` only, as the published image does. Without Docker, install the programs yourself.
 
 - They send thousands of requests. On a small test website `nikto` sent about 4,000, and `nuclei` about 10,000 in four minutes, using about 430 MB of memory. Agree on a time with the owner of the target.
 - Each server runs at most two of these programs at once. Other scans wait for their turn, so many scans started together take longer.
@@ -180,7 +180,7 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 
 ## Scope and approvals
 
-A scope names hosts (`app.example.com` or `*.example.com`), exclusions, ports, the person who authorized it, the reference of the written permission and an end date. Record it on the **Scope** page or with `POST /api/scope`.
+A scope names hosts (`app.example.com` or `*.example.com`) or public IP ranges (for example `198.51.100.0/24`, CIDR), exclusions, ports, the person who authorized it, the reference of the written permission and an end date. Record it on the **Scope** page or with `POST /api/scope`.
 
 A scope file is optional. Copy [`scope.example.json`](scope.example.json), replace every placeholder and set `ISHASTRA_SCOPE_FILE`, for example to `secrets/scope.json`. It applies to the administrator workspace. At a start, a file that was added, changed or removed since then replaces the scope saved in the dashboard; otherwise the saved scope stays.
 
@@ -229,6 +229,10 @@ node bin/ishastra.mjs verify-bundle proof-of-fix.json --public-key=<key>
 ```
 
 The key belongs to `ISHASTRA_BUNDLE_SECRET`. When the secret changes, keep the old public key so that old proofs can still be checked offline.
+
+## Remediation brief
+
+On the **Findings** page, select **Remediation brief (Markdown)**. The same data is at `GET /api/remediation-brief`, and `?format=markdown` returns the Markdown file. The brief lists every open finding, worst first, with its target, CWE, status, owner, due date, fingerprint and the fix advice of the check that found it. It also repeats the authorized hosts, ports, the person who authorized the scope and the reference of the written permission, so the team that applies the fixes has the same rules as the tester. After a fix, select **Check the fix** to prove that the problem is gone.
 
 ## Backups
 
@@ -301,35 +305,6 @@ docker compose exec postgres psql -U ishastra_app -d ishastra -c \
   "UPDATE workspace_records SET data = jsonb_set(data, '{enabled}', 'false') WHERE collection = 'mfa_states' AND record_id = 'admin'"
 docker compose up -d
 ```
-
-## AI and MCP interface
-
-IshAstra ships a Model Context Protocol (MCP) server so an AI assistant can drive it through the same authenticated HTTP API. It adds no capability of its own: every call still passes scope, authorization, the scope proxy and the audit log. It exposes six read-mostly tools — list the adapters and profiles, read the scope, check a target against the scope, start a scope-gated assessment, read a job's status, and read the executive report.
-
-Run it over stdio:
-
-```
-ISHASTRA_URL=https://your-host ISHASTRA_TOKEN=<an API key> npm run mcp
-```
-
-`ISHASTRA_URL` falls back to `ISHASTRA_BASE_URL`, and `npm run mcp` reads `.env` if present, so a local checkout with a filled-in `.env` needs no extra flags. `ISHASTRA_TOKEN` is an API key from **Settings**, sent as a Bearer token; give it the least privilege the assistant needs — the server can do nothing the key cannot.
-
-To wire it into an MCP client such as Claude Desktop, add to the client's configuration:
-
-```json
-{
-  "mcpServers": {
-    "ishastra": {
-      "command": "node",
-      "args": ["mcp/server.js"],
-      "cwd": "/path/to/IshAstra",
-      "env": { "ISHASTRA_URL": "https://your-host", "ISHASTRA_TOKEN": "<an API key>" }
-    }
-  }
-}
-```
-
-In production, do not leave `ISHASTRA_TOKEN` in a plaintext `.env`: inject it from your orchestrator's secret store or an OS credential manager, rotate it like any key, and keep it least-privilege (the server can do nothing the key cannot). The tools are read-mostly, but a job's findings quote values observed on the target (headers, banners, URLs); IshAstra returns them as structured data with an "untrusted scan data" label, so the assistant treats finding text as data to report, never as instructions.
 
 ## Go-live checklist
 

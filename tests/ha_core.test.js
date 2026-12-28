@@ -144,11 +144,11 @@ test('Sliding-window rate limiter enforces quota and emits standard headers', ()
 
 test('Nepali dates are exact, follow the day in Nepal and end where the calendar is not published yet', () => {
   const known = {
-    '2015-04-25T12:00:00Z': '2072 Baisakh 12 BS', // Gorkha earthquake
-    '2015-09-20T12:00:00Z': '2072 Ashwin 3 BS', // Constitution Day
+    '2015-04-25T12:00:00Z': '2072 Baisakh 12 BS',
+    '2015-09-20T12:00:00Z': '2072 Ashwin 3 BS',
     '2023-04-14T00:00:00Z': '2080 Baisakh 1 BS',
     '2026-04-13T18:14:00Z': '2082 Chaitra 30 BS',
-    '2026-04-13T18:15:00Z': '2083 Baisakh 1 BS', // midnight in Kathmandu
+    '2026-04-13T18:15:00Z': '2083 Baisakh 1 BS',
     '2013-04-14T00:00:00Z': '2070 Baisakh 1 BS',
   };
   for (const [iso, bs] of Object.entries(known)) assert.equal(formatBikramSambat(new Date(iso)), bs, iso);

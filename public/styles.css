@@ -889,7 +889,6 @@ code {
   color: var(--text-tertiary);
 }
 
-/* What a visitor, a signed-in person and an administrator see */
 body:not([data-access="in"]) :is(.sidebar, .sidebar-overlay, .menu-btn, .page-header, .view-panel),
 body:not([data-access="out"]) .sign-in,
 body:not([data-admin]) [data-admin-only],
@@ -913,18 +912,17 @@ body[data-access="out"] main { overflow: clip; }
   justify-items: center;
   gap: var(--space-3);
   width: min(420px, 100% - 2 * var(--space-4));
-  margin: clamp(0px, 14vh - 24px, 160px) auto auto; /* not centred: the card would move when the key form opens */
+  margin: clamp(0px, 14vh - 24px, 160px) auto auto;
   padding-block: var(--space-10);
   text-align: center;
   animation: fadeIn 320ms var(--ease-expo);
 }
 
-/* The engraving of the seal, only around the card */
 .sign-in-page::before {
   content: "";
   position: absolute;
   z-index: -1;
-  top: 205px; /* the middle of the card */
+  top: 205px;
   left: 50%;
   width: 1040px;
   aspect-ratio: 1;
@@ -1007,7 +1005,7 @@ body[data-access="out"] main { overflow: clip; }
   margin-bottom: 8px;
 }
 
-.page-title:focus, .main-content:focus { outline: none; } /* focused by the script or the skip link, not a control */
+.page-title:focus, .main-content:focus { outline: none; }
 
 .page-description {
   font-size: var(--text-sm);
@@ -1377,7 +1375,7 @@ body[data-access="out"] main { overflow: clip; }
     height: 100vh;
     width: var(--sidebar-width);
     transform: translateX(-100%);
-    visibility: hidden; /* the Tab key must not enter the closed menu */
+    visibility: hidden;
     transition: transform var(--transition-base), visibility var(--transition-base);
     z-index: calc(var(--z-sticky) + 2);
   }
@@ -1390,7 +1388,7 @@ body[data-access="out"] main { overflow: clip; }
 
   .icon-btn, .modal-close, .toast-close { width: 44px; height: 44px; }
   .btn, .nav-item, .check-label, .brand-link, .skip-link { min-height: 44px; }
-  .input, .select, .textarea { min-height: 44px; font-size: 1rem; } /* smaller text makes phones zoom in */
+  .input, .select, .textarea { min-height: 44px; font-size: 1rem; }
 
   .page-header { padding: var(--space-4); }
 

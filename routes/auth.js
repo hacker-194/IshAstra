@@ -58,7 +58,6 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  // A new secret needs MFA disabled first, or a stolen API key could swap the second factor for its own.
   function refuseIfEnabled(req, res, next) {
     if (!getMfaState(req.tenant.tenant_id).enabled) return next();
     return res.status(409).json({ detail: 'MFA is already enabled. Disable it with a valid code before enrolling again.' });
@@ -113,7 +112,7 @@ export function registerAuthRoutes(app, ctx) {
 
   app.post('/api/auth/mfa/disable', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
-    const endsRequirement = state.enabled && isAdmin(req); // which holds for the whole platform
+    const endsRequirement = state.enabled && isAdmin(req);
     if (state.enabled && !await passesMfaCheck(req, res)) return;
     state.enabled = false;
     state.secret = null;

@@ -26,7 +26,7 @@ export function registerApprovalRoutes(app, ctx) {
   } = ctx;
 
   const withCurrentState = (approval) => {
-    const scopeHash = computeScopeApprovalHash(getTenantScope({ tenant: approval }).doc); // of the workspace it belongs to
+    const scopeHash = computeScopeApprovalHash(getTenantScope({ tenant: approval }).doc);
     return {
       ...approval,
       scope_matches_current: Boolean(scopeHash && approval.scope_hash === scopeHash),

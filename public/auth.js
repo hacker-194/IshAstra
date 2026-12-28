@@ -2,7 +2,6 @@ let auth = null;
 let firebase = null;
 let authConfig = null;
 
-/** Loads the sign-in settings of this server. onUser is told about every change of the signed-in user. */
 export async function initAuth(onUser) {
   try {
     const res = await fetch('/api/auth/client-config');
@@ -26,7 +25,6 @@ export const isAuthRequired = () => Boolean(authConfig?.auth_required);
 
 export const isGoogleAvailable = () => auth !== null;
 
-/** This server offers Google sign-in, but Google has not answered. */
 export const isGoogleMissing = () => !auth && Boolean(authConfig?.firebase?.apiKey);
 
 export const getCurrentUser = () => auth?.currentUser ?? null;
@@ -41,7 +39,7 @@ export async function getFreshIdToken() {
 export async function signInWithGoogle() {
   try {
     const google = new firebase.GoogleAuthProvider();
-    google.setCustomParameters({ prompt: 'select_account' }); // or a refused account would be taken again
+    google.setCustomParameters({ prompt: 'select_account' });
     await firebase.signInWithPopup(auth, google);
   } catch (err) {
     if (/popup|cancelled/.test(err.code)) throw new Error('The sign-in window was closed or blocked by the browser.', { cause: err });

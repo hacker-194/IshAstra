@@ -80,7 +80,7 @@ export function registerComplianceRoutes(app, ctx) {
       return res.status(404).json({ detail: 'No assessment job found. Run an assessment first.' });
     }
 
-    const tenantId = job.tenant_id; // the administrator may name an assessment of another workspace
+    const tenantId = job.tenant_id;
     const fw = getFrameworkById(frameworkId);
     if (!fw) return res.status(404).json({ detail: `Unknown framework_id '${frameworkId}'` });
     const packId = String(req.body?.compliance_pack_id || '').trim() || null;
@@ -134,7 +134,7 @@ export function registerComplianceRoutes(app, ctx) {
   });
 
   app.get('/api/evidence', requireAuth, (req, res) => {
-    const exported = visibleValues(evidenceBundles, req).filter((b) => b.manifest); // attested control bundles have none
+    const exported = visibleValues(evidenceBundles, req).filter((b) => b.manifest);
     const items = exported.reverse().map((b) => ({
       bundle_id: b.manifest.bundle_id,
       job_id: b.manifest.job_id,

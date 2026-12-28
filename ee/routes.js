@@ -1,5 +1,3 @@
-// The enterprise edition: testing permits, independent reviews, signed framework packs and workspaces for other
-// organizations. This file is covered by ee/LICENSE. Nothing outside this folder may need it, see tests/editions.test.js.
 import crypto from 'node:crypto';
 import { evaluateFrameworkCoverage, getFrameworkById } from '../lib/compliance.js';
 import { PERMISSIONS, TIER_ORDER, meetsPlanTier } from '../lib/permissions.js';
@@ -208,10 +206,10 @@ export function registerEnterpriseRoutes(app, ctx) {
     if (typeof b.reviewer_credentials === 'string') review.reviewer_credentials = b.reviewer_credentials.trim();
     review.status = status;
     review.updated_at = nowEpoch();
-    review.attestation_hash = null; // a reopened review is no longer signed
+    review.attestation_hash = null;
     if (signedOff) {
       review.attestation_hash = signManifest({
-        type: 'ptaas_review', // so that it never passes for the signature of another record
+        type: 'ptaas_review',
         id: review.id,
         reviewer: review.reviewer,
         credentials: review.reviewer_credentials,

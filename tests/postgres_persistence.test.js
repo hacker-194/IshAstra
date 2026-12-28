@@ -1,5 +1,3 @@
-// Needs a real PostgreSQL whose user may create databases:
-//   ISHASTRA_TEST_DATABASE_URL=postgres://user:password@127.0.0.1:5432/postgres npm test
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -15,7 +13,6 @@ import { boot, bootServer, startTarget, totpNext, totpNow, startSignIn } from '.
 
 const databaseUrl = process.env.ISHASTRA_TEST_DATABASE_URL;
 
-/** Runs a project script and returns its exit code and everything it printed. */
 const run = (args, env) => new Promise((resolve) => {
   execFile(process.execPath, args, { env: { ...process.env, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '', ...env } }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, output: stdout + stderr }));
 });
@@ -47,7 +44,6 @@ async function createScratchDatabase(t, { migrated = true, roles = [] } = {}) {
   return { env, db };
 }
 
-/** Why the backup scripts cannot be tested here, or undefined. */
 async function missingTools(db) {
   const [tools] = /\d+/.exec(spawnSync('pg_dump', ['--version'], { encoding: 'utf8' }).stdout ?? '') ?? [];
   const { rows: [{ version }] } = await db.query("SELECT current_setting('server_version_num')::int / 10000 AS version");
@@ -101,7 +97,6 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.match((await run(['scripts/migrate.mjs', '--dry-run'], env)).output, /\[plan\] 0000_initial\.sql/);
     assert.equal(await tables(), 0);
 
-    // An administrator migrates, the application signs in as a user without any rights of its own
     const appUser = `app_${env.SQL_DB_NAME}`;
     await db.query(`CREATE ROLE ${appUser} LOGIN PASSWORD 'app-user-password'`);
     const split = { ...env, SQL_ADMIN_USER: env.SQL_USER, SQL_ADMIN_PASSWORD: env.SQL_PASSWORD, SQL_USER: appUser, SQL_PASSWORD: 'app-user-password' };
@@ -111,7 +106,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.equal((await api('GET', '/api/ready')).status, 200);
     assert.equal((await api('POST', '/api/policies', { name: 'P', include: ['a.example.test'] })).status, 201);
 
-    await db.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${appUser}`); // as after a restore without access rights
+    await db.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${appUser}`);
     const preflight = async () => (await run(['scripts/preflight.mjs', '--allow-insecure'], { ...split, ISHASTRA_BASE_URL: '' })).output;
     assert.match(await preflight(), /\[FAIL\] .*may not read and write/);
     await run(['scripts/migrate.mjs'], split);
@@ -183,7 +178,6 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.equal(migration.code, 0, migration.output);
     assert.deepEqual(await reachable(), ['another_app']);
 
-    // Even if somebody grants the rights again, these roles see no rows and add none. Another user of the server does.
     await db.query("INSERT INTO workspace_state VALUES ('secret', '1'); GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, pg_monitor");
     const rowsFor = async (role) => { await db.query(`SET ROLE ${role}`); const { rowCount } = await db.query('SELECT * FROM workspace_state'); await db.query('RESET ROLE'); return rowCount; };
     assert.deepEqual([await rowsFor('anon'), await rowsFor('authenticated'), await rowsFor('pg_monitor')], [0, 0, 1]);
@@ -196,7 +190,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     if (missing) return t.skip(`restore not tested: ${missing}`);
     const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-backup-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
-    cpSync('scripts', path.join(dir, 'scripts'), { recursive: true }); // away from the .env of this project
+    cpSync('scripts', path.join(dir, 'scripts'), { recursive: true });
     const file = path.join(dir, 'a.dump');
     const script = (name, ...args) => spawnSync('bash', [path.join(dir, 'scripts', name), ...args], { env: { ...process.env, ...env }, encoding: 'utf8' });
     const backup = script('backup-db.sh', file);
@@ -239,7 +233,6 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.match(second.getOutput(), /ISHASTRA_AUDIT_HMAC_KEY/);
     await second.stop();
 
-    // The way out that DEPLOYMENT.md gives when the old key is lost.
     await db.query('CREATE TABLE audit_entries_archive AS TABLE audit_entries; TRUNCATE audit_entries');
     const { api } = await boot(t, otherKey);
     await api('POST', '/api/scope', { include: ['app.example.test'] });
@@ -270,7 +263,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
   });
 
   it('SQL_SSL is used for every connection', async (t) => {
-    const { env } = await createScratchDatabase(t); // this server offers no TLS
+    const { env } = await createScratchDatabase(t);
     const secure = { ...env, SQL_SSL: 'require' };
     for (const script of ['scripts/migrate.mjs', 'scripts/preflight.mjs']) {
       const { code, output } = await run([script], secure);
@@ -391,7 +384,6 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.ok(!(await stored()).includes(secret));
     await first.stop();
 
-    // As releases up to 4.0.2 stored it, in both of the places they used
     const old = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
     await db.query("UPDATE workspace_records SET data = data || jsonb_build_object('secret', $1::text, 'last_code_step', 0) WHERE collection = 'mfa_states'", [old]);
     await db.query("INSERT INTO workspace_state (key, value) VALUES ('mfa_state', jsonb_build_object('enabled', true, 'secret', $1::text))", [old]);
@@ -427,7 +419,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     const fastTimer = 'const real = setInterval; globalThis.setInterval = (fn, ms, ...rest) => real(fn, ms === 60000 ? 250 : ms, ...rest)';
     const instance = { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(fastTimer)}` };
     await Promise.all([boot(t, instance), boot(t, instance)]);
-    await new Promise((resolve) => setTimeout(resolve, 4000)); // nobody sends a request: the timers alone must do it
+    await new Promise((resolve) => setTimeout(resolve, 4000));
     const { rows } = await db.query("SELECT count(*)::int AS jobs FROM workspace_records WHERE collection = 'jobs'");
     assert.ok(hits > 0, 'the scheduled scan reached the target');
     assert.equal(rows[0].jobs, 1);
@@ -443,7 +435,6 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
       await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('jobs', $1, 'admin', $2)", [job.id, job]);
     }
 
-    // The database only starts answering two seconds after the application, as after a host reboot
     const gateway = net.createServer((client) => {
       const upstream = net.connect(Number(env.SQL_PORT), env.SQL_HOST);
       client.pipe(upstream).pipe(client);
@@ -503,7 +494,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.equal((await first.api('POST', '/api/assets', { asset: 'https://quiet.example.test/' }, person)).status, 201);
     await db.query(`INSERT INTO audit_entries (seq, entry_id, event, tenant_id, prev_hash, chain_hash, payload)
       SELECT m.seq + i, 'loud_' || i, 'noise', 'loud', 'x', 'x', '{"event": "noise", "tenant_id": "loud"}' FROM generate_series(1, 5100) i, (SELECT max(seq) AS seq FROM audit_entries) m`);
-    await first.api('POST', '/api/assets', { asset: 'https://admin.example.test/' }); // sealed with the right key
+    await first.api('POST', '/api/assets', { asset: 'https://admin.example.test/' });
     const { api } = await boot(t, settings);
     const { audit_logs: entries } = (await api('GET', '/api/audit', undefined, person)).json;
     assert.ok(entries.some((entry) => entry.target === 'https://quiet.example.test/'));
@@ -517,7 +508,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     const disconnected = new Promise((resolve) => { onDisconnect = resolve; });
     let onRequest;
     const requested = new Promise((resolve) => { onRequest = resolve; });
-    const target = await startTarget(t, (req) => { // never answers
+    const target = await startTarget(t, (req) => {
       req.socket.once('close', onDisconnect);
       onRequest();
     });
@@ -526,7 +517,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     await requested;
     const withdrawnAt = Date.now();
     await other.api('POST', '/api/scope', { include: ['elsewhere.example.test'] });
-    await disconnected; // without another request to the scanning instance
+    await disconnected;
     assert.ok(Date.now() - withdrawnAt < 2400, 'before the request would have timed out');
     const stopped = (await scanning.api('GET', `/api/assess/${job.id}`)).json;
     assert.equal(stopped.state, 'cancelled');
@@ -538,7 +529,6 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     const { api } = await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
     let exposed = true;
     const target = await startTarget(t, async (req, res) => {
-      // Nothing can be added to the audit log until this test allows it
       if (!exposed) await db.query('BEGIN; LOCK TABLE audit_entries IN SHARE ROW EXCLUSIVE MODE').catch(() => {});
       const leak = exposed && req.url === '/.git/HEAD';
       res.writeHead(leak || req.url === '/' ? 200 : 404, { 'content-type': 'text/plain' });

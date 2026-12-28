@@ -34,7 +34,6 @@ test('RFC 6238 TOTP MFA verifies active codes and burns scrypt recovery codes on
   assert.equal(plain.length, 3);
   assert.equal(consumeRecoveryCode(plain[0], hashed), true);
   assert.equal(hashed.filter((c) => !c.used).length, 2);
-  // Reuse must fail
   assert.equal(consumeRecoveryCode(plain[0], hashed), false);
 });
 

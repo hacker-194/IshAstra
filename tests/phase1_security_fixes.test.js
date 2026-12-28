@@ -52,7 +52,6 @@ async function bootServer(extraEnv = {}) {
         break;
       }
     } catch {
-      // retry until ready
     }
     await sleep(150);
   }
@@ -88,7 +87,6 @@ test('Phase 1.1: Policies may only narrow workspace scope across assess, CI gate
     const soonIso = new Date(Date.now() + 3600_000).toISOString();
     const farIso = '2099-01-01T00:00:00.000Z';
 
-    // Workspace scope permits ONLY 127.0.0.1 on allowedSrv.port and excludes excluded.internal.test
     const scopeRes = await fetch(`${baseUrl}/api/scope`, {
       method: 'POST',
       headers,
@@ -102,7 +100,6 @@ test('Phase 1.1: Policies may only narrow workspace scope across assess, CI gate
     });
     assert.equal(scopeRes.status, 200);
 
-    // Policy tries to widen port, drop exclusions, and extend expiry to 2099
     const widePolRes = await fetch(`${baseUrl}/api/policies`, {
       method: 'POST',
       headers,
@@ -117,7 +114,6 @@ test('Phase 1.1: Policies may only narrow workspace scope across assess, CI gate
     assert.equal(widePolRes.status, 201);
     const widePol = await widePolRes.json();
 
-    // /api/assess must reject widened port
     const assessWidePort = await fetch(`${baseUrl}/api/assess`, {
       method: 'POST',
       headers,
@@ -126,7 +122,6 @@ test('Phase 1.1: Policies may only narrow workspace scope across assess, CI gate
     assert.equal(assessWidePort.status, 403, 'Policy must not widen workspace allowed_ports on /api/assess');
     assert.equal(forbiddenHits.length, 0);
 
-    // /api/ci/gate must reject widened port
     const ciWidePort = await fetch(`${baseUrl}/api/ci/gate`, {
       method: 'POST',
       headers,
@@ -135,7 +130,6 @@ test('Phase 1.1: Policies may only narrow workspace scope across assess, CI gate
     assert.equal(ciWidePort.status, 403, 'Policy must not widen workspace allowed_ports on /api/ci/gate');
     assert.equal(forbiddenHits.length, 0);
 
-    // Policy must not re-include a host excluded by workspace scope
     const assessExcluded = await fetch(`${baseUrl}/api/assess`, {
       method: 'POST',
       headers,
@@ -143,7 +137,6 @@ test('Phase 1.1: Policies may only narrow workspace scope across assess, CI gate
     });
     assert.equal(assessExcluded.status, 403, 'Policy must not drop workspace exclusions');
 
-    // Policy must not allow a host outside workspace include
     const assessOutside = await fetch(`${baseUrl}/api/assess`, {
       method: 'POST',
       headers,
@@ -151,7 +144,6 @@ test('Phase 1.1: Policies may only narrow workspace scope across assess, CI gate
     });
     assert.equal(assessOutside.status, 403, 'Policy must not add hosts outside workspace include');
 
-    // Narrowing policy within workspace scope succeeds and preserves earlier workspace expiry
     const okAssess = await fetch(`${baseUrl}/api/assess`, {
       method: 'POST',
       headers,
@@ -162,7 +154,6 @@ test('Phase 1.1: Policies may only narrow workspace scope across assess, CI gate
     assert.equal(okJob.scope_snapshot?.expires_at, soonIso, 'Effective expires_at must keep the earlier workspace expiry');
     assert.ok(allowedHits.length >= 1);
 
-    // Expired workspace scope cannot be bypassed by a non-expired policy
     const expScopeRes = await fetch(`${baseUrl}/api/scope`, {
       method: 'POST',
       headers,
@@ -201,7 +192,6 @@ test('Phase 1.2: POST /api/policies rejects caller-supplied/duplicate policy_id 
     const polA = await createA.json();
     assert.match(polA.policy_id, /^pol_[a-f0-9]+$/);
 
-    // Attempting to overwrite existing policy_id must fail
     const overwriteRes = await fetch(`${baseUrl}/api/policies`, {
       method: 'POST',
       headers,
@@ -209,7 +199,6 @@ test('Phase 1.2: POST /api/policies rejects caller-supplied/duplicate policy_id 
     });
     assert.ok(overwriteRes.status === 400 || overwriteRes.status === 409, `Expected 400/409 on duplicate policy_id, got ${overwriteRes.status}`);
 
-    // Arbitrary caller-supplied policy_id must be rejected
     const customIdRes = await fetch(`${baseUrl}/api/policies`, {
       method: 'POST',
       headers,
@@ -217,7 +206,6 @@ test('Phase 1.2: POST /api/policies rejects caller-supplied/duplicate policy_id 
     });
     assert.equal(customIdRes.status, 400, 'Caller-supplied policy_id must be rejected');
 
-    // Original policy remains intact
     const readA = await (await fetch(`${baseUrl}/api/policies/${polA.policy_id}`, { headers })).json();
     assert.equal(readA.name, 'Original Policy');
     assert.deepEqual(readA.include, ['orig.internal.test']);
@@ -254,7 +242,6 @@ test('Phase 1.3: Production requires sign-in allowlist and Firebase sign-in requ
   const withEmail = validateProductionConfig({ ...baseProdEnv, ISHASTRA_ALLOWED_EMAILS: 'lead@pilotfirm.example' });
   assert.equal(withEmail.ok, true, 'Production config should pass when ISHASTRA_ALLOWED_EMAILS is set');
 
-  // Verify server.js enforces email_verified === true on Firebase ID tokens
   const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.js'), 'utf8');
   assert.match(serverSource, /email_verified/, 'server.js must require verified email for Firebase sign-in');
 });
@@ -287,7 +274,6 @@ test('Phase 1.4: API keys enforce least-privilege roles and restrict scope, perm
     assert.equal(defaultKey.role, 'operator', 'API keys must default to least-privilege operator role');
     const opH = { Authorization: `Bearer ${defaultKey.key}`, 'Content-Type': 'application/json' };
 
-    // Ordinary operator key cannot change scope, permits, or policies, or mint privileged keys
     assert.equal((await fetch(`${baseUrl}/api/scope`, {
       method: 'POST', headers: opH, body: JSON.stringify({ program: 'Unauth', include: ['app.pilot.test'] }),
     })).status, 403, 'Operator key must not modify scope');
@@ -304,7 +290,6 @@ test('Phase 1.4: API keys enforce least-privilege roles and restrict scope, perm
       method: 'POST', headers: opH, body: JSON.stringify({ name: 'esc', role: 'approver' }),
     })).status, 403, 'Operator key must not mint a higher-role approver key');
 
-    // Policy manager can manage policies, but cannot change scope or permits
     const pmKey = await issueKey('policy-mgr', 'policy_manager');
     const pmH = { Authorization: `Bearer ${pmKey.key}`, 'Content-Type': 'application/json' };
     const pmPol = await fetch(`${baseUrl}/api/policies`, {
@@ -318,7 +303,6 @@ test('Phase 1.4: API keys enforce least-privilege roles and restrict scope, perm
       method: 'POST', headers: pmH, body: JSON.stringify({ tester_name: 'X', hosts: ['app.pilot.test'], emergency_contact: 'sec@pilot.test' }),
     })).status, 403, 'policy_manager must not issue permits');
 
-    // Approver can change scope and issue/revoke permits
     const apprKey = await issueKey('approver-key', 'approver');
     const apprH = { Authorization: `Bearer ${apprKey.key}`, 'Content-Type': 'application/json' };
     assert.equal((await fetch(`${baseUrl}/api/scope`, {
@@ -333,7 +317,6 @@ test('Phase 1.4: API keys enforce least-privilege roles and restrict scope, perm
       method: 'POST', headers: apprH,
     })).status, 200, 'approver key should revoke permits');
 
-    // Viewer can read overview, cannot run assessments or write policies/scope
     const viewerKey = await issueKey('viewer-key', 'viewer');
     const viewerH = { Authorization: `Bearer ${viewerKey.key}`, 'Content-Type': 'application/json' };
     assert.equal((await fetch(`${baseUrl}/api/overview`, { headers: viewerH })).status, 200);
@@ -359,7 +342,6 @@ test('Phase 1.5: Audit chain stays valid past 5,000 events both before and after
   const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 
   try {
-    // Emit 5,050 audited scope_gate_denied events (in-memory eviction threshold is 5,000)
     const totalEvents = 5050;
     const batchSize = 50;
     for (let i = 0; i < totalEvents; i += batchSize) {
@@ -376,12 +358,10 @@ test('Phase 1.5: Audit chain stays valid past 5,000 events both before and after
       await Promise.all(calls);
     }
 
-    // Verify BEFORE restart
     const verifyBefore = await (await fetch(`${srv.baseUrl}/api/audit/verify`, { headers })).json();
     assert.equal(verifyBefore.valid, true, `Audit verification failed before restart: ${verifyBefore.detail}`);
     assert.ok(verifyBefore.total_seq > 5000, `Expected total_seq > 5000, got ${verifyBefore.total_seq}`);
 
-    // Graceful restart with same queue snapshot and HMAC key
     await stopServer(srv.child);
     srv = await bootServer({
       ISHASTRA_JOB_QUEUE_FILE: queueFile,
@@ -389,7 +369,6 @@ test('Phase 1.5: Audit chain stays valid past 5,000 events both before and after
       ISHASTRA_API_KEY: apiKey,
     });
 
-    // Verify AFTER restart
     const verifyAfter = await (await fetch(`${srv.baseUrl}/api/audit/verify`, { headers })).json();
     assert.equal(verifyAfter.valid, true, `Audit verification failed after restart: ${verifyAfter.detail}`);
     assert.ok(verifyAfter.total_seq > 5000, `Expected persisted total_seq > 5000 after restart, got ${verifyAfter.total_seq}`);

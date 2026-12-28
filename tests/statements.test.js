@@ -1,4 +1,3 @@
-// What reports, controls and evidence checks say must follow from the records of that workspace.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -216,7 +215,6 @@ test('statements of a workspace rest on its own records, also for the administra
   const { bundle: attested } = (await api('POST', '/api/controls/attest', {}, acme)).json;
   assert.deepEqual((await api('GET', '/api/drift', undefined, acme)).json.alerts, []);
 
-  // A genuine bundle stays genuine when a later version of IshAstra words its clauses differently
   const [format, encoded] = attested.token.split('.');
   const { digest: _digest, ...payload } = JSON.parse(Buffer.from(encoded, 'base64url'));
   Object.assign(payload, { registry_version: 'nrbnta-2026.1' });
@@ -254,7 +252,7 @@ test('the evidence check refuses everything that the signature does not cover', 
   assert.equal(await valid({ ...bundle, tenant_id: 'somebody-else' }), false);
   assert.equal(await valid({ ...bundle, members: { ...bundle.members, 'extra.json': '{}' } }), false);
 
-  const { tenant_id: _tenant, ...oldManifest } = bundle.manifest; // as written before the workspace was signed
+  const { tenant_id: _tenant, ...oldManifest } = bundle.manifest;
   const sign = (manifest) => crypto.createHmac('sha256', 'ishastra_hardening_bundle_key_2026').update(canonicalJson(manifest)).digest('hex');
   assert.equal(await valid({ ...bundle, manifest: oldManifest, signature: sign(oldManifest) }), true);
 

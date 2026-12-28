@@ -1,7 +1,3 @@
-/**
- * Calls to the server with the credential of this page. An action that needs a second factor asks for
- * the code and is sent again. Every other refusal becomes an Error in the words of the server.
- */
 export function createApiClient({ getFreshIdToken, getApiKey, requestMfaCode }) {
   async function apiRequest(url, options = {}) {
     const credential = await getFreshIdToken() || getApiKey();
@@ -29,7 +25,6 @@ export function createApiClient({ getFreshIdToken, getApiKey, requestMfaCode }) 
 
   const send = (method, url, body) => apiFetch(url, { method, ...(body && { body: JSON.stringify(body) }) });
 
-  /** All entries of a list that the server gives out in pages. */
   async function fetchAll(url) {
     const items = [];
     for (let page = 1; ; page += 1) {

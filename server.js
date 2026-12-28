@@ -23,7 +23,13 @@ import {
   readHostPatterns,
   readTarget,
 } from './lib/scope_gate.js';
-import { canonicalTarget, isOpenFinding, recordFinding } from './lib/findings.js';
+import {
+  buildRemediationBrief,
+  canonicalTarget,
+  isOpenFinding,
+  recordFinding,
+  renderRemediationBriefMarkdown,
+} from './lib/findings.js';
 import { cidrOverlapsPrivate, createScanLookup, isPrivateOrBlockedHost, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
@@ -100,8 +106,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
-const PORT = Number(process.env.PORT || 3000); // 0 lets the system choose one
-const HOST = (process.env.ISHASTRA_API_KEY || '').trim() || isDatabaseConfigured() ? '0.0.0.0' : '127.0.0.1'; // without either, nobody has to sign in
+const PORT = Number(process.env.PORT || 3000);
+const HOST = (process.env.ISHASTRA_API_KEY || '').trim() || isDatabaseConfigured() ? '0.0.0.0' : '127.0.0.1';
 const { version: APP_VERSION } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const STARTED_AT = Date.now();
 const CONTENT_SECURITY_POLICY = [
@@ -117,7 +123,7 @@ const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join('; ');
-const ENTERPRISE = process.env.ISHASTRA_ENTERPRISE === '1'; // everything outside the folder ee works without it
+const ENTERPRISE = process.env.ISHASTRA_ENTERPRISE === '1';
 const CONFIGURED_API_KEY = (process.env.ISHASTRA_API_KEY || '').trim();
 const AUDIT_HMAC_KEY = (process.env.ISHASTRA_AUDIT_HMAC_KEY || '').trim();
 const BUNDLE_SIGNING_KEY = (process.env.ISHASTRA_BUNDLE_SECRET || '').trim()
@@ -135,7 +141,6 @@ const DEFAULT_TENANT_ID = 'admin';
 }
 const ADMIN_FIREBASE_EMAILS = new Set(parseCsvList(process.env.ISHASTRA_ADMIN_EMAILS));
 
-// POST routes that only compute an answer, so read-only keys may call them
 const READ_ONLY_POSTS = new Set([
   '/api/compliance/packs/load',
   '/api/evidence/verify',
@@ -149,9 +154,8 @@ const VALID_FINDING_STATUSES = new Set(['open', 'in_progress', 'resolved', 'fals
 const VALID_RESIDENCY_REGIONS = new Set(['nepal-onprem', 'airgap', 'india-mumbai', 'singapore', 'indonesia-jakarta']);
 
 const activeScope = loadScopeFromFile(__dirname);
-let replacedScope = null; // the stored scope, when the scope file overruled it at this start
+let replacedScope = null;
 
-// Whether the scope file was edited, added or removed since the stored scope was saved. Asked only at a start.
 function scopeFileDecides(stored) {
   if (activeScope.doc && stored.file_hash !== undefined) return stored.file_hash !== activeScope.file_hash;
   return stored.source !== 'runtime-updated';
@@ -159,7 +163,6 @@ function scopeFileDecides(stored) {
 
 const nowEpoch = () => Math.floor(Date.now() / 1000);
 const httpError = (status, message, code) => Object.assign(new Error(message), { status, expose: true, code });
-// Runs tasks one at a time, in the order they were added.
 function createTaskQueue() {
   let last = Promise.resolve();
   return (task) => {
@@ -169,15 +172,15 @@ function createTaskQueue() {
   };
 }
 
-let needsReload = true; // memory is not loaded yet, or may differ from PostgreSQL
+let needsReload = true;
 let dbHydratePromise = null;
-let changesDuringReload = null; // re-applied on top of the loaded rows, so a reload cannot drop them
+let changesDuringReload = null;
 let localClusterRev = -1;
 let isShuttingDown = false;
 let activeRequests = 0;
 const pendingDbWrites = new Set();
-const ownDbWrites = new AsyncLocalStorage(); // each request waits for, and fails on, only its own writes
-const currentActor = new AsyncLocalStorage(); // the user or API key behind a request, for its audit entries
+const ownDbWrites = new AsyncLocalStorage();
+const currentActor = new AsyncLocalStorage();
 const inRevisionQueue = createTaskQueue();
 const inAuditQueue = createTaskQueue();
 const inSingletonQueue = createTaskQueue();
@@ -188,7 +191,6 @@ let auditSeq = 0;
 let auditCheckpoint = null;
 const AUDIT_MEMORY_LIMIT = 5000;
 
-// The tracked promise resolves to the error, if any, so a write nobody waits for cannot crash the process.
 function trackDbWrite(write) {
   const tracked = write.then(() => null, (err) => {
     needsReload = true;
@@ -208,7 +210,7 @@ class DbMap extends Map {
   constructor(collectionName, initialEntries) {
     super();
     this._collection = collectionName;
-    this._inOrder = createTaskQueue(); // an older value must not land on top of a newer one
+    this._inOrder = createTaskQueue();
     dbCollections.set(collectionName, this);
     if (initialEntries) {
       for (const [k, v] of initialEntries) super.set(k, v);
@@ -217,7 +219,6 @@ class DbMap extends Map {
   setRaw(key, value) {
     return super.set(key, value);
   }
-  // How a value looks in the database. Collections with secrets replace both.
   toRow(_key, value) {
     return value;
   }
@@ -237,7 +238,6 @@ class DbMap extends Map {
     return this;
   }
   setMany(entries) {
-    // One statement cannot write a key twice, so the last value of a repeated key wins.
     const rows = Array.from(new Map(entries), ([key, value]) => ({
       recordId: String(key),
       data: value,
@@ -341,8 +341,8 @@ const errorMonitor = createErrorMonitor({
 });
 
 const QUEUE_FILE_PATH = dbActive ? null : resolveQueueFilePath();
-const INSTANCE_ID = crypto.randomInt(1, 2 ** 31 - 1); // names this process in the jobs that it runs
-const runningJobs = new Map(); // job id -> { controller, scopeDoc, scanned } of the scans of this instance
+const INSTANCE_ID = crypto.randomInt(1, 2 ** 31 - 1);
+const runningJobs = new Map();
 
 function evictOldestAuditEntryIfNeeded() {
   while (auditLogs.length > AUDIT_MEMORY_LIMIT) {
@@ -411,9 +411,8 @@ const singletons = {
   active_scope: activeScope,
   schedule_settings: scheduleSettings,
 };
-const savedSingletons = new Map(); // name -> JSON last read from, or sent to, PostgreSQL
+const savedSingletons = new Map();
 
-// Saves only what changed: saving everything would overwrite newer values from another instance.
 function persistSingletons() {
   for (const [name, value] of Object.entries(singletons)) {
     const json = JSON.stringify(value);
@@ -428,7 +427,7 @@ function persistSingletons() {
 }
 
 async function commitWorkspaceChanges() {
-  await reauthorizeRunningJobs(); // whatever changed, no scan continues without its authorization
+  await reauthorizeRunningJobs();
   if (!dbActive) {
     persistLocalQueueIfConfigured();
     return;
@@ -437,12 +436,10 @@ async function commitWorkspaceChanges() {
   await flushDbWrites();
   await inRevisionQueue(async () => {
     const rev = await bumpClusterRevision();
-    // A larger step means another instance committed in between, so the next request must reload.
     if (rev === localClusterRev + 1) localClusterRev = rev;
   });
 }
 
-// Runs in the audit queue, so no entry is added between reading the rows and using them.
 async function reloadAuditLog() {
   const rows = await loadAuditChain(AUDIT_MEMORY_LIMIT + 1);
   const evicted = rows.length > AUDIT_MEMORY_LIMIT ? rows.shift() : null;
@@ -458,8 +455,6 @@ async function reloadAuditLog() {
   auditLogs.length = 0;
   auditLogs.push(...rows.map(fromAuditRow));
   const newest = rows.at(-1);
-  // One changed entry is for the audit check to report. When both ends fail, this is not the key of the log, and
-  // entries sealed with it would break the log for good.
   const isSealed = (row) => safeEqual(row.chainHash, computeChainHash(row.prevHash, row.payload, AUDIT_HMAC_KEY));
   if (newest && !isSealed(newest) && !isSealed(rows[0])) {
     throw new Error('ISHASTRA_AUDIT_HMAC_KEY is not the key that sealed the audit log. Put the previous value back; if it is lost, see "Lost audit key" in DEPLOYMENT.md.');
@@ -469,13 +464,11 @@ async function reloadAuditLog() {
 }
 
 async function hydrateWorkspaceSnapshot() {
-  needsReload = false; // a write that fails from here on asks for another reload
+  needsReload = false;
   changesDuringReload = [];
-  const readableSecrets = new Set(); // workspaces whose second factor an earlier release stored without encryption
+  const readableSecrets = new Set();
   try {
-    // Writes already sent will be in the snapshot; later ones are collected in changesDuringReload.
     await Promise.all(pendingDbWrites);
-    // The revision is read before the rows: a commit landing in between then only costs one more reload.
     await inRevisionQueue(async () => { localClusterRev = await getClusterRevision(); });
     const [stateObj, rows, revokedIds] = await Promise.all([
       getAllState(),
@@ -484,19 +477,18 @@ async function hydrateWorkspaceSnapshot() {
       inAuditQueue(reloadAuditLog),
     ]);
 
-    // Releases up to 4.0.2 stored "enabled" for a schedule nobody had saved and that never ran.
     if (stateObj.schedule_settings && !stateObj.schedule_settings.next_run_at) stateObj.schedule_settings.enabled = false;
     const firstLoad = savedSingletons.size === 0;
     for (const [name, value] of Object.entries(singletons)) {
       const changedHere = savedSingletons.has(name) && savedSingletons.get(name) !== JSON.stringify(value);
-      if (changedHere) continue; // a request in progress is about to save it
+      if (changedHere) continue;
       savedSingletons.delete(name);
       const stored = stateObj[name];
       if (!stored || typeof stored !== 'object') continue;
       if (firstLoad && value === activeScope) {
         if (scopeFileDecides(stored)) replacedScope = stored;
         else Object.assign(value, stored);
-        savedSingletons.set(name, JSON.stringify({ ...value, file_hash: undefined, ...stored })); // the next commit saves a difference
+        savedSingletons.set(name, JSON.stringify({ ...value, file_hash: undefined, ...stored }));
       } else {
         Object.assign(value, stored);
         savedSingletons.set(name, JSON.stringify(value));
@@ -513,7 +505,6 @@ async function hydrateWorkspaceSnapshot() {
       }
     }
 
-    // Older releases also kept the admin MFA state here; its workspace_records row wins when both exist.
     const olderMfaState = stateObj.mfa_state;
     if (olderMfaState && typeof olderMfaState === 'object') {
       mfaStates.setRaw(DEFAULT_TENANT_ID, { ...emptyMfaState(), ...olderMfaState });
@@ -537,7 +528,7 @@ async function hydrateWorkspaceSnapshot() {
   } finally {
     changesDuringReload = null;
   }
-  await ownDbWrites.run([], async () => { // another instance may have withdrawn an authorization
+  await ownDbWrites.run([], async () => {
     const sealNow = AUDIT_HMAC_KEY ? [...readableSecrets] : [];
     for (const tenantId of sealNow) mfaStates.set(tenantId, getMfaState(tenantId));
     if (sealNow.includes(DEFAULT_TENANT_ID)) trackDbWrite(saveState('mfa_state', {}));
@@ -552,7 +543,7 @@ async function ensureDbHydrated({ checkRevision = false } = {}) {
     if (!checkRevision) return;
     const knownRev = localClusterRev;
     const remoteRev = await getClusterRevision();
-    await inRevisionQueue(() => {}); // lets this instance's own commits finish counting
+    await inRevisionQueue(() => {});
     const inSync = remoteRev >= knownRev && remoteRev <= localClusterRev;
     if (inSync && !needsReload && !dbHydratePromise) return;
   }
@@ -598,7 +589,7 @@ function appendAudit(entry, opts = {}) {
     if (!committed) {
       throw new Error(`Audit transaction did not commit for ${entryId}`);
     }
-    if (committed.prevHash !== lastAuditHash) needsReload = true; // another instance added entries first
+    if (committed.prevHash !== lastAuditHash) needsReload = true;
     lastAuditHash = committed.chainHash;
     auditSeq = committed.seq;
     auditLogs.push({ ...record, prev_hash: committed.prevHash, chain_hash: committed.chainHash });
@@ -606,7 +597,7 @@ function appendAudit(entry, opts = {}) {
     return committed.chainHash;
   });
 
-  trackDbWrite(runWrite); // so commitWorkspaceChanges() refuses to confirm a change that was not audited
+  trackDbWrite(runWrite);
   return opts.strict ? runWrite : runWrite.catch(() => lastAuditHash);
 }
 
@@ -616,11 +607,10 @@ function appendAuditStrict(entry) {
 
 const fromAuditRow = (row) => ({ ...row.payload, prev_hash: row.prevHash, chain_hash: row.chainHash });
 
-/** The newest entries that this person may see, oldest first. Other workspaces cannot push them out of view. */
 async function getVisibleAuditLogs(req) {
   if (isAdmin(req)) return auditLogs;
   const tenantId = req.tenant.tenant_id;
-  if (dbActive && auditCheckpoint) return (await loadAuditChain(AUDIT_MEMORY_LIMIT, tenantId)).map(fromAuditRow); // memory holds only the newest of all workspaces
+  if (dbActive && auditCheckpoint) return (await loadAuditChain(AUDIT_MEMORY_LIMIT, tenantId)).map(fromAuditRow);
   return auditLogs.filter((entry) => entry.tenant_id === tenantId || entry.actor === tenantId);
 }
 
@@ -661,7 +651,6 @@ if (!dbActive) {
 
 const isActiveTenant = (tenant) => Boolean(tenant?.active) && tenant.status === 'active';
 
-/** Why this person, or a key of this workspace, gets no access; null when it does. */
 function accessRefusal(tenant, email = tenant?.owner_email) {
   if (email && !ADMIN_FIREBASE_EMAILS.has(email) && !isEmailAllowedByPolicy(email, process.env).allowed) {
     return `${email} has no access to this server. Ask its administrator for access.`;
@@ -669,7 +658,7 @@ function accessRefusal(tenant, email = tenant?.owner_email) {
   return !tenant || isActiveTenant(tenant) ? null : 'This workspace is suspended. Ask the platform administrator.';
 }
 
-const lastRefusals = new Map(); // one audit entry per person and hour, so that refused requests cannot fill the log
+const lastRefusals = new Map();
 function recordRefusedSignIn(who, reason) {
   if (nowEpoch() - (lastRefusals.get(who) ?? 0) < 3600) return;
   if (lastRefusals.size >= 10_000) lastRefusals.clear();
@@ -702,12 +691,11 @@ async function resolveTenantAsync(req) {
       const refused = accessRefusal(tenant);
       if (refused) return { refused, who: rec.id };
       if (legacyMatch) {
-        // Migrate legacy plaintext keys on first successful use; remove once no old rows remain.
         rec.secret_hash = tokenHash;
         delete rec.secret;
       }
       const keyRole = normalizeKeyRole(rec.role, 'operator');
-      if (legacyMatch || nowEpoch() - (rec.last_used || 0) >= 60) { // not a database write per request
+      if (legacyMatch || nowEpoch() - (rec.last_used || 0) >= 60) {
         rec.last_used = nowEpoch();
         apiKeys.set(rec.id, rec);
       }
@@ -724,7 +712,7 @@ async function resolveTenantAsync(req) {
     try {
       decoded = await adminAuth.verifyIdToken(token);
     } catch (err) {
-      if (/fetching public keys/i.test(err?.message)) throw err; // this server cannot reach Google: not the person's fault
+      if (/fetching public keys/i.test(err?.message)) throw err;
       return null;
     }
     if (decoded.firebase?.sign_in_provider !== 'google.com') return { refused: 'Only Google accounts can sign in.', who: decoded.uid };
@@ -879,7 +867,6 @@ async function requireMfaIfEnforced(req, res, next) {
   if (await passesMfaCheck(req, res)) return next();
 }
 
-// Answers the request itself, and returns false, when the code is missing or refused.
 async function passesMfaCheck(req, res) {
   const code = String(req.get('x-mfa-code') || req.body?.mfa_code || req.body?.code || '').trim();
   if (!code) {
@@ -893,7 +880,7 @@ async function passesMfaCheck(req, res) {
   if (method !== 'totp') {
     await appendAudit({ event: ok ? 'mfa_recovery_code_used' : 'mfa_code_rejected', target: tenantId, tenant_id: tenantId, actor: tenantId });
   }
-  await commitWorkspaceChanges(); // before the action: a used recovery code must not work again on any instance
+  await commitWorkspaceChanges();
   if (ok) return true;
   if (retryAfter) {
     res.set('Retry-After', String(retryAfter));
@@ -924,9 +911,8 @@ function toSarif(job) {
   return buildSarifReport(job, APP_VERSION);
 }
 
-/** The records of one workspace, on which its reports and control statements rest. Never those of another workspace. */
 async function computeComplianceContext(tenantId) {
-  const workspace = { tenant: { tenant_id: tenantId } }; // carries no admin role
+  const workspace = { tenant: { tenant_id: tenantId } };
   return {
     jobs: visibleValues(jobs, workspace),
     findings: visibleValues(findings, workspace),
@@ -937,7 +923,6 @@ async function computeComplianceContext(tenantId) {
   };
 }
 
-/** What the assessments of a workspace found on a target, without imported findings. */
 function findingsOfTarget(tenantId, target) {
   return Array.from(findings.values()).filter((f) => f.tenant_id === tenantId && !f.source_tool && canonicalTarget(f.asset) === canonicalTarget(target));
 }
@@ -951,7 +936,6 @@ function buildAssessmentFindings(jobId, tenantId, target, probeResult = null, sc
   const problemOf = (f) => `${f.category}:${f.title}`;
   const known = new Map(findingsOfTarget(tenantId, target).map((f) => [problemOf(f), f]));
 
-  // A scanner may report one problem at several places of the target: that is one finding with several pieces of evidence.
   const rows = [...Map.groupBy(reported, problemOf)].map(([problem, items]) => {
     const existing = known.get(problem);
     return recordFinding(existing, {
@@ -966,15 +950,11 @@ function buildAssessmentFindings(jobId, tenantId, target, probeResult = null, sc
     }, created);
   });
   findings.setMany(rows.map((rec) => [rec.fingerprint, rec]));
-  return rows.map((rec) => ({ ...rec })); // the job keeps the findings as they were at the time of the scan
+  return rows.map((rec) => ({ ...rec }));
 }
 
-const PORT_CHECKS = ['ishastra-tcp', 'nmap']; // the port itself answers them, not the website
+const PORT_CHECKS = ['ishastra-tcp', 'nmap'];
 
-/**
- * The earlier findings of this target that the job looked for in full and did not see again.
- * A target that answers differently than before proves nothing: it may refuse the scanner.
- */
 function findFixed({ tenant_id: tenantId, target, profile, http_probe: probe, coverage, findings: seen, retest_of: retestOf }) {
   const stillThere = new Set(seen.map((f) => f.fingerprint));
   const ranOk = (id) => coverage.adapters.some((run) => run.adapter === id && run.state === 'ok');
@@ -984,10 +964,8 @@ function findFixed({ tenant_id: tenantId, target, profile, http_probe: probe, co
     if (settled && f.fingerprint !== retestOf) return false;
     const before = jobs.get(f.job_id);
     const sameAnswer = Number.isInteger(probe?.status_code) && probe.status_code === before?.http_probe?.status_code
-      // Older versions did not ask for it. A maintenance page or a firewall answers every address in the same way.
       && [undefined, probe.unknown_page_status].includes(before.http_probe.unknown_page_status);
     if (!before || !(sameAnswer || PORT_CHECKS.includes(f.check))) return false;
-    // Findings of older versions do not name their check
     return f.check ? ranOk(f.check) : before.profile === profile && coverage.adapters.every((run) => run.state === 'ok');
   });
 }
@@ -1008,7 +986,6 @@ function recordFixes(job, auditHash) {
   findings.setMany(fixed.map((f) => [f.fingerprint, f]));
 }
 
-/** What a retest says about the finding that it was started for. */
 function describeRetest({ retest_of: fingerprint, fixed, findings: seen, http_probe: probe }) {
   const { title, check } = findings.get(fingerprint) ?? {};
   if (fixed.some((f) => f.fingerprint === fingerprint)) return `Fixed: "${title}" was not found again.`;
@@ -1020,7 +997,6 @@ function findAsset(tenantId, target) {
   return Array.from(assets.values()).find((a) => a.tenant_id === tenantId && canonicalTarget(a.asset) === canonicalTarget(target));
 }
 
-/** The visible assets with their findings as they are now. */
 function getVisibleAssets(req) {
   const placeOf = (item) => `${item.tenant_id}:${canonicalTarget(item.asset)}`;
   const byPlace = Map.groupBy(visibleValues(findings, req), placeOf);
@@ -1030,10 +1006,8 @@ function getVisibleAssets(req) {
   });
 }
 
-/** The name on reports and proofs. */
 const workspaceName = (tenantId) => (tenantId === DEFAULT_TENANT_ID ? platformSettings.org_name : tenants.get(tenantId)?.name) || tenantId;
 
-/** What the workspace scope, the policy and, where required, the customer's approval allow for this target right now. */
 function authorizeTarget(tenantId, target, policyId = null) {
   if (!isActiveTenant(tenants.get(tenantId))) return { allowed: false, reason: 'The workspace is suspended.' };
   const workspaceScope = getTenantScope({ tenant: { tenant_id: tenantId } }).doc;
@@ -1063,7 +1037,6 @@ function recordDenial(tenantId, target, { reason, code }, details = {}) {
   });
 }
 
-/** Stops the scans of this instance that lost their authorization and returns their number; the others follow a narrowed scope. */
 async function reauthorizeRunningJobs() {
   let stopped = 0;
   for (const [jobId, { controller, scopeDoc, scanned }] of runningJobs) {
@@ -1077,7 +1050,6 @@ async function reauthorizeRunningJobs() {
     const tenantId = job.tenant_id || DEFAULT_TENANT_ID;
     const auth = authorizeTarget(tenantId, job.target, job.policy_id);
     if (auth.allowed) {
-      // The scanner, the network guard and the egress proxy hold this object, so it changes in place.
       for (const key of Object.keys(scopeDoc)) delete scopeDoc[key];
       Object.assign(scopeDoc, auth.scopeDoc);
       continue;
@@ -1094,7 +1066,6 @@ function finishJob(job, state, verdict) {
   jobs.set(job.id, Object.assign(job, { state, verdict, updated_at: nowEpoch(), finished_at: nowEpoch() }));
 }
 
-// Keeps trying: a job that a database outage leaves "running" would be scanned again after the next restart.
 async function saveFailedJob(jobId, reason) {
   for (let job = jobs.get(jobId); job && job.state !== 'cancelled'; job = jobs.get(jobId)) {
     finishJob(job, 'failed', reason);
@@ -1107,20 +1078,19 @@ async function saveFailedJob(jobId, reason) {
 const MAX_SCANS = 12;
 const MAX_SCANS_PER_WORKSPACE = 4;
 const MAX_WAITING_PER_WORKSPACE = 100;
-const scansInProgress = []; // the workspace of each one
-const waitingScans = []; // { tenantId, start }
+const scansInProgress = [];
+const waitingScans = [];
 
 function startWaitingScans() {
   for (const next of [...waitingScans]) {
     if (scansInProgress.length >= MAX_SCANS) return;
-    if (scansInProgress.filter((id) => id === next.tenantId).length >= MAX_SCANS_PER_WORKSPACE) continue; // another workspace goes first
+    if (scansInProgress.filter((id) => id === next.tenantId).length >= MAX_SCANS_PER_WORKSPACE) continue;
     waitingScans.splice(waitingScans.indexOf(next), 1);
     scansInProgress.push(next.tenantId);
     next.start();
   }
 }
 
-/** Waits until a scan of this workspace may start. */
 function takeScanTurn(tenantId) {
   return new Promise((start) => {
     waitingScans.push({ tenantId, start });
@@ -1130,7 +1100,7 @@ function takeScanTurn(tenantId) {
 
 function endScanTurn(tenantId) {
   scansInProgress.splice(scansInProgress.indexOf(tenantId), 1);
-  if (!isShuttingDown) startWaitingScans(); // the others stay queued and start after the restart
+  if (!isShuttingDown) startWaitingScans();
 }
 
 async function runPreparedAssessment(options) {
@@ -1145,7 +1115,7 @@ async function runPreparedAssessment(options) {
 
 async function runAssessmentNow({ jobId, trigger }) {
   const controller = new AbortController();
-  const scopeDoc = {}; // filled in, and kept up to date, by reauthorizeRunningJobs()
+  const scopeDoc = {};
   runningJobs.set(jobId, { controller, scopeDoc });
   try {
     if (await reauthorizeRunningJobs()) await commitWorkspaceChanges();
@@ -1233,7 +1203,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   const latest = jobs.get(jobId);
   if (!latest) return { job: { ...runningJob, state: 'cancelled', verdict: 'The workspace was reset.' }, chainHash: null };
   const wasCancelled = signal.aborted || latest.state === 'cancelled';
-  runningJobs.get(jobId).scanned = true; // too late to stop it: only its result is still being recorded
+  runningJobs.get(jobId).scanned = true;
 
   const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe, ADAPTER_LIST, scan.runs);
   const jobFindings = wasCancelled
@@ -1317,7 +1287,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     }
     recordFixes(job, chainHash);
   }
-  if (jobs.has(jobId)) jobs.set(jobId, job); // together with its fixes, and not after a reset of the workspace
+  if (jobs.has(jobId)) jobs.set(jobId, job);
   await commitWorkspaceChanges();
 
   return { job, chainHash };
@@ -1380,7 +1350,6 @@ async function executeAssessmentCore({
   const id = `job_${crypto.randomBytes(6).toString('hex')}`;
   const adapterIds = PROFILES[profile];
 
-  // Without this entry in the audit log nothing is sent to the target
   let startHash;
   try {
     startHash = await appendAuditStrict({
@@ -1438,20 +1407,18 @@ async function executeAssessmentCore({
 }
 
 async function resumeDurableJobsOnStartup() {
-  // After a host reboot PostgreSQL may start later than this process.
   while (dbActive && needsReload && !isShuttingDown) {
     await ensureDbHydrated().catch(() => sleep(3000));
   }
   if (replacedScope && computeScopeApprovalHash(replacedScope.doc) !== computeScopeApprovalHash(activeScope.doc)) {
     await appendAudit({ event: 'scope_updated', target: activeScope.doc?.program || 'no scope', source: activeScope.source, actor: 'scope_file', tenant_id: DEFAULT_TENANT_ID });
   }
-  await commitWorkspaceChanges(); // saves the scope if the file replaced it
+  await commitWorkspaceChanges();
   await resumeAbandonedJobs({ atStartup: true });
 }
 
 let missingServers = new Set();
 
-/** Continues the jobs of servers that are gone. A server that lost only its connection has a minute to come back. */
 async function resumeAbandonedJobs({ atStartup = false } = {}) {
   await holdInstanceLock(INSTANCE_ID);
   const running = await listRunningInstances();
@@ -1462,7 +1429,7 @@ async function resumeAbandonedJobs({ atStartup = false } = {}) {
     if (!atStartup && !missingBefore.has(job.runner)) continue;
     if (!await takeOverJob(job.id, job.runner, INSTANCE_ID)) continue;
     jobs.set(job.id, Object.assign(job, { runner: INSTANCE_ID, state: 'queued' }));
-    if (Number(job.attempt || 0) >= 3) { // otherwise a job that crashes the process does so after every restart
+    if (Number(job.attempt || 0) >= 3) {
       finishJob(job, 'failed', `Stopped after ${job.attempt} interrupted attempts.`);
       await commitWorkspaceChanges();
       continue;
@@ -1500,7 +1467,7 @@ async function scanScheduledTargets() {
   const startedAt = nowEpoch();
   scheduleSettings.last_run_at = startedAt;
   scheduleSettings.next_run_at = nextScheduledRun(startedAt);
-  await commitWorkspaceChanges(); // before the scans, so that neither the timer nor another instance starts them again
+  await commitWorkspaceChanges();
 
   const adminTenant = tenants.get(DEFAULT_TENANT_ID) || { tenant_id: DEFAULT_TENANT_ID, tier: 'unlimited', admin: true };
   const candidateTargets = new Set();
@@ -1514,14 +1481,13 @@ async function scanScheduledTargets() {
   if (candidateTargets.size === 0) {
     const ports = getAllowedPorts(activeScope.doc);
     const port = [443, 80].find((p) => ports.includes(p)) ?? ports[0];
-    const scheme = String(port).endsWith('443') ? 'https' : 'http'; // 8443 and the like
-    for (const pattern of [activeScope.doc?.include ?? []].flat()) { // a *.domain names no host to scan
+    const scheme = String(port).endsWith('443') ? 'https' : 'http';
+    for (const pattern of [activeScope.doc?.include ?? []].flat()) {
       const host = normalizeHostPattern(pattern);
       if (host && !host.startsWith('*.')) addIfInScope(new URL(`${scheme}://${host.includes(':') ? `[${host}]` : host}:${port}/`).href);
     }
   }
 
-  // All of them are recorded before the first one ends, so that a restart continues with the rest
   const results = await Promise.all([...candidateTargets].map(async (target) => {
     try {
       const { job } = await executeAssessmentCore({
@@ -1548,7 +1514,7 @@ async function scanScheduledTargets() {
 
 async function runScheduledScanJob({ onlyIfDue = false } = {}) {
   const locked = await withSchedulerLock(async () => {
-    await ensureDbHydrated({ checkRevision: true }); // another instance may just have finished this run
+    await ensureDbHydrated({ checkRevision: true });
     return onlyIfDue && !isScheduleDue() ? null : scanScheduledTargets();
   });
   if (!locked.acquired) {
@@ -1577,7 +1543,7 @@ if (!process.env.ISHASTRA_NO_LISTEN) {
       await resumeAbandonedJobs();
     }).catch((err) => console.error('[JobQueue] Looking for abandoned jobs failed:', err.message));
   }, 60000);
-  setInterval(() => { // notices a withdrawal on another instance while no request arrives here
+  setInterval(() => {
     if (runningJobs.size) ensureDbHydrated({ checkRevision: true }).catch((err) => console.error('[DB] Authorization check failed:', err.message));
   }, 1000);
 }
@@ -1585,10 +1551,9 @@ if (!process.env.ISHASTRA_NO_LISTEN) {
 const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
-app.use(['/api/imports', '/api/evidence/verify', '/api/reports/executive/verify'], express.json({ limit: '2mb' })); // files
-app.use(express.json({ limit: '100kb' })); // everything stored stays in memory
+app.use(['/api/imports', '/api/evidence/verify', '/api/reports/executive/verify'], express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '100kb' }));
 
-// Track active requests for clean HA shutdown drain
 app.use((_req, res, next) => {
   activeRequests += 1;
   let decremented = false;
@@ -1623,16 +1588,15 @@ app.use((req, res, next) => {
   next();
 });
 
-// HA rate limiting (skips health/readiness probes and ISHASTRA_RATE_LIMIT_DISABLED=1)
 const apiRateLimiter = createRateLimiter({
   windowMs: 60_000,
   max: Number(process.env.ISHASTRA_RATE_LIMIT_MAX || 300),
-  skip: (req) => req.path === '/health' || req.path === '/ready', // relative to the /api mount point
+  skip: (req) => req.path === '/health' || req.path === '/ready',
 });
 const burstRateLimiter = createRateLimiter({
   windowMs: 60_000,
   max: Number(process.env.ISHASTRA_BURST_LIMIT_MAX || 90),
-  skip: (req) => req.method === 'GET', // colleagues behind one address, each watching a scan, must not lock each other out
+  skip: (req) => req.method === 'GET',
 });
 app.use('/api', apiRateLimiter);
 app.use('/api/assess', burstRateLimiter);
@@ -1640,8 +1604,6 @@ app.use('/api/imports', burstRateLimiter);
 app.use('/api/auth', burstRateLimiter);
 app.use('/api/workspace/reset', burstRateLimiter);
 
-// Loads the workspace on first use and reloads it when another instance has changed it.
-// Mounted, because Express also accepts /API/..., and a comparison with the path would miss that.
 app.use('/api', async (req, res, next) => {
   if (!['/health', '/ready', '/auth/client-config'].includes(req.path)) {
     try {
@@ -1687,7 +1649,6 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Probes come every few seconds, so they share one check of the complete audit log per minute.
 let auditCheck = null;
 function recentAuditCheck() {
   if (!auditCheck || Date.now() >= auditCheck.reuseUntil) {
@@ -1738,7 +1699,6 @@ app.get('/api/settings', requireAuth, (req, res) => {
   });
 });
 
-// Switching the MFA requirement off is a privileged action itself.
 const requireMfaToRelax = (req, res, next) => (platformSettings.mfa_required && req.body?.mfa_required === false ? requireMfaIfEnforced(req, res, next) : next());
 
 app.patch('/api/settings', requireAuth, requireAdmin, requireMfaToRelax, async (req, res) => {
@@ -1840,7 +1800,6 @@ app.get('/api/scope', requireAuth, (req, res) => {
   });
 });
 
-// Refuses what it cannot read: dropping it would leave an empty list, which opens the default ports.
 function readPorts(raw, fallback) {
   const ports = [raw ?? []].flat().map(Number);
   if (ports.some((n) => !Number.isInteger(n) || n < 1 || n > 65535)) {
@@ -1920,7 +1879,7 @@ app.get('/api/audit', requireAuth, async (req, res) => {
 
 app.get('/api/audit/verify', requireAuth, async (req, res) => {
   try {
-    const result = await (isAdmin(req) ? verifyAuditChainAsync() : recentAuditCheck()); // reads the whole log
+    const result = await (isAdmin(req) ? verifyAuditChainAsync() : recentAuditCheck());
     const visibleEntries = await getVisibleAuditLogs(req);
     res.json({
       valid: result.valid,
@@ -2001,7 +1960,7 @@ app.get('/api/schedules', requireAuth, (req, res) => {
   const lastRunIso = scheduleSettings.last_run_at ? new Date(scheduleSettings.last_run_at * 1000).toISOString() : null;
   res.json({
     ...scheduleSettings,
-    last_summary: isAdmin(req) ? scheduleSettings.last_summary : null, // names the admin workspace's targets
+    last_summary: isAdmin(req) ? scheduleSettings.last_summary : null,
     next_run_iso: nextRunIso,
     last_run_iso: lastRunIso,
     residency_region: platformSettings.residency_region,
@@ -2101,7 +2060,7 @@ app.get('/api/reports/executive', requireAuth, async (req, res) => {
   const tenantId = isAdmin(req) && req.query.tenant_id ? String(req.query.tenant_id) : req.tenant.tenant_id;
   const tenant = tenants.get(tenantId);
   if (!tenant) return res.status(404).json({ detail: `Unknown workspace '${tenantId}'` });
-  const workspace = { tenant }; // carries no admin role, so only this workspace's own records are visible
+  const workspace = { tenant };
   const complianceContext = await computeComplianceContext(tenantId);
 
   const reportData = buildExecutiveReportData({
@@ -2113,7 +2072,7 @@ app.get('/api/reports/executive', requireAuth, async (req, res) => {
     assetsList: getVisibleAssets(workspace),
     activeScope: getTenantScope(workspace).doc,
     platformSettings,
-    scheduleSettings: tenantId === DEFAULT_TENANT_ID ? scheduleSettings : null, // it only scans the admin workspace
+    scheduleSettings: tenantId === DEFAULT_TENANT_ID ? scheduleSettings : null,
     dbActive,
     auditCheck: await recentAuditCheck(),
     lastAuditHash,
@@ -2132,7 +2091,6 @@ app.get('/api/reports/executive', requireAuth, async (req, res) => {
   res.json(reportData);
 });
 
-// Public like the check of a proof: whoever was given a report has no account here
 app.post('/api/reports/executive/verify', (req, res) => {
   const incoming = req.body?.report || req.body;
   if (!incoming || typeof incoming !== 'object' || !incoming.signature || !incoming.report_id) {
@@ -2144,7 +2102,6 @@ app.post('/api/reports/executive/verify', (req, res) => {
   try {
     valid = Boolean(providedSig) && safeEqual(signManifest(payload), String(providedSig));
   } catch {
-    // nested too deeply to be a report
   }
   res.json({
     valid,
@@ -2173,7 +2130,7 @@ app.post('/api/assess/:jobId/cancel', requireAuth, async (req, res) => {
     return res.status(409).json({ detail: `This assessment is already ${scanned ? 'finished' : job.state}` });
   }
   finishJob(job, 'cancelled', 'Assessment cancelled by operator request.');
-  await reauthorizeRunningJobs(); // stops it at once
+  await reauthorizeRunningJobs();
   await appendAudit({ event: 'assessment_cancelled', target: job.id, actor: req.tenant.tenant_id, tenant_id: job.tenant_id });
   await commitWorkspaceChanges();
   res.json({ id: job.id, state: job.state });
@@ -2274,6 +2231,18 @@ app.get('/api/findings/trends', requireAuth, (req, res) => {
   });
 });
 
+app.get('/api/remediation-brief', requireAuth, (req, res) => {
+  const brief = buildRemediationBrief(visibleValues(findings, req), {
+    workspaceName: workspaceName(req.tenant.tenant_id),
+    scope: getTenantScope(req).doc || {},
+  });
+  if (req.query.format === 'markdown') {
+    res.type('text/markdown; charset=utf-8');
+    return res.send(renderRemediationBriefMarkdown(brief));
+  }
+  return res.json(brief);
+});
+
 app.get('/api/findings', requireAuth, (req, res) => {
   const severity = String(req.query.severity || '').toLowerCase();
   const status = String(req.query.status || '').toLowerCase();
@@ -2286,7 +2255,6 @@ app.get('/api/findings', requireAuth, (req, res) => {
   res.json(paginate(list, req.query.page, req.query.page_size || 100));
 });
 
-/** A person's decision replaces what a check confirmed: a finding that was opened again has no proof of its old fix. */
 function setFindingStatus(finding, status) {
   if (status === finding.status) return;
   finding.status = status;
@@ -2340,7 +2308,6 @@ app.get('/api/policies', requireAuth, (req, res) => {
   res.json({ count: items.length, items, policies: items });
 });
 
-// Rules inside "config" were stored but not applied by a change, so they are refused.
 function refuseConfig(body) {
   if (body.config !== undefined) throw httpError(400, 'config is not supported; send include, exclude and allowed_ports as fields of the policy');
 }
@@ -2392,7 +2359,7 @@ app.patch('/api/policies/:policyId', requireAuth, requirePermission(PERMISSIONS.
   if (!policy) return res.status(404).json({ detail: 'Unknown policy' });
   const b = req.body || {};
   refuseConfig(b);
-  Object.assign(policy, { // reads everything before it changes anything
+  Object.assign(policy, {
     allowed_ports: readPorts(b.allowed_ports, policy.allowed_ports),
     expires_at: b.expires_at === undefined ? policy.expires_at : readExpiry(b.expires_at) ?? undefined,
     include: b.include == null ? policy.include : readHostPatterns(b.include, 'include'),
@@ -2454,7 +2421,7 @@ app.patch('/api/tenants/:tenantId', requireAuth, requireAdmin, requireMfaIfEnfor
   Object.assign(tenant, { tier, status, active: status === 'active' });
   tenants.set(tenant.tenant_id, tenant);
   await appendAudit({ event: 'tenant_updated', target: tenant.tenant_id, tier, status, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
-  await commitWorkspaceChanges(); // also stops the scans of a suspended workspace
+  await commitWorkspaceChanges();
   res.json(tenant);
 });
 
@@ -2592,7 +2559,7 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
     approvals,
     domainVerifications,
   ];
-  for (const [id, permit] of permits) { // a signed permit outlives its record, so it has to be revoked as well
+  for (const [id, permit] of permits) {
     if (!own(permit)) continue;
     revokedPermits.add(id);
     if (dbActive) trackDbWrite(saveRevokedPermit(id));
@@ -2632,7 +2599,7 @@ const BODY_ERRORS = {
 };
 
 app.use((err, req, res, next) => {
-  if (res.headersSent) return next(err); // Express then closes the half-sent response
+  if (res.headersSent) return next(err);
   const status = err?.status >= 400 && err.status < 600 && (err.status < 500 || err.expose) ? err.status : 500;
   const detail = BODY_ERRORS[err?.type] || (err?.expose ? err.message : STATUS_CODES[status]);
   if (status < 500) return res.status(status).json({ detail, ...(err.code ? { code: err.code } : {}) });
@@ -2652,7 +2619,7 @@ export { app };
 let server = null;
 if (!process.env.ISHASTRA_NO_LISTEN) {
   server = app.listen(PORT, HOST, (err) => {
-    if (err) { // Express calls back with it, for example when the port is in use
+    if (err) {
       console.error(`[IshAstra] Cannot listen on ${HOST}:${PORT}: ${err.code || err.message}`);
       process.exit(1);
     }
@@ -2671,7 +2638,7 @@ async function gracefulShutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
   console.log(`[IshAstra] ${signal} received; draining connections and flushing persistence...`);
-  const exitCode = signal === 'UNCAUGHT_EXCEPTION' ? 1 : 0; // so that a crash looks like one to the supervisor
+  const exitCode = signal === 'UNCAUGHT_EXCEPTION' ? 1 : 0;
 
   const forceExitTimer = setTimeout(() => {
     console.warn('[IshAstra] Shutdown drain deadline reached; exiting.');

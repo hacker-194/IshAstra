@@ -25,7 +25,6 @@ function startLocalServer(handler) {
   });
 }
 
-/** The status of a request that a tool sends through a tunnel, like nuclei does for its raw requests. nuclei waits for ever when the answer has no header. */
 function sendThroughTunnel(proxyPort, authority, requestLine) {
   return new Promise((resolve, reject) => {
     const sock = net.connect({ host: '127.0.0.1', port: proxyPort }, () => {
@@ -69,7 +68,6 @@ test('Network #3a: Scoped Egress Proxy enforces Scope Gate on HTTP, CONNECT tunn
   });
 
   try {
-    // 1. Direct HTTP GET via proxy to allowed target passes
     const okRes = await new Promise((resolve, reject) => {
       const url = new URL(proxy.url);
       const req = http.request({
@@ -89,7 +87,6 @@ test('Network #3a: Scoped Egress Proxy enforces Scope Gate on HTTP, CONNECT tunn
     assert.equal(okRes.status, 200);
     assert.equal(okRes.body, 'allowed-ok');
 
-    // 2. HTTP GET via proxy to forbidden port fails 403
     const deniedRes = await new Promise((resolve, reject) => {
       const url = new URL(proxy.url);
       const req = http.request({
@@ -109,7 +106,6 @@ test('Network #3a: Scoped Egress Proxy enforces Scope Gate on HTTP, CONNECT tunn
     assert.equal(deniedRes.status, 403);
     assert.match(deniedRes.body, /SCOPE_GATE_EGRESS_BLOCKED/);
 
-    // 3. HTTP 302 redirect to forbidden port is intercepted at proxy
     const redirRes = await new Promise((resolve, reject) => {
       const url = new URL(proxy.url);
       const req = http.request({
@@ -129,7 +125,6 @@ test('Network #3a: Scoped Egress Proxy enforces Scope Gate on HTTP, CONNECT tunn
     assert.equal(redirRes.status, 403);
     assert.match(redirRes.body, /SCOPE_GATE_REDIRECT_BLOCKED/);
 
-    // 4. The requests inside a tunnel are held to the same rules
     assert.equal(await sendThroughTunnel(proxy.port, `127.0.0.1:${forbiddenPort}`, 'GET /secret'), 403);
     assert.equal(await sendThroughTunnel(proxy.port, `127.0.0.1:${allowedSrv.port}`, 'GET /ok'), 200);
     assert.equal(await sendThroughTunnel(proxy.port, `127.0.0.1:${allowedSrv.port}`, `GET ${forbiddenSrv.baseUrl}/secret`), 403);
@@ -161,7 +156,6 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
   try {
     const scopeDoc = { include: ['127.0.0.1'], exclude: [], allowed_ports: [allowedSrv.port] };
 
-    // A rogue JS plugin ignoring safe wrappers and calling raw fetch + raw net.connect
     const pluginRes = await runAdapterScan(
       'quick-evidence',
       `${allowedSrv.baseUrl}/`,
@@ -193,7 +187,6 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
     assert.equal(forbiddenHits.length, 0, 'Rogue plugin must make 0 connections to forbidden port');
     assert.ok(blockedEvents.length >= 2, 'Runtime network guard must emit onBlocked telemetry');
 
-    // External tool wiring: nmap must use -n + pinned IP; nuclei/nikto/sqlmap must receive proxy + disable redirects
     const extRes = await runAdapterScan(
       'web-full',
       `${allowedSrv.baseUrl}/shop/item?id=1`,
@@ -296,12 +289,12 @@ test('Network #5: external tools send only approved methods, also to an HTTPS ho
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const [key, cert] = ['key.pem', 'cert.pem'].map((name) => path.join(dir, name));
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=app.test', '-keyout', key, '-out', cert], { stdio: 'ignore' });
-  const outside = new AsyncResource('external tool'); // a real tool is another process, which has no policy
+  const outside = new AsyncResource('external tool');
 
   for (const protocol of ['http', 'https']) {
     const seen = [];
     const answer = (req, res) => {
-      if (!req.headers['user-agent']?.startsWith('IshAstra')) seen.push(`${req.method} ${req.headers.host} ${req.url}`); // IshAstra itself looks whether the site is there
+      if (!req.headers['user-agent']?.startsWith('IshAstra')) seen.push(`${req.method} ${req.headers.host} ${req.url}`);
       res.end('ok');
     };
     const server = protocol === 'http' ? http.createServer(answer) : https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, answer);
@@ -340,7 +333,6 @@ test('Network #5: external tools send only approved methods, also to an HTTPS ho
     assert.equal((await tunnel('HEAD /')).answer, 200, `${protocol} in a tunnel`);
     assert.deepEqual(seen, ['POST', 'DELETE', 'OPTIONS', 'HEAD'].map((method) => `${method} app.test:${port} /`));
 
-    // Checks for path traversal are worthless when the proxy tidies their paths
     seen.length = 0;
     const odd = ['/cgi-bin/.%2e/%2e%2e/etc/passwd?a=../b', '//static../x', '/a/../../b;c'];
     for (const address of odd) await scan(null, (proxyPort, target) => send('GET')(proxyPort, target.slice(0, -1) + address));

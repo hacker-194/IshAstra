@@ -35,7 +35,6 @@ test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI sum
           break;
         }
       } catch {
-        // retry until booted
       }
       await sleep(150);
     }
@@ -46,18 +45,15 @@ test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI sum
       'Content-Type': 'application/json',
     };
 
-    // 0. Baseline security headers are present
     const health = await fetch(`${baseUrl}/api/health`);
     assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(health.headers.get('x-frame-options'), 'DENY');
     assert.match(health.headers.get('content-security-policy') || '', /default-src 'self'/);
     assert.match(health.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
 
-    // 1. Unauthenticated protected endpoint returns 401
     const unauth = await fetch(`${baseUrl}/api/overview`);
     assert.equal(unauth.status, 401);
 
-    // 2. Scope Gate rejects out-of-scope target with 403 and logs audit event
     const denied = await fetch(`${baseUrl}/api/assess`, {
       method: 'POST',
       headers: authHeaders,
@@ -65,7 +61,6 @@ test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI sum
     });
     assert.equal(denied.status, 403);
 
-    // 3. Configure local scope and execute authorized assessment (offline profile avoids external DNS waits)
     const scopeRes = await fetch(`${baseUrl}/api/scope`, {
       method: 'POST',
       headers: authHeaders,
@@ -95,7 +90,6 @@ test('API integration: auth enforcement, Scope Gate 403, assessment SARIF/CI sum
     const ci = await (await fetch(`${baseUrl}${job.ci_check_url}`, { headers: authHeaders })).json();
     assert.equal(ci.ci_gate, 'inconclusive', 'no check reached this host');
 
-    // 4. SIEM Audit Export (NDJSON + CEF) and cryptographic chain verification
     const ndjsonRes = await fetch(`${baseUrl}/api/audit/export?format=ndjson`, { headers: authHeaders });
     assert.equal(ndjsonRes.status, 200);
     const ndjsonLines = (await ndjsonRes.text()).trim().split('\n');

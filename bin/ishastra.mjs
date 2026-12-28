@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,7 +39,6 @@ if (cmd === 'version' || cmd === '--version' || cmd === '-v') {
 } else if (cmd === 'start') {
   runNodeScript(['--import', 'tsx/esm', 'server.js']);
 } else if (cmd === 'verify-bundle') {
-  // Runs in the caller's folder, so that a file name means what the caller sees.
   runNodeScript([path.join(ROOT_DIR, 'scripts/verify-evidence.mjs'), ...rest], process.cwd());
 } else if (cmd === 'preflight') {
   runNodeScript(['scripts/preflight.mjs', ...rest]);

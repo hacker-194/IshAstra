@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeJwts } from '../lib/adapters.js';
 
-/** Builds a JWT-shaped string from a header and payload object, with a dummy signature. */
 const jwt = (header, payload) => [header, payload]
   .map((part) => Buffer.from(JSON.stringify(part)).toString('base64url'))
   .concat('sig')
@@ -53,7 +52,7 @@ test('two alg:none tokens report the issue once, citing both tokens', () => {
 
 test('a malformed eyJ token that is not valid base64url JSON is skipped without crashing', () => {
   assert.deepEqual(analyzeJwts('eyJ!!!!.eyJ####'), []);
-  assert.deepEqual(analyzeJwts('eyJhbGci.eyJzdWIi'), []); // base64url but not JSON objects
+  assert.deepEqual(analyzeJwts('eyJhbGci.eyJzdWIi'), []);
 });
 
 test('a huge or non-numeric exp is handled without crashing', () => {

@@ -1,25 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { checkScopeGate } from '../lib/scope_gate.js';
 import { validateWebhookDestination } from '../lib/ssrf_guard.js';
 import { ADAPTER_LIST } from '../lib/adapters.js';
 import { runAdapterScan } from '../lib/scanner.js';
-import { freePort } from './helpers/server.js';
+import { freePort, startLocalServer } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PUBLIC_DNS = async () => [{ address: '93.184.216.34', family: 4 }];
-
-function startLocalServer(handler) {
-  return new Promise((resolve) => {
-    const server = http.createServer(handler);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      resolve({ server, port: addr.port, baseUrl: `http://127.0.0.1:${addr.port}` });
-    });
-  });
-}
 
 async function bootTestServer(extraEnv = {}) {
   const port = await freePort();

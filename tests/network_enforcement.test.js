@@ -13,17 +13,7 @@ import { createScopedEgressProxy } from '../lib/egress_proxy.js';
 import { ADAPTER_LIST } from '../lib/adapters.js';
 import { withScopedNetworkPolicy } from '../lib/network_guard.js';
 import { runAdapterScan } from '../lib/scanner.js';
-import { startTarget } from './helpers/server.js';
-
-function startLocalServer(handler) {
-  return new Promise((resolve) => {
-    const server = http.createServer(handler);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      resolve({ server, port: addr.port, baseUrl: `http://127.0.0.1:${addr.port}` });
-    });
-  });
-}
+import { startLocalServer, startTarget } from './helpers/server.js';
 
 function sendThroughTunnel(proxyPort, authority, requestLine) {
   return new Promise((resolve, reject) => {

@@ -3,22 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { loadLocalQueueSnapshot } from '../lib/job_queue.js';
-import { freePort } from './helpers/server.js';
+import { freePort, startLocalServer } from './helpers/server.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function startLocalServer(handler) {
-  return new Promise((resolve) => {
-    const server = http.createServer(handler);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      resolve({ server, port: addr.port, baseUrl: `http://127.0.0.1:${addr.port}` });
-    });
-  });
-}
 
 async function bootServer(extraEnv = {}) {
   const port = await freePort();

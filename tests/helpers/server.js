@@ -28,6 +28,13 @@ export async function freePort() {
   throw new Error('No free local port found');
 }
 
+export async function startLocalServer(handler = (_req, res) => res.end('ok')) {
+  const server = http.createServer(handler);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  return { server, port, baseUrl: `http://127.0.0.1:${port}` };
+}
+
 export async function startTarget(t, handler = (_req, res) => res.end('ok')) {
   const target = http.createServer(handler);
   await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve));

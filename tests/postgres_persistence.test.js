@@ -106,8 +106,12 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.equal((await api('GET', '/api/ready')).status, 200);
     assert.equal((await api('POST', '/api/policies', { name: 'P', include: ['a.example.test'] })).status, 201);
 
+    const preflight = async () => (await run(['scripts/preflight.mjs', '--allow-insecure'], { ...split, ISHASTRA_BASE_URL: '', ISHASTRA_SCOPE_FILE: '' })).output;
+    assert.match(await preflight(), /\[warn\] ISHASTRA_SCOPE_FILE is not set and no scope is recorded/);
+    assert.equal((await api('POST', '/api/scope', { program: 'Preflight', include: ['a.example.test'], allowed_ports: [443] })).status, 200);
+    assert.match(await preflight(), /\[ok\] workspace scope recorded \(Preflight, 1 include pattern\(s\)\)/);
+
     await db.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${appUser}`);
-    const preflight = async () => (await run(['scripts/preflight.mjs', '--allow-insecure'], { ...split, ISHASTRA_BASE_URL: '' })).output;
     assert.match(await preflight(), /\[FAIL\] .*may not read and write/);
     await run(['scripts/migrate.mjs'], split);
     assert.match(await preflight(), /\[ok\] database tables/);

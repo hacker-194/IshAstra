@@ -52,9 +52,9 @@ async function main() {
   }
 
   const scopeFile = String(process.env.ISHASTRA_SCOPE_FILE || '').trim();
-  if (!scopeFile) {
-    warn('ISHASTRA_SCOPE_FILE is not set; workspace starts default-deny until scope is approved');
-  } else {
+  let scopeChecked = false;
+  if (scopeFile) {
+    scopeChecked = true;
     const { doc } = loadScopeFromFile(ROOT);
     const include = [doc?.include ?? []].flat();
     const [host] = include.map((pattern) => {
@@ -74,6 +74,7 @@ async function main() {
   if (!sqlConfigured) {
     if (allowInsecure) warn('PostgreSQL not configured; skipping database check');
     else fail('PostgreSQL not configured (SQL_HOST/SQL_DB_NAME/SQL_USER/SQL_PASSWORD)');
+    if (!scopeChecked) warn('ISHASTRA_SCOPE_FILE is not set; workspace starts default-deny until scope is approved');
   } else {
     const client = new Client({
       host: process.env.SQL_HOST,
@@ -98,11 +99,24 @@ async function main() {
       if (missing.length) fail(`database is missing tables: ${missing.join(', ')} (run npm run db:migrate)`);
       if (locked.length) fail(`${process.env.SQL_USER} may not read and write: ${locked.join(', ')} (set SQL_ADMIN_USER and run npm run db:migrate, which grants the rights)`);
       if (!missing.length && !locked.length) ok(`database tables present and writable (${tables.length})`);
+      if (!scopeChecked) {
+        const { rows: scopeRows } = await client.query("SELECT value FROM workspace_state WHERE key = 'active_scope'");
+        const scopeValue = scopeRows[0]?.value;
+        const doc = scopeValue && typeof scopeValue === 'object' ? scopeValue.doc : null;
+        const include = [doc?.include ?? []].flat().filter(Boolean);
+        if (include.length) {
+          ok(`workspace scope recorded (${doc.program || 'unnamed'}, ${include.length} include pattern(s)${doc.expires_at ? `, valid until ${doc.expires_at}` : ''})`);
+        } else {
+          warn('ISHASTRA_SCOPE_FILE is not set and no scope is recorded; workspace starts default-deny until scope is approved');
+        }
+        scopeChecked = true;
+      }
     } catch (err) {
       fail(`PostgreSQL check failed: ${err.message}`);
     } finally {
       await client.end().catch(() => {});
     }
+    if (!scopeChecked) warn('ISHASTRA_SCOPE_FILE is not set; workspace starts default-deny until scope is approved');
   }
 
   const baseUrl = String(process.env.ISHASTRA_BASE_URL || '').trim().replace(/\/+$/, '');

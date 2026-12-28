@@ -173,7 +173,7 @@ test('CI security gate workflow removes third-party URLs and uses safe jq payloa
 });
 
 test('Production config validator warns on unsafe test overrides and missing webhook allowlist', () => {
-  const res = validateProductionConfig({
+  const base = {
     NODE_ENV: 'production',
     ISHASTRA_API_KEY: 'a'.repeat(32),
     ISHASTRA_AUDIT_HMAC_KEY: 'b'.repeat(32),
@@ -186,11 +186,14 @@ test('Production config validator warns on unsafe test overrides and missing web
     ISHASTRA_ALLOWED_DOMAINS: 'pilot.example.com',
     ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1',
     ISHASTRA_RATE_LIMIT_DISABLED: '1',
-  });
+  };
+  const res = validateProductionConfig({ ...base, ISHASTRA_ERROR_WEBHOOK_URL: 'https://hooks.example.test/ishastra' });
   assert.equal(res.ok, true);
   assert.ok(res.warnings.some((w) => w.includes('ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE')));
   assert.ok(res.warnings.some((w) => w.includes('ISHASTRA_RATE_LIMIT_DISABLED')));
   assert.ok(res.warnings.some((w) => w.includes('ISHASTRA_WEBHOOK_ALLOWLIST')));
+  const noHook = validateProductionConfig(base);
+  assert.ok(!noHook.warnings.some((w) => w.includes('ISHASTRA_WEBHOOK_ALLOWLIST')), 'no warning when no webhook is set');
 });
 
 test('Backup, restore, and Caddy TLS ops templates exist without hardcoded passwords', () => {

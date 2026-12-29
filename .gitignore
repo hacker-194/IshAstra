@@ -1,5 +1,6 @@
 # Dependencies
 node_modules/
+.claude-flow/
 
 # Environments and local secrets
 .env

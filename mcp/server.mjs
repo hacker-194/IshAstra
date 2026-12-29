@@ -1,0 +1,65 @@
+#!/usr/bin/env node
+// IshAstra MCP server. Entrypoint: `node mcp/server.mjs` (or `npm run mcp`),
+// launched by an MCP client (Claude Desktop, Cursor, etc.) over stdio. It is a
+// THIN AUTHENTICATED CLIENT of IshAstra's own HTTP API — it holds only an API
+// key and forwards each tool call to an /api/assess endpoint, so IshAstra's
+// requireAuth -> requirePermission(ASSESS_RUN) -> scope gate decides every
+// action. No arbitrary-command tool, no privileged in-process path. Request
+// construction and the no-bypass guarantee live in ./requests.mjs.
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import { resolveConfig, callIshastra } from './requests.mjs';
+
+const config = resolveConfig(); // throws unless ISHASTRA_API_KEY is set — never runs unauthenticated
+
+const server = new McpServer({ name: 'ishastra', version: '4.0.2' });
+
+const reply = (result) => ({
+  content: [{ type: 'text', text: JSON.stringify(result.data, null, 2) }],
+  isError: !result.ok, // surfaces server-side 401/403 scope/permission denials to the agent
+});
+
+server.registerTool(
+  'run_assessment',
+  {
+    description:
+      'Run an authorized, non-destructive, scope-gated IshAstra assessment of a target. Authorization, scope and approval are enforced by the IshAstra server; out-of-scope or unpermitted requests are rejected. profile defaults to "quick-evidence".',
+    inputSchema: {
+      target: z.string(),
+      profile: z.string().optional(),
+      policy_id: z.string().optional(),
+      async: z.boolean().optional(),
+    },
+  },
+  async (args) => reply(await callIshastra(config, 'run_assessment', args)),
+);
+
+server.registerTool(
+  'get_assessment',
+  { description: 'Get one assessment job by id.', inputSchema: { job_id: z.string() } },
+  async (args) => reply(await callIshastra(config, 'get_assessment', args)),
+);
+
+server.registerTool(
+  'get_assessment_sarif',
+  { description: "Get an assessment job's findings as a SARIF report.", inputSchema: { job_id: z.string() } },
+  async (args) => reply(await callIshastra(config, 'get_assessment_sarif', args)),
+);
+
+server.registerTool(
+  'get_assessment_report',
+  { description: "Get an assessment job's actionable remediation report (the signed executive report scoped to that job; HTML with format=html, else JSON).", inputSchema: { job_id: z.string() } },
+  async (args) => reply(await callIshastra(config, 'get_assessment_report', args)),
+);
+
+server.registerTool(
+  'list_assessments',
+  {
+    description: "List assessment jobs visible to this API key's workspace.",
+    inputSchema: { state: z.string().optional(), q: z.string().optional() },
+  },
+  async (args) => reply(await callIshastra(config, 'list_assessments', args)),
+);
+
+await server.connect(new StdioServerTransport());

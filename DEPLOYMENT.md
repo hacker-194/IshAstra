@@ -52,9 +52,9 @@ IshAstra runs on a modest laptop: one Node process plus one small Postgres. You 
 
 - **Trial / tiny:** leave the `SQL_*` variables unset to use in-memory storage (no database). Good for a demo, not for real data.
 - **Small organization:** run one small self-hosted Postgres so data stays on your own machine (data residency), or use a managed Postgres — see [Supabase as the database](#supabase-as-the-database) — if sending data off-site is acceptable for you.
-- **Scan concurrency** is the main memory lever: each running scan can launch external scanners. The defaults are gentle (4 scans at once, 2 per workspace). On a larger host, raise them in `.env`:
-  - `ISHASTRA_MAX_SCANS` (default 4) — total scans running at once.
-  - `ISHASTRA_MAX_SCANS_PER_WORKSPACE` (default 2) — per workspace; never more than `ISHASTRA_MAX_SCANS`.
+- **Scan concurrency** is the main memory lever: each running scan can launch external scanners. On a small machine, lower these in `.env` (e.g. `ISHASTRA_MAX_SCANS=2`, `ISHASTRA_MAX_SCANS_PER_WORKSPACE=1`):
+  - `ISHASTRA_MAX_SCANS` (default 12) — total scans running at once.
+  - `ISHASTRA_MAX_SCANS_PER_WORKSPACE` (default 4) — per workspace; never more than `ISHASTRA_MAX_SCANS`.
   - `ISHASTRA_MAX_WAITING_PER_WORKSPACE` (default 100) — queued scans per workspace before new requests are refused.
 
 Each value is clamped to a safe range, so a mistaken setting can never remove the limit.

@@ -1082,10 +1082,10 @@ async function saveFailedJob(jobId, reason) {
 }
 
 // Scan concurrency limits — operator-tunable per host size, clamped to a safe
-// range so a limit can never be removed. Each scan can launch external scanners,
-// so the defaults stay gentle (small-machine friendly); raise on a larger host.
-const MAX_SCANS = envInt('ISHASTRA_MAX_SCANS', 4, 1, 64);
-const MAX_SCANS_PER_WORKSPACE = envInt('ISHASTRA_MAX_SCANS_PER_WORKSPACE', 2, 1, MAX_SCANS);
+// range so a limit can never be removed. Defaults suit a capable host; on a
+// small machine lower them (each scan can launch external scanners that use RAM).
+const MAX_SCANS = envInt('ISHASTRA_MAX_SCANS', 12, 1, 64);
+const MAX_SCANS_PER_WORKSPACE = envInt('ISHASTRA_MAX_SCANS_PER_WORKSPACE', 4, 1, MAX_SCANS);
 const MAX_WAITING_PER_WORKSPACE = envInt('ISHASTRA_MAX_WAITING_PER_WORKSPACE', 100, 1, 10000);
 const scansInProgress = [];
 const waitingScans = [];

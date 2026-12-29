@@ -31,13 +31,17 @@
 ### Added
 
 - Remediation brief: the Findings page and `GET /api/remediation-brief` export the open findings, worst first, with owners, due dates, fix guidance and the authorization details of the scope. Findings show their fix advice in the dashboard, the SARIF report carries it in `rules[].help` and the executive report lists it with the scope authorization reference.
+- The remediation brief groups findings into **Patterns** — by weakness (CWE), by asset and by recurrence across runs — so a systemic cause stands out.
+- Findings that carry a CVSS v3.1 vector (for example from Nuclei) get a computed base score and severity, shown in the remediation brief.
 - Anybody who was given an executive report can check it on the page `/verify`, like a proof of fix.
 - `DELETE /api/controls/auditor/links` revokes all auditor links of a workspace.
-- At most 4 scans of one workspace and 12 of one server run at the same time. The others wait for their turn, and when 100 of a workspace wait, new ones are refused with HTTP 429.
+- At most 4 scans of one workspace and 12 of one server run at the same time. The others wait for their turn, and when 100 of a workspace wait, new ones are refused with HTTP 429. These limits are now tunable per host with `ISHASTRA_MAX_SCANS`, `ISHASTRA_MAX_SCANS_PER_WORKSPACE` and `ISHASTRA_MAX_WAITING_PER_WORKSPACE`; lower them on a small machine.
 - The dashboard shows what is missing before a scan is possible: second factor, written permission, approval. **New Assessment** leads there as long as every scan would be refused.
 - The page **Customer Approvals**: request, give, refuse and revoke an approval, and prove with a DNS record who controls a domain.
 - Supabase can be the database: [DEPLOYMENT.md](DEPLOYMENT.md#supabase-as-the-database). Migrations and restores close the tables to its public API.
 - `scripts/load-test.mjs` measures how fast an installation answers when many people work at once.
+- The MCP server (`npm run mcp`) adds read-only tools so an AI assistant can read the scope (`get_scope`), check a target before a scan (`check_scope`) and list policies (`list_policies`, `get_policy`), and caps each session's calls and repeats (`ISHASTRA_MCP_MAX_CALLS`, `ISHASTRA_MCP_MAX_REPEAT`) so a runaway agent cannot loop.
+- The crawler reports missing HTTP security headers (Content-Security-Policy, HSTS on HTTPS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy) as a finding.
 - Proof of fix: IshAstra repeats the check that found a problem and signs the result. Anybody can check the proof on `/verify` or offline with the public key.
 - A logo: a shield for the written scope, an arrowhead (*astra*) inside it, and a check mark for the proven fix. It is on the dashboard, the page `/verify` and the report. The files are in `docs/brand/`.
 - NRB CRG 2023 §§140 and 143 (validation after a fix) as a regulatory control.

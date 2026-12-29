@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOL_REQUESTS, resolveConfig, callIshastra } from '../mcp/requests.mjs';
+import { TOOL_REQUESTS, resolveConfig, callIshastra, createCallGuard } from '../mcp/requests.mjs';
 
 test('run_assessment builds POST /api/assess with target + default profile', () => {
   const r = TOOL_REQUESTS.run_assessment({ target: 'https://in.scope.example' });
@@ -44,9 +44,37 @@ test('every call carries the Authorization header and surfaces authz denials (no
   assert.equal(out.status, 403);
 });
 
-test('no tool maps outside the auth- and scope-gated /api/assess surface', () => {
+test('createCallGuard stops a runaway session: total cap and loop guard', () => {
+  const total = createCallGuard({ ISHASTRA_MCP_MAX_CALLS: '3', ISHASTRA_MCP_MAX_REPEAT: '100' });
+  total('a', {}); total('b', {}); total('c', {}); // 3 allowed
+  assert.throws(() => total('d', {}), /call limit reached \(3\)/);
+
+  const loop = createCallGuard({ ISHASTRA_MCP_MAX_CALLS: '100', ISHASTRA_MCP_MAX_REPEAT: '2' });
+  loop('get_assessment', { job_id: 'j' }); // repeat 1
+  loop('get_assessment', { job_id: 'j' }); // repeat 2
+  assert.throws(() => loop('get_assessment', { job_id: 'j' }), /repeated 3 times/);
+  // a different call resets the loop counter
+  const mixed = createCallGuard({ ISHASTRA_MCP_MAX_REPEAT: '2' });
+  mixed('x', {}); mixed('x', {}); mixed('y', {}); mixed('x', {}); // no throw
+});
+
+test('no tool maps outside the auth- and scope-gated /api surface', () => {
+  const allowed = ['/api/assess', '/api/scope', '/api/policies'];
   for (const [name, build] of Object.entries(TOOL_REQUESTS)) {
-    const args = name === 'run_assessment' ? { target: 't' } : { job_id: 'j' };
-    assert.ok(build(args).path.startsWith('/api/assess'), `${name} must only hit /api/assess*`);
+    const path = build({ target: 't', job_id: 'j', policy_id: 'p' }).path;
+    assert.ok(allowed.some((p) => path.startsWith(p)), `${name} must only hit gated /api endpoints, got ${path}`);
   }
+});
+
+test('scope + policy tools map to existing read-only gated endpoints', () => {
+  assert.equal(TOOL_REQUESTS.get_scope().method, 'GET');
+  assert.equal(TOOL_REQUESTS.get_scope().path, '/api/scope');
+  const chk = TOOL_REQUESTS.check_scope({ target: 'https://x' });
+  assert.equal(chk.method, 'POST');
+  assert.equal(chk.path, '/api/scope/check'); // validates only — maps to the no-write scope-check endpoint
+  assert.equal(chk.body.target, 'https://x');
+  assert.throws(() => TOOL_REQUESTS.check_scope({}), /target is required/);
+  assert.equal(TOOL_REQUESTS.list_policies().path, '/api/policies');
+  assert.equal(TOOL_REQUESTS.get_policy({ policy_id: 'p1' }).path, '/api/policies/p1');
+  assert.throws(() => TOOL_REQUESTS.get_policy({}), /policy_id is required/);
 });

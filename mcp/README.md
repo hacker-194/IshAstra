@@ -7,7 +7,7 @@ Protocol.
 ## Security model (read this first)
 
 The MCP server is a **thin authenticated client** of IshAstra's own HTTP API. It
-holds only an API key and forwards each tool call to an `/api/assess` endpoint,
+holds only an API key and forwards each tool call to an auth- and scope-gated `/api` endpoint,
 so IshAstra enforces `requireAuth` → `requirePermission(assess:run)` → the scope
 gate on **every** call. There is **no** arbitrary-command tool and **no**
 privileged in-process path: an out-of-scope target or an under-permissioned key
@@ -56,3 +56,13 @@ ISHASTRA_API_KEY=<your-least-privilege-key> \
 | `get_assessment_sarif` | `GET /api/assess/:job_id/sarif` | findings as SARIF |
 | `get_assessment_report` | `GET /api/assess/:job_id/report` | actionable remediation report (signed) |
 | `list_assessments` | `GET /api/assess` | jobs in the key's workspace |
+| `get_scope` | `GET /api/scope` | targets currently in scope (read-only) |
+| `check_scope` | `POST /api/scope/check` | is a target in scope? validates only, runs nothing |
+| `list_policies` | `GET /api/policies` | assessment policies in the workspace |
+| `get_policy` | `GET /api/policies/:policy_id` | one policy |
+
+All tools are read-only except `run_assessment` (which is itself scope- and permission-gated). There is no scope/policy **write** tool and no arbitrary-command tool, by design.
+
+### Session guardrails
+
+The server stops a runaway or looping agent on its own, in addition to the server-side rate limits: at most `ISHASTRA_MCP_MAX_CALLS` tool calls per session (default 100) and at most `ISHASTRA_MCP_MAX_REPEAT` identical back-to-back calls (default 20). Raise either env var to allow more.

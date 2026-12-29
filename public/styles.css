@@ -323,6 +323,7 @@ code {
 .check-result:empty { display: none; }
 
 .check-result:not(:empty) + .card { margin-top: var(--space-3); }
+.modal-body > .table-wrapper { margin-bottom: var(--space-4); }
 
 .form-hint {
   font-size: var(--text-xs);

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { Client, type PoolClient } from 'pg';
 import { db, pool } from './index.ts';
 import {
@@ -47,6 +47,15 @@ export async function upsertUser(uid: string, email: string, displayName = '') {
     return row;
   } catch (error) {
     throw sanitizeDbError('upsertUser', error);
+  }
+}
+
+export async function deleteUsers(emails: string[]): Promise<void> {
+  if (!db) return;
+  try {
+    await db.delete(users).where(inArray(sql`lower(${users.email})`, emails));
+  } catch (error) {
+    throw sanitizeDbError('deleteUsers', error);
   }
 }
 

@@ -83,7 +83,7 @@ Without a database everything is in memory. This is for trying it out; in produc
 | `approver` | also change scope, approvals, permits and API keys |
 | `admin` | the same; in the administrator workspace also platform settings, tenants, schedule and error log |
 
-Somebody who signs in with Google is `approver` in their own workspace, or `admin` when listed in `ISHASTRA_ADMIN_EMAILS`. Each person sees only their own workspace; administrators see all.
+Somebody who signs in with Google is `admin` when listed in `ISHASTRA_ADMIN_EMAILS`, has the role that an administrator gave them when they were added to a workspace (`members` of the tenant), and is otherwise `approver` in a workspace of their own. Each person sees only one workspace; administrators see all.
 
 | Plan | Targets | Also includes, in the enterprise edition |
 |---|---|---|

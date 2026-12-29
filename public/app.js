@@ -406,7 +406,7 @@ const VIEWS = {
         <td>${badge(text(tn.status), tn.status === 'active' ? 'severity-low' : 'severity-high')}</td>
         <td>${tn.assessment_count}</td>
         <td>${tn.asset_count}</td>
-        <td>${tn.admin ? '' : tn.status === 'active' ? rowButton('suspend', tn.tenant_id, 'Suspend') : rowButton('activate', tn.tenant_id, 'Activate')}</td>
+        <td>${tn.admin ? '' : html`${rowButton('people', tn.tenant_id, 'People')} ${tn.status === 'active' ? rowButton('suspend', tn.tenant_id, 'Suspend') : html`${rowButton('activate', tn.tenant_id, 'Activate')} ${rowButton('delete', tn.tenant_id, 'Delete', 'btn-danger')}`}`}</td>
       </tr>`, 'No tenants.');
   },
 
@@ -1109,6 +1109,42 @@ onRowButton('tenants-rows', {
     await changeTenant(id, { status: 'suspended' });
   },
   activate: (id) => changeTenant(id, { status: 'active' }),
+  async delete(id) {
+    if (!await confirmed(`Delete ${id} with all its records?`, 'Its scans, findings, evidence, scope, API keys and people are deleted for good. Download what the customer still needs first. The audit log stays, and older backups still contain the records.', 'Delete for good')) return;
+    await send('DELETE', `/api/tenants/${id}`);
+    showToast('Tenant deleted', 'success');
+    await loadView();
+  },
+  async people(id) {
+    const { items } = await apiFetch('/api/tenants');
+    openModal('modal-people');
+    showPeople(items.find((tn) => tn.tenant_id === id));
+  },
+});
+
+let team;
+function showPeople(tenant) {
+  team = tenant;
+  setText('modal-people-title', `People of ${team.name}`);
+  fillTable('people-rows', Object.entries(team.members ?? {}), ([email, role]) => html`
+    <tr><td class="cell-wrap">${email}</td><td>${role}</td><td>${rowButton('remove', email, 'Remove')}</td></tr>`, 'Nobody yet.');
+}
+
+async function savePeople(members, message) {
+  showPeople(await send('PATCH', `/api/tenants/${team.tenant_id}`, { members }));
+  showToast(message, 'success');
+}
+
+onSubmit('people-form', async () => {
+  const email = fieldValue('person-email').toLowerCase();
+  await savePeople({ ...team.members, [email]: fieldValue('person-role') }, `${email} can sign in`);
+  byId('people-form').reset();
+});
+onRowButton('people-rows', {
+  async remove(email) {
+    const { [email]: _removed, ...others } = team.members;
+    await savePeople(others, `${email} has no access any more`);
+  },
 });
 byId('tenants-rows').addEventListener('change', ({ target }) => run(() => changeTenant(target.dataset.tenant, { tier: target.value }), target));
 

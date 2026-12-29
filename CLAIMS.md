@@ -44,6 +44,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 - The rating of a report rests on what the checks saw from outside, without signing in. The report lists the checks for each target.
 - The number of records in one workspace is not limited. All records are held in memory, so very large workspaces need a larger server.
 - A workspace has one second factor for all of its people.
+- Only administrators of the platform can add people to a workspace, and one e-mail address belongs to one workspace only.
 - Whoever may manage API keys can create a second key. An independent approver is therefore only as independent as the people who hold this right.
 - Rate limits are counted by each server separately.
 - The declared data region is a label in reports. It does not move data.

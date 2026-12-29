@@ -348,6 +348,37 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.deepEqual([count(pro, 202), count(pro, 429)], [20, 5]);
   });
 
+  it('nothing of a deleted customer is left in the database, except in the audit log', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const google = await startSignIn(t);
+    const settings = { ...env, ...google.env, ISHASTRA_ENTERPRISE: '1', ISHASTRA_ALLOWED_DOMAINS: 'corp.test' };
+    const first = await boot(t, settings);
+    const asha = google.signIn('Asha@bank.test');
+    await first.api('POST', '/api/tenants', { tenant_id: 'bank', display_name: 'Bank', tier: 'pro' });
+    await first.api('PATCH', '/api/tenants/bank', { members: { 'asha@bank.test': 'approver', 'bina@bank.test': 'viewer' } });
+    assert.equal((await first.api('GET', '/api/overview', undefined, google.signIn('bina@bank.test'))).status, 200);
+    await first.api('PATCH', '/api/tenants/bank', { members: { 'asha@bank.test': 'approver' } });
+    await first.api('POST', '/api/scope', { include: ['shop.bank.test'] }, asha);
+    await first.api('POST', '/api/assets', { asset: 'https://shop.bank.test/' }, asha);
+    await first.api('POST', '/api/auth/mfa/setup', {}, asha);
+    const people = async () => (await db.query("SELECT email FROM users WHERE email ILIKE '%bank%'")).rows.map((row) => row.email);
+    const records = async () => (await db.query("SELECT data FROM workspace_records WHERE to_jsonb(workspace_records)::text ILIKE '%bank%'")).rows.map((row) => row.data);
+    assert.deepEqual(await people(), ['Asha@bank.test'], 'who was removed from the workspace is gone already');
+    assert.ok((await records()).length >= 4);
+
+    await first.api('PATCH', '/api/tenants/bank', { status: 'suspended' });
+    assert.equal((await first.api('DELETE', '/api/tenants/bank')).status, 200);
+    assert.deepEqual(await people(), []);
+    assert.deepEqual(await records(), [{ tenant_id: 'bank' }], 'only the ID, so that nobody gets it again');
+    await first.api('POST', '/api/tenants', { tenant_id: 'nobody-signed-in' });
+    await first.api('PATCH', '/api/tenants/nobody-signed-in', { status: 'suspended' });
+    assert.equal((await first.api('DELETE', '/api/tenants/nobody-signed-in')).status, 200);
+    await first.stop();
+    const second = await boot(t, settings);
+    assert.deepEqual((await second.api('GET', '/api/tenants')).json.items.map((w) => w.tenant_id), ['admin']);
+    assert.equal((await second.api('GET', '/api/audit/verify')).json.valid, true);
+  });
+
   it('SQL_SSL is used for every connection', async (t) => {
     const { env } = await createScratchDatabase(t);
     const secure = { ...env, SQL_SSL: 'require' };
@@ -567,6 +598,31 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
       job = await read();
     }
     assert.deepEqual(job, { state: 'completed', attempt: 2 });
+    const resumed = (await second.api('GET', '/api/audit?event=assessment_resumed')).json.audit_logs;
+    assert.equal(resumed.length, 1);
+  });
+
+  it('a peer already running takes over a job created on an instance that then crashes', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    let answer = false;
+    const target = await startTarget(t, (_req, res) => { if (answer) res.end('ok'); });
+    const scope = { include: ['127.0.0.1'], allowed_ports: [target.port] };
+    const fastTimer = 'const real = setInterval; globalThis.setInterval = (fn, ms, ...rest) => real(fn, ms === 60000 ? 250 : ms, ...rest)';
+    const instance = { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(fastTimer)}` };
+    const first = await boot(t, instance);
+    await first.api('POST', '/api/scope', scope);
+    const second = await boot(t, instance); // both running and caught up BEFORE the job is created
+    const { json: { id } } = await first.api('POST', '/api/assess', { target: target.url, async: true });
+    await new Promise((resolve) => setTimeout(resolve, 1500)); // first is now scanning (hung on the unanswered target)
+    answer = true;
+    await first.kill();
+    const read = async () => (await db.query("SELECT data->>'state' AS state, (data->>'attempt')::int AS attempt FROM workspace_records WHERE record_id = $1", [id])).rows[0];
+    let job;
+    for (let i = 0; i < 40 && job?.state !== 'completed'; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      job = await read();
+    }
+    assert.deepEqual(job, { state: 'completed', attempt: 2 }, 'the already-running peer must learn of the new job and fail it over');
     const resumed = (await second.api('GET', '/api/audit?event=assessment_resumed')).json.audit_logs;
     assert.equal(resumed.length, 1);
   });

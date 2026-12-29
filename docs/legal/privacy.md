@@ -9,7 +9,7 @@ Whoever runs an IshAstra server decides which data it holds and is responsible f
 - The names and contact details that users enter for approvers, testers, reviewers and vendors.
 - Scan targets, findings, evidence and reports. Findings can contain excerpts of what a target answered.
 
-Records stay until they are deleted. The audit log cannot be shortened without breaking its chain.
+Records stay until they are deleted. An administrator can delete a workspace with all its records and the accounts of its people on the **Tenants** page. The audit log cannot be shortened without breaking its chain, so it keeps who did what, with e-mail addresses. Backups keep deleted records until they expire (`BACKUP_RETENTION_DAYS`, 14 days, and your own copies).
 
 ## Connections to others
 

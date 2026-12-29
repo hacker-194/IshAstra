@@ -37,7 +37,10 @@ export async function startLocalServer(handler = (_req, res) => res.end('ok')) {
 
 export async function startTarget(t, handler = (_req, res) => res.end('ok')) {
   const target = http.createServer(handler);
-  await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve));
+  do {
+    if (target.listening) await new Promise((resolve) => target.close(resolve));
+    await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve));
+  } while (String(target.address().port).endsWith('443')); // the scheduler would expect HTTPS there
   t.after(() => { target.close(); target.closeAllConnections(); });
   const { port } = target.address();
   return { url: `http://127.0.0.1:${port}/`, port };

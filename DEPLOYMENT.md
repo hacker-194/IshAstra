@@ -179,15 +179,19 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 
 | Setting | Effect |
 |---|---|
-| `ISHASTRA_ALLOWED_DOMAINS`, `ISHASTRA_ALLOWED_EMAILS` | Who may sign in. Everybody gets a workspace of their own. |
+| `ISHASTRA_ALLOWED_DOMAINS`, `ISHASTRA_ALLOWED_EMAILS` | Who may sign in. Everybody gets a workspace of their own, unless an administrator added them to another one. |
 | `ISHASTRA_ADMIN_EMAILS` | Who administers the platform. They share the administrator workspace. |
 | `ISHASTRA_API_KEY` | The first administrator key. It cannot be revoked in the dashboard, only changed in `.env`. |
 
-**When somebody leaves**, remove them from the settings and restart. Their next request is refused, and so are the API keys of their own workspace. Revoke keys they created in the administrator workspace under **Settings**.
+**People of one customer.** On the **Tenants** page, **People** adds the Google accounts that share a workspace, each with one of the roles below. They need no entry in the settings above, and see only this workspace. Name at least two with the role `approver` when an independent approver is required. Scripts send `PATCH /api/tenants/<ID>` with `{"members": {"asha@example.com": "approver"}}`; the list replaces the one before.
+
+**When somebody leaves**, remove them under **People**, which works at once, or from the settings, followed by a restart. Their next request is refused, and so are the API keys of a workspace of their own. Revoke keys they created in the administrator workspace under **Settings**.
 
 **API keys** work until they are revoked. Give each script its own key with the lowest role that is enough: `viewer` reads, `operator` runs assessments, `policy_manager` also writes policies, `approver` also changes scopes, permits and keys.
 
 **Tenants.** On the **Tenants** page administrators see all workspaces, change their plan and suspend them. The plan limits how many targets a workspace may have. In the [enterprise edition](README.md#editions) they also create workspaces for other organizations; there permits need the plan `standard` and independent reviews need `pro`.
+
+**When a customer leaves**, hand over their reports and evidence, suspend the workspace and select **Delete**. This deletes its scans, findings, evidence, scope, permits, API keys and people for good. The audit log keeps its entries, and older backups contain everything until they expire. The ID is not given out again.
 
 **Second factor.** Each workspace has one authenticator secret and eight recovery codes, set up under **Settings**. From then on the workspace is asked for a code when it creates or revokes keys, changes the scope, gives an approval, or for other sensitive actions. Every code works once. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until the workspace has set it up. Five wrong codes lock that person or key out for five minutes; others can still work. If the authenticator and all recovery codes are lost, see [Lost second factor](#lost-second-factor).
 
@@ -254,7 +258,7 @@ docker compose --profile backup run --rm backup   # with Docker, into the volume
 scripts/backup-db.sh /var/backups/ishastra/today.dump   # without Docker
 ```
 
-Each backup has a `.sha256` file. Automatic backups older than `BACKUP_RETENTION_DAYS` (14) are removed; backups you named yourself are not. For a daily backup put the first command, or [`examples/cron-backup.sh`](examples/cron-backup.sh), into cron. The backup contains the tables of IshAstra only. The PostgreSQL tools must have the same major version as the server; the Compose service has, unless you use your own database (`BACKUP_POSTGRES_VERSION`).
+Each backup has a `.sha256` file. Automatic backups older than `BACKUP_RETENTION_DAYS` (14) are removed; backups you named yourself are not. With `docker-compose.production.yml` the service `daily-backup` makes one at every start and then every day; `docker compose ps` shows it as unhealthy when the newest is older than 25 hours. Without it, put the first command, or [`examples/cron-backup.sh`](examples/cron-backup.sh), into cron. The backup contains the tables of IshAstra only. The PostgreSQL tools must have the same major version as the server; the Compose service has, unless you use your own database (`BACKUP_POSTGRES_VERSION`).
 
 Copy backups to another host, and keep `.env` and `secrets/` in a safe place too:
 
@@ -332,7 +336,7 @@ docker compose up -d
 - [ ] Second factor set up for the administrator workspace, recovery codes stored safely
 - [ ] Scope recorded with the reference of a signed authorization, and approved
 - [ ] Old API keys reviewed and revoked
-- [ ] Daily backup copied to another host, and a restore tried
+- [ ] `daily-backup` is healthy, its files are copied to another host every day, and a restore was tried
 - [ ] Alerts for `/api/ready`, disk space, backups and the certificate
 - [ ] One complete run on the real system: sign in, assessment, finding, fix, **Check the fix**, proof checked on `/verify`
 - [ ] For regulated data: an independent penetration test

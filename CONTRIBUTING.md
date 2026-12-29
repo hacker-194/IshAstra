@@ -20,6 +20,7 @@ Development needs no `.env`. A server without `ISHASTRA_API_KEY` and without a d
 ```bash
 npm run lint       # ESLint and types
 npm test
+npm run test:coverage   # what CI runs: fails below 85 % of lines or 70 % of branches
 ```
 
 The tests that need PostgreSQL are skipped unless you name a server on which they may create and drop their own databases:

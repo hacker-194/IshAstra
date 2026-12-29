@@ -101,7 +101,7 @@ export async function bootServer(extraEnv = {}) {
   let port;
   for (let i = 0; i < 300 && child.exitCode === null && !port; i += 1) {
     await sleep(100);
-    port = output.match(/running on http:\S+:(\d+)/)?.[1];
+    port = output.match(/running on http:\/\/[^\s"]+:(\d+)/)?.[1];
   }
   assert.ok(port, `Server should start. Output: ${output}`);
   const baseUrl = `http://127.0.0.1:${port}`;

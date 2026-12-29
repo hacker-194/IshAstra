@@ -28,6 +28,11 @@ const createPool = (): Pool => {
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,
       query_timeout: 60000,
+      // The server stops a statement too, not only the client: a runaway query cannot hold a
+      // connection and locks after the client gave up on it.
+      statement_timeout: Math.max(1000, Math.min(600000, Number(process.env['SQL_STATEMENT_TIMEOUT_MS']) || 60000)),
+      idle_in_transaction_session_timeout: 60000,
+      application_name: 'ishastra',
       keepAlive: true,
     });
 
@@ -47,6 +52,11 @@ const createPool = (): Pool => {
 
 export const pool = isDatabaseConfigured() ? createPool() : null;
 export const db = pool ? drizzle(pool, { schema }) : null;
+
+export function poolStats(): { total: number; idle: number; waiting: number } | null {
+  if (!pool) return null;
+  return { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount };
+}
 
 export async function pingDatabase(timeoutMs = 3000): Promise<boolean> {
   if (!pool) return true;

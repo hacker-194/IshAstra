@@ -94,6 +94,6 @@ jobs:
           set -euo pipefail
           npm run lint
           for script in scripts/*.sh examples/*.sh; do bash -n "$script"; done
-          npm test | tee test.log
+          npm run test:coverage | tee test.log
           grep -Eq '^(#|ℹ) skipped 0$' test.log || { echo "::error::Some tests were skipped. Search the log for SKIP."; exit 1; }
 

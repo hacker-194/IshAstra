@@ -32,6 +32,8 @@ import {
 } from './lib/findings.js';
 import { cidrOverlapsPrivate, createScanLookup, isPrivateOrBlockedHost, readAuthHeaders, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
+import { accessLogMiddleware, createLogger, installConsoleLogger, logSettings } from './lib/logger.js';
+import { createMetrics, metricsToken } from './lib/metrics.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerComplianceRoutes } from './routes/compliance.js';
@@ -73,7 +75,7 @@ import {
   hasPermission,
   normalizeKeyRole,
 } from './lib/permissions.js';
-import { closePool, isDatabaseConfigured, pingDatabase } from './src/db/index.ts';
+import { closePool, isDatabaseConfigured, pingDatabase, poolStats } from './src/db/index.ts';
 import {
   appendAuditTransactional,
   bumpClusterRevision,
@@ -118,6 +120,9 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = (process.env.ISHASTRA_API_KEY || '').trim() || isDatabaseConfigured() ? '0.0.0.0' : '127.0.0.1';
 const { version: APP_VERSION } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const STARTED_AT = Date.now();
+const LOG_SETTINGS = logSettings(process.env);
+const logger = createLogger({ format: LOG_SETTINGS.format, level: LOG_SETTINGS.level, service: 'ishastra', version: APP_VERSION });
+if (LOG_SETTINGS.format === 'json' || LOG_SETTINGS.level !== 'info') installConsoleLogger(logger);
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self' https://www.gstatic.com https://apis.google.com",
@@ -1622,6 +1627,26 @@ app.disable('x-powered-by');
 app.use(['/api/imports', '/api/evidence/verify', '/api/reports/executive/verify'], express.json({ limit: '2mb' }));
 app.use(express.json({ limit: '100kb' }));
 
+const METRICS_TOKEN = metricsToken(process.env);
+const metrics = METRICS_TOKEN ? createMetrics({
+  version: APP_VERSION,
+  gauges: () => {
+    const db = poolStats();
+    return {
+      ishastra_scan_jobs_running: { help: 'Scans running on this instance.', value: runningJobs.size },
+      ishastra_errors_recorded_total: { type: 'counter', help: 'Server errors recorded since start.', value: errorMonitor.list({ limit: 1 }).total_recorded },
+      ishastra_shutting_down: { help: '1 while the server drains for a stop.', value: isShuttingDown ? 1 : 0 },
+      ishastra_storage_database: { help: '1 when PostgreSQL keeps the data, 0 for in-memory storage.', value: dbActive ? 1 : 0 },
+      ...(db ? {
+        ishastra_db_pool_connections: { help: 'Open PostgreSQL connections in the pool.', value: db.total },
+        ishastra_db_pool_idle: { help: 'Idle PostgreSQL connections in the pool.', value: db.idle },
+        ishastra_db_pool_waiting: { help: 'Queries waiting for a free PostgreSQL connection.', value: db.waiting },
+      } : {}),
+    };
+  },
+}) : null;
+if (metrics) app.use(metrics.middleware);
+
 app.use((_req, res, next) => {
   activeRequests += 1;
   let decremented = false;
@@ -1655,6 +1680,10 @@ app.use((req, res, next) => {
   }
   next();
 });
+if (LOG_SETTINGS.accessLog) app.use(accessLogMiddleware(logger));
+
+// Prometheus scrape endpoint: 404 unless ISHASTRA_METRICS_TOKEN is set, then bearer-token only.
+app.get('/metrics', metrics ? metrics.handler(METRICS_TOKEN) : (_req, res) => res.status(404).json({ detail: 'Not found' }));
 
 const apiRateLimiter = createRateLimiter({
   windowMs: 60_000,
@@ -2836,6 +2865,11 @@ if (!process.env.ISHASTRA_NO_LISTEN) {
       console.error('[JobQueue] Startup job recovery error:', err?.message || err);
     });
   });
+  // Keep idle connections open longer than the reverse proxy does (Caddy is set to 30 s),
+  // so the proxy never reuses a connection that Node has just closed (a 502 for the user).
+  server.keepAliveTimeout = envInt('ISHASTRA_KEEPALIVE_TIMEOUT_MS', 65_000, 1_000, 600_000);
+  server.headersTimeout = server.keepAliveTimeout + 1_000;
+  server.requestTimeout = envInt('ISHASTRA_REQUEST_TIMEOUT_MS', 300_000, 10_000, 3_600_000);
   server.on('error', (err) => {
     console.error(`[IshAstra] Cannot listen on ${HOST}:${PORT}: ${err.code || err.message}`);
     process.exit(1);

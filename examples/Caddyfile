@@ -10,7 +10,15 @@ localhost:443 {
 		health_uri /api/health
 		health_interval 15s
 		health_timeout 5s
+		# Shorter than the server's keep-alive (65 s), so a reused connection is never one that Node closed.
+		transport http {
+			keepalive 30s
+		}
 	}
+
+	# Metrics are for a scraper on the internal network (http://ishastra:3000/metrics), not the internet.
+	@metrics path /metrics
+	respond @metrics 404
 
 	encode gzip zstd
 }

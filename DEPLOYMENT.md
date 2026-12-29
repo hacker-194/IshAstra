@@ -307,11 +307,40 @@ Test it before you need it: `scripts/test-backup-restore.sh --restore-temp` make
 | What | Where |
 |---|---|
 | The process runs | `GET /api/health` answers 200 |
-| It can work: database reachable, audit log intact | `GET /api/ready` answers 200, otherwise 503 |
-| Errors | The container log. With `ISHASTRA_ERROR_WEBHOOK_URL` they are also sent to that address, without secrets. |
+| It can work: database reachable, audit log intact | `GET /api/ready` answers 200, otherwise 503. It also answers 503 while the server drains for a stop, so a load balancer takes it out first. |
+| Logs | The container log. With Docker Compose each line is one JSON object (`ISHASTRA_LOG_FORMAT=json`) with `time`, `level`, `component`, `msg` and, for requests, `method`, `path`, `route`, `status`, `duration_ms` and `request_id`. Query strings and secrets are left out. |
+| Errors | In the log with `"type":"ishastra_error_event"`. With `ISHASTRA_ERROR_WEBHOOK_URL` they are also sent to that address, without secrets. `GET /api/ops/errors` (administrator) lists the latest. |
+| Metrics | `GET /metrics` in Prometheus format, when `ISHASTRA_METRICS_TOKEN` is set |
 | Audit log for a SIEM | `GET /api/audit/export?format=ndjson` or `format=cef`, at most the latest 2,000 entries per request |
 
 Also watch disk space, the age of the last backup and the certificate's end date.
+
+**Logs.** Every response carries an `X-Request-ID` header; search the log for that value to find the request and any error it caused. A proxy may send its own `X-Request-ID`, which IshAstra keeps. `ISHASTRA_LOG_LEVEL=debug` adds the health probes; `warn` keeps only problems. `ISHASTRA_LOG_FORMAT=text` gives plain lines, the default outside Docker. Docker keeps 5 files of 10 MB per container; send them to your log system with its Docker driver or agent.
+
+**Metrics.** Set `ISHASTRA_METRICS_TOKEN` (`openssl rand -hex 32`) and restart. Caddy answers 404 for `/metrics` from outside, so scrape the container on the internal network:
+
+```yaml
+scrape_configs:
+  - job_name: ishastra
+    metrics_path: /metrics
+    authorization:
+      credentials_file: /etc/prometheus/ishastra-token
+    static_configs:
+      - targets: ["ishastra:3000"]
+```
+
+| Metric | Meaning |
+|---|---|
+| `ishastra_http_requests_total{method,route,status}` | Requests by route and status class (`2xx`, `5xx`, ...) |
+| `ishastra_http_request_duration_seconds` | Answer time per route (histogram) |
+| `ishastra_http_requests_in_flight`, `ishastra_scan_jobs_running` | Current load |
+| `ishastra_errors_recorded_total` | Server errors since start |
+| `ishastra_db_pool_connections`, `_idle`, `_waiting` | PostgreSQL pool; `waiting` above 0 for long means `SQL_POOL_MAX` is too small |
+| `nodejs_eventloop_delay_p99_seconds`, `process_resident_memory_bytes` | The process is overloaded or leaks memory |
+
+Useful alerts: `/api/ready` not 200 for 2 minutes; `rate(ishastra_http_requests_total{status="5xx"}[5m]) > 0`; `ishastra_db_pool_waiting > 0` for 5 minutes; the event loop delay above 0.5 s.
+
+**Timeouts.** A database statement stops after 60 s (`SQL_STATEMENT_TIMEOUT_MS`). Idle client connections stay open 65 s (`ISHASTRA_KEEPALIVE_TIMEOUT_MS`), longer than Caddy keeps them (30 s), so the proxy never sends a request on a connection that Node just closed. With another proxy, keep its upstream keep-alive below this value. On `SIGTERM` the server stops taking requests, waits up to 4.5 s for running ones, saves its state and exits; Docker gives it 15 s. Scans that were running are picked up again after the next start.
 
 ## Lost audit key
 
@@ -353,5 +382,6 @@ docker compose up -d
 - [ ] Old API keys reviewed and revoked
 - [ ] `daily-backup` is healthy, its files are copied to another host every day, and a restore was tried
 - [ ] Alerts for `/api/ready`, disk space, backups and the certificate
+- [ ] Logs collected from the container, and, if you use Prometheus, `ISHASTRA_METRICS_TOKEN` set and the alerts under [Monitoring](#monitoring)
 - [ ] One complete run on the real system: sign in, assessment, finding, fix, **Check the fix**, proof checked on `/verify`
 - [ ] For regulated data: an independent penetration test

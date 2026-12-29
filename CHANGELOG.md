@@ -16,6 +16,9 @@
 - The **Regulatory Controls** page creates a read-only auditor link with an expiry and revokes all links of the workspace.
 - Assessments can carry sign-in headers (`auth_headers`, a JSON object) so that the built-in checks see pages behind a login. The dashboard has an optional field in **New Assessment**. The headers are stored encrypted, are never returned, and are reused by **Check the fix**.
 - Production start-up now refuses to use the same value for two required secrets. It warns when MFA, customer approval or an independent approver is not required.
+- **Structured logs.** With `ISHASTRA_LOG_FORMAT=json` (the Docker Compose default) every log line is one JSON object with level, component and message, and each request gets an access line with method, route, status, duration and request id. Query strings and secrets are left out. `ISHASTRA_LOG_LEVEL` and `ISHASTRA_ACCESS_LOG` tune it. Outside Docker the plain text logs stay the default.
+- **Prometheus metrics** at `GET /metrics`: requests and answer times per route, requests in flight, running scans, recorded errors, the PostgreSQL pool, memory and event loop delay. It is off unless `ISHASTRA_METRICS_TOKEN` is set and answers only that bearer token. The Caddy examples answer 404 for it from outside. Production start-up refuses a short metrics token or one that equals another secret.
+- `npm run test:coverage` reports line and branch coverage of `lib/`, `routes/`, `src/` and `server.js`, and CI now runs it: the build fails below 85 % of lines or 70 % of branches (90 % and 79 % today).
 
 ### Changed
 
@@ -24,6 +27,8 @@
 - The Docker Compose defaults now require MFA, customer approval and an independent approver. Set them to `0` in `.env` to turn them off.
 - `ISHASTRA_TRUST_PROXY` sets how many reverse proxies IshAstra trusts for the client address (default `1`). Use `0` or `off` only when clients connect directly.
 - An unhandled promise rejection now drains and stops the server with exit code 1, like an uncaught exception.
+- PostgreSQL now stops a statement on the server after 60 s (`SQL_STATEMENT_TIMEOUT_MS`), ends sessions left idle inside a transaction after 60 s, and names its connections `ishastra`. Before, only the client gave up and the query kept running.
+- The server keeps idle connections open 65 s (`ISHASTRA_KEEPALIVE_TIMEOUT_MS`) and the Caddy examples reuse them for at most 30 s. Before, Node closed them after 5 s while Caddy kept them up to 2 minutes, which could answer a request with 502.
 
 ### Fixed
 

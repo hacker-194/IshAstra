@@ -58,6 +58,7 @@
     "db:migrate": "node scripts/migrate.mjs",
     "preflight": "node scripts/preflight.mjs",
     "test": "NODE_ENV=test ISHASTRA_ENTERPRISE=1 node --test --test-concurrency=2 tests/*.test.js",
+    "test:coverage": "NODE_ENV=test ISHASTRA_ENTERPRISE=1 node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-lines=85 --test-coverage-branches=70 --test-coverage-include='lib/**' --test-coverage-include='routes/**' --test-coverage-include='src/**' --test-coverage-include=server.js tests/*.test.js",
     "lint": "eslint . && tsc --noEmit"
   },
   "dependencies": {

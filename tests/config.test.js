@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import { spawn, spawnSync } from 'node:child_process';
-import { REQUIRED_SECRETS, REQUIRED_SQL_VARS, sqlSslOptions, validateProductionConfig } from '../lib/config.js';
+import { REQUIRED_SECRETS, REQUIRED_SQL_VARS, envInt, sqlSslOptions, validateProductionConfig } from '../lib/config.js';
 import { boot, bootServer, freePort, startTarget } from './helpers/server.js';
 
 function strongEnv() {
@@ -15,6 +15,14 @@ function strongEnv() {
   for (const name of REQUIRED_SQL_VARS) env[name] = `test-${name.toLowerCase()}`;
   return env;
 }
+
+test('envInt clamps operator-tuned limits and falls back safely', () => {
+  assert.equal(envInt('X', 4, 1, 64, {}), 4, 'absent -> default');
+  assert.equal(envInt('X', 4, 1, 64, { X: 'nonsense' }), 4, 'invalid -> default');
+  assert.equal(envInt('X', 4, 1, 64, { X: '8' }), 8, 'valid passes through');
+  assert.equal(envInt('X', 4, 1, 64, { X: '0' }), 1, 'clamped up to min (limit never disabled)');
+  assert.equal(envInt('X', 4, 1, 64, { X: '9999' }), 64, 'clamped down to max');
+});
 
 test('Production config validation rejects missing secrets and in-memory storage', () => {
   const bad = validateProductionConfig({ NODE_ENV: 'production' });

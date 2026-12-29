@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { TOOL_REQUESTS, resolveConfig, callIshastra, createCallGuard } from '../mcp/requests.mjs';
 
 test('run_assessment builds POST /api/assess with target + default profile', () => {
@@ -77,4 +80,11 @@ test('scope + policy tools map to existing read-only gated endpoints', () => {
   assert.equal(TOOL_REQUESTS.list_policies().path, '/api/policies');
   assert.equal(TOOL_REQUESTS.get_policy({ policy_id: 'p1' }).path, '/api/policies/p1');
   assert.throws(() => TOOL_REQUESTS.get_policy({}), /policy_id is required/);
+});
+
+test('the MCP server tells its client the version of IshAstra', async (t) => {
+  const client = new Client({ name: 'test', version: '1' });
+  t.after(() => client.close());
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: ['mcp/server.mjs'], env: { ISHASTRA_API_KEY: 'k' } }));
+  assert.equal(client.getServerVersion().version, JSON.parse(readFileSync('package.json', 'utf8')).version);
 });

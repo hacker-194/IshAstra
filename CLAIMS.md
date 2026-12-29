@@ -5,7 +5,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 | IshAstra shows | It does not show |
 |---|---|
 | Every assessment was checked against a recorded scope before it started | That the person who recorded the scope had the right to authorize it. Read the signed authorization. |
-| The audit log was not changed after it was written, as long as the audit key stayed secret | That everything that happened was logged, or that nobody with the key rewrote the log |
+| The audit log was not changed after it was written, as long as the audit key stayed secret | That everything that happened was logged, that nobody with the key rewrote the log, or that nobody put an older copy of the whole database back |
 | Proof of fix: a check found the problem, and later the same check ran in full on the same target and did not find it | That the cause is gone, or that nothing else is wrong. IshAstra confirms nothing when the site answers in another way than before, but a firewall that hides only this one problem from the scanner can still make it look fixed. |
 | An evidence bundle or report is the one this installation signed | That a regulator accepts it |
 | Which evidence exists for a clause of a framework, and the text the clause was read in | Compliance with that framework. A qualified person must confirm the clauses and the evidence. |

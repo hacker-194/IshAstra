@@ -183,6 +183,10 @@ test('the report shows the worst findings first and claims nothing it does not k
   assert.match(renderExecutiveReportHtml(report({ auditCheck: { valid: false, length: 3 } })), /audit log failed its integrity check/i);
 });
 
+test('a count in the summary of a report is not split over two lines', () => {
+  assert.match(renderExecutiveReportHtml(report()), /\.summary dd \{[^}]*overflow-wrap: normal/);
+});
+
 async function addWorkspace(api, tenantId) {
   assert.equal((await api('POST', '/api/tenants', { tenant_id: tenantId, display_name: tenantId, tier: 'pro' })).status, 201);
   return { key: (await api('POST', '/api/auth/api-keys', { name: 'key', tenant_id: tenantId, role: 'approver' })).json.api_key };

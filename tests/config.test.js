@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,6 +54,24 @@ test('Production config validation rejects missing secrets and in-memory storage
 test('A server that lets everybody in can be reached only from its own computer', async (t) => {
   assert.match((await boot(t, { ISHASTRA_API_KEY: '' })).getOutput(), /running on http:\/\/127\.0\.0\.1:/);
   assert.match((await boot(t)).getOutput(), /running on http:\/\/0\.0\.0\.0:/);
+});
+
+test('A server that lets everybody in refuses requests of other websites', async (t) => {
+  const { baseUrl } = await boot(t, { ISHASTRA_API_KEY: '' });
+  const { port } = new URL(baseUrl);
+  const send = (method, path, headers = {}) => new Promise((resolve, reject) => {
+    http.request(baseUrl + path, { method, headers }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject).end();
+  });
+  const reset = (headers) => send('POST', '/api/workspace/reset', headers);
+  assert.equal(await reset({ Origin: 'https://other.example.test' }), 403);
+  assert.equal(await reset({ Origin: 'null' }), 403, 'a page that hides its address');
+  assert.equal(await reset({ Origin: `http://127.0.0.1:${Number(port) + 1}` }), 403, 'another program on this computer');
+  assert.equal(await send('GET', '/api/settings', { Host: `rebind.example.test:${port}` }), 403, 'a foreign name that points to this computer');
+
+  for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]) {
+    assert.equal(await reset({ Host: host, Origin: `http://${host}` }), 200, `the dashboard under ${host}`);
+  }
+  assert.equal(await reset(), 200, 'a script on this computer');
 });
 
 test('Server says why it stops when its port is in use', async (t) => {

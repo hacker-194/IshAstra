@@ -9,7 +9,26 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns, findingsFromProbe } from '../lib/adapters.js';
 import { withScopedNetworkPolicy } from '../lib/network_guard.js';
-import { runAdapterScan } from '../lib/scanner.js';
+import { runAdapterScan, missingSecurityHeaders } from '../lib/scanner.js';
+
+test('missingSecurityHeaders flags absent headers, respects HTTPS-only HSTS and CSP frame-ancestors', () => {
+  const H = (obj) => new Headers(obj);
+  assert.deepEqual(
+    missingSecurityHeaders(H({}), { https: false }).sort(),
+    ['Content-Security-Policy', 'Referrer-Policy', 'X-Content-Type-Options', 'X-Frame-Options'].sort(),
+  );
+  assert.ok(missingSecurityHeaders(H({}), { https: true }).includes('Strict-Transport-Security'));
+  const withCsp = missingSecurityHeaders(H({ 'content-security-policy': "frame-ancestors 'none'" }), { https: false });
+  assert.ok(!withCsp.includes('X-Frame-Options'), 'CSP frame-ancestors covers X-Frame-Options');
+  assert.ok(!withCsp.includes('Content-Security-Policy'));
+  assert.deepEqual(missingSecurityHeaders(H({
+    'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'no-referrer',
+    'strict-transport-security': 'max-age=31536000',
+  }), { https: true }), []);
+});
 import { createScanLookup, resolvePublicTarget, runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
 import { freePort, startTarget } from './helpers/server.js';
 
@@ -500,8 +519,9 @@ test('Real problems are still reported', async () => {
   }
 
   const crawl = await check('ishastra-crawl', ({ pathname }) => listing(pathname.slice(1)));
-  assert.deepEqual(crawl.titles, ['Directory Listing Enabled'], 'one finding for the whole target');
-  assert.match(crawl.findings[0].evidence, /example\.com\/, .*\/a\/, .*\/b\//);
+  assert.deepEqual([...crawl.titles].sort(), ['Directory Listing Enabled', 'Missing HTTP Security Headers'], 'one directory-listing finding for the whole target, plus the passive headers check');
+  const listingFinding = crawl.findings.find((f) => f.title === 'Directory Listing Enabled');
+  assert.match(listingFinding.evidence, /example\.com\/, .*\/a\/, .*\/b\//);
 });
 
 test('External scanners: a result is only what the program really found', async () => {

@@ -97,7 +97,7 @@ import {
   withSchedulerLock,
 } from './src/db/store.ts';
 import { adminAuth, publicFirebaseConfig } from './src/lib/firebase-admin.ts';
-import { validateProductionConfig } from './lib/config.js';
+import { envInt, validateProductionConfig } from './lib/config.js';
 import { isEmailAllowedByPolicy, parseCsvList } from './lib/auth_guard.js';
 import { SEVERITIES, buildExecutiveReportData, renderExecutiveReportHtml } from './lib/executive_report.js';
 import { findRecoverableJobs, loadLocalQueueSnapshot, resolveQueueFilePath, saveLocalQueueSnapshot } from './lib/job_queue.js';
@@ -1081,9 +1081,12 @@ async function saveFailedJob(jobId, reason) {
   }
 }
 
-const MAX_SCANS = 12;
-const MAX_SCANS_PER_WORKSPACE = 4;
-const MAX_WAITING_PER_WORKSPACE = 100;
+// Scan concurrency limits — operator-tunable per host size, clamped to a safe
+// range so a limit can never be removed. Each scan can launch external scanners,
+// so the defaults stay gentle (small-machine friendly); raise on a larger host.
+const MAX_SCANS = envInt('ISHASTRA_MAX_SCANS', 4, 1, 64);
+const MAX_SCANS_PER_WORKSPACE = envInt('ISHASTRA_MAX_SCANS_PER_WORKSPACE', 2, 1, MAX_SCANS);
+const MAX_WAITING_PER_WORKSPACE = envInt('ISHASTRA_MAX_WAITING_PER_WORKSPACE', 100, 1, 10000);
 const scansInProgress = [];
 const waitingScans = [];
 

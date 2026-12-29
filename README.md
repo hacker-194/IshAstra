@@ -5,13 +5,11 @@
   </picture>
 </h1>
 
-# IshAstra — Authorized Security Assessment Platform
+**Authorized security assessments with signed proof of fix.**
 
 [![CI](https://github.com/hacker-194/IshAstra/actions/workflows/ci.yml/badge.svg)](https://github.com/hacker-194/IshAstra/actions/workflows/ci.yml)
 [![License: AGPL-3.0 + PolyForm Small Business](https://img.shields.io/badge/license-AGPL--3.0%20%2B%20PolyForm%20Small%20Business-blue)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22-brightgreen)](package.json)
-
-> "Another scanner that hands you a PDF. Did anyone check that the fix is real?"
 
 **What you can install:** IshAstra is beta software that you run yourself. You get the web dashboard, the HTTP API and the command-line tool, with an optional Docker Compose stack (PostgreSQL, application and HTTPS proxy). There is no hosted service, no desktop app and no mobile app. The project has not been audited by a third party. [CLAIMS.md](CLAIMS.md) lists what it proves and what it does not.
 
@@ -19,16 +17,31 @@ IshAstra runs security assessments against systems you are authorized to test, a
 
 Regulators ask for more than a report. Nepal Rastra Bank wants a validation after the fix (Cyber Resilience Guidelines 2023, §§140 and 143), and the Nepal Telecommunications Authority wants vulnerabilities rectified (Byelaw 2077, clauses 54 and 56). Often a vendor runs the system and only writes "fixed" in an e-mail. IshAstra runs the same check again and issues a signed proof that the bank, the vendor, the auditor and the regulator can each check alone.
 
-## Roadmap
+## What is IshAstra?
 
-Product priority, in order. A later item does not ship ahead of an earlier one.
+IshAstra is an authorized security assessment platform. It records the written scope, checks every connection against it, runs non-destructive checks, tracks each finding until a later check no longer finds it, and signs the result. The dashboard and the HTTP API do the same work, so a person and a CI pipeline can both use it.
 
-1. **Independent penetration test and security audit of IshAstra.** Planned for 30 April 2027.
-2. **Scanners in separate, isolated worker processes.** Planned for 30 June 2027.
-3. **One second factor per person.** No date yet.
-4. **Reviewed Nepali translation of the complete dashboard.** No date yet.
+- Nothing is scanned without a written scope: hosts, public IP ranges (CIDR), ports, exclusions and, if you set one, an end date. Customer approvals and testing permits narrow it further.
+- A target list starts one assessment per target, up to 50 in one batch. Each target passes the same scope and approval checks.
+- A finding counts as fixed only when a new check no longer finds it. The finding remembers the check that found it, so "fixed" is not an e-mail.
+- Anybody can check the signed proof of fix on the page `/verify`, or offline with the public key, without an account. The page checks reports too.
+- Every check states how to fix the problem. The Findings page shows the advice and exports a **Remediation brief** in Markdown with owners, due dates and the authorization reference of the scope.
+- Findings are deduplicated, tracked until they are fixed and exported as SARIF. Results of Nuclei, ZAP, SARIF and Nmap tools can be imported on the **Findings** page.
+- Evidence bundles and reports are signed. In the audit log every entry seals the one before it.
+- The compliance mapping shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate. The **Regulatory Controls** page creates read-only auditor links, and the **Incidents** page saves signed incident report drafts for a regulator.
+- Vendors can hand out a signed summary of their security practice (Trust Passport).
 
-Tell us what you need in an [issue](https://github.com/hacker-194/IshAstra/issues). The full list is in [ROADMAP.md](ROADMAP.md).
+## Design principles
+
+**Proof of fix, not "fixed" claims.** A finding is closed only when the same check runs in full on the same target and does not find it again. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
+
+**A scope gate on every connection.** Hosts, CIDR ranges, ports, exclusions, end dates, policies and approvals are checked before every request. Private, loopback, link-local and cloud metadata addresses are refused. Redirects are checked again, and external scanners go through a filtering proxy.
+
+**Fail closed.** The audit entry is written before the first connection to a target. If it cannot be stored, the scan does not start. Changing or withdrawing a scope, policy or approval stops running scans.
+
+**Output that anyone can verify.** Proofs of fix carry an Ed25519 signature that needs only the public key. Evidence bundles, reports, passports and permits are signed. Changing, removing or reordering an audit entry breaks the chain.
+
+**Plain files in the browser.** The dashboard is plain HTML, CSS and JavaScript modules with no build step. It is in English, with menus in Nepali as well.
 
 ## Install
 
@@ -78,40 +91,6 @@ These programs are made for practice. Run one on your own computer, and start Is
 | [OWASP WebGoat](https://github.com/WebGoat/WebGoat) | An application behind a sign-in |
 
 IshAstra looks at what is reachable without signing in, so it finds only a part of their weaknesses. On real websites test only what you own, or a public bug bounty program whose rules allow automated scanning.
-
-## What is IshAstra?
-
-The "security scanner" space is full of tools that print a list and leave the proof to someone else. That is not what this is.
-
-IshAstra is an authorized security assessment platform. It records the written scope, checks every connection against it, runs non-destructive checks, tracks each finding until a later check no longer finds it, and signs the result. The dashboard and the HTTP API do the same work, so a person and a CI pipeline can both use it.
-
-- Nothing is scanned without a written scope: hosts, public IP ranges (CIDR), ports, exclusions and, if you set one, an end date. Customer approvals and testing permits narrow it further.
-- A target list starts one assessment per target, up to 50 in one batch. Each target passes the same scope and approval checks.
-- A finding counts as fixed only when a new check no longer finds it. The finding remembers the check that found it, so "fixed" is not an e-mail.
-- Anybody can check the signed proof of fix on the page `/verify`, or offline with the public key, without an account. The page checks reports too.
-- Every check states how to fix the problem. The Findings page shows the advice and exports a **Remediation brief** in Markdown with owners, due dates and the authorization reference of the scope.
-- Findings are deduplicated, tracked until they are fixed and exported as SARIF. Results of Nuclei, ZAP, SARIF and Nmap tools can be imported on the **Findings** page.
-- Evidence bundles and reports are signed. In the audit log every entry seals the one before it.
-- The compliance mapping shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate. The **Regulatory Controls** page creates read-only auditor links, and the **Incidents** page saves signed incident report drafts for a regulator.
-- Vendors can hand out a signed summary of their security practice (Trust Passport).
-
-## Why IshAstra?
-
-**Proof of fix, not "fixed" claims.** A finding is closed only when the same check runs in full on the same target and does not find it again. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
-
-**A scope gate on every connection.** Hosts, CIDR ranges, ports, exclusions, end dates, policies and approvals are checked before every request. Private, loopback, link-local and cloud metadata addresses are refused. Redirects are checked again, and external scanners go through a filtering proxy.
-
-**Fail closed.** The audit entry is written before the first connection to a target. If it cannot be stored, the scan does not start. Changing or withdrawing a scope, policy or approval stops running scans.
-
-**Output that anyone can verify.** Proofs of fix carry an Ed25519 signature that needs only the public key. Evidence bundles, reports, passports and permits are signed. Changing, removing or reordering an audit entry breaks the chain.
-
-**Findings that fit audit work.** Deduplication, import of Nuclei, ZAP and SARIF results, SARIF export, a remediation brief with owners and due dates, and a CI gate for pipelines.
-
-**Compliance mapping with sources.** The dashboard shows which evidence exists for a clause, and the text the clause was read in. A qualified compliance officer must confirm it before regulatory use.
-
-**Two editions, one codebase.** Everything you need to test your own systems is free. The enterprise functions live in [`ee/`](ee) and are off until you set `ISHASTRA_ENTERPRISE=1`.
-
-**Plain files in the browser.** The dashboard is plain HTML, CSS and JavaScript modules with no build step. It is in English, with menus in Nepali as well.
 
 ## Architecture
 
@@ -261,6 +240,17 @@ IshAstra is maintained by volunteers, without a guaranteed response time.
 | A security vulnerability | [Private report](https://github.com/hacker-194/IshAstra/security/advisories/new), never a public issue |
 
 When you report a problem, include the version, how you installed it, the output of `npm run preflight`, the steps and the exact message. Remove keys, customer host names and other confidential data first. → [SUPPORT.md](SUPPORT.md)
+
+## Roadmap
+
+Product priority, in order. A later item does not ship ahead of an earlier one.
+
+1. **Independent penetration test and security audit of IshAstra.** Planned for 30 April 2027.
+2. **Scanners in separate, isolated worker processes.** Planned for 30 June 2027.
+3. **One second factor per person.** No date yet.
+4. **Reviewed Nepali translation of the complete dashboard.** No date yet.
+
+Tell us what you need in an [issue](https://github.com/hacker-194/IshAstra/issues). The full list is in [ROADMAP.md](ROADMAP.md).
 
 ## Disclaimer
 

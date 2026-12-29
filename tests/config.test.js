@@ -22,6 +22,7 @@ function strongEnv() {
     ISHASTRA_RATE_LIMIT_DISABLED: '0',
     ISHASTRA_ERROR_WEBHOOK_URL: '',
     FIREBASE_AUTH_EMULATOR_HOST: '',
+    ISHASTRA_PUBLIC_URL: 'https://security.example.com',
   };
   REQUIRED_SECRETS.forEach((name, i) => { env[name] = `${String(i + 1).repeat(8)}a1b2c3d4e5f6a7b8`; });
   for (const name of REQUIRED_SQL_VARS) env[name] = `test-${name.toLowerCase()}`;
@@ -70,6 +71,13 @@ test('Production config validation rejects missing secrets and in-memory storage
   const badProxy = validateProductionConfig({ ...strongEnv(), ISHASTRA_TRUST_PROXY: 'front-door' });
   assert.equal(badProxy.ok, false);
   assert.ok(badProxy.errors.some((e) => e.includes('ISHASTRA_TRUST_PROXY')));
+
+  const noPublicUrl = validateProductionConfig({ ...strongEnv(), ISHASTRA_PUBLIC_URL: '' });
+  assert.equal(noPublicUrl.ok, true);
+  assert.ok(noPublicUrl.warnings.some((w) => w.includes('ISHASTRA_PUBLIC_URL')));
+  for (const value of ['http://security.example.com', 'https://security.example.com/app', 'security.example.com']) {
+    assert.equal(validateProductionConfig({ ...strongEnv(), ISHASTRA_PUBLIC_URL: value }).ok, false, value);
+  }
 
   const dev = validateProductionConfig({ NODE_ENV: 'development' });
   assert.equal(dev.ok, true);

@@ -87,6 +87,18 @@ export function resolveConfig(env = process.env) {
       'ISHASTRA_API_KEY is required. Create a least-privilege API key in IshAstra and set it in the MCP client env; the MCP server never runs unauthenticated.',
     );
   }
+  let url;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new Error(`ISHASTRA_URL is not a valid address: ${baseUrl}`);
+  }
+  const loopback = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i.test(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
+    throw new Error(
+      'ISHASTRA_URL must use https:// unless it points to this computer (localhost); otherwise the API key would travel unencrypted.',
+    );
+  }
   return { baseUrl, apiKey };
 }
 

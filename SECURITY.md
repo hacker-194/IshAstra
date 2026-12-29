@@ -38,3 +38,4 @@ Not in scope: denial of service by sheer load, the configuration of your own pro
 - [ARCHITECTURE.md](ARCHITECTURE.md): how scope, network, audit log and roles work
 - [CLAIMS.md](CLAIMS.md#known-limits): known limits
 - [DEPLOYMENT.md](DEPLOYMENT.md#go-live-checklist): how to run it safely
+- [PENTEST_READINESS.md](PENTEST_READINESS.md): how to prepare and scope a penetration test

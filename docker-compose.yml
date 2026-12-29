@@ -1,4 +1,4 @@
-name: ishastra # volumes belong to this name, whatever the folder is called
+name: ishastra
 
 x-logging: &logging
   driver: json-file
@@ -53,9 +53,10 @@ services:
       ISHASTRA_ALLOWED_EMAILS: ${ISHASTRA_ALLOWED_EMAILS:-}
       ISHASTRA_ADMIN_EMAILS: ${ISHASTRA_ADMIN_EMAILS:-}
       ISHASTRA_SCOPE_FILE: ${ISHASTRA_SCOPE_FILE:-}
-      ISHASTRA_REQUIRE_APPROVAL: ${ISHASTRA_REQUIRE_APPROVAL:-0}
-      ISHASTRA_REQUIRE_INDEPENDENT_APPROVER: ${ISHASTRA_REQUIRE_INDEPENDENT_APPROVER:-0}
-      ISHASTRA_REQUIRE_MFA: ${ISHASTRA_REQUIRE_MFA:-0}
+      ISHASTRA_REQUIRE_APPROVAL: ${ISHASTRA_REQUIRE_APPROVAL:-1}
+      ISHASTRA_REQUIRE_INDEPENDENT_APPROVER: ${ISHASTRA_REQUIRE_INDEPENDENT_APPROVER:-1}
+      ISHASTRA_REQUIRE_MFA: ${ISHASTRA_REQUIRE_MFA:-1}
+      ISHASTRA_TRUST_PROXY: ${ISHASTRA_TRUST_PROXY:-1}
       ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: ${ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE:-0}
       ISHASTRA_EXTERNAL_SCANNERS: ${ISHASTRA_EXTERNAL_SCANNERS:-0}
       ISHASTRA_ENTERPRISE: ${ISHASTRA_ENTERPRISE:-0}
@@ -114,9 +115,8 @@ services:
     cap_add:
       - NET_BIND_SERVICE
 
-  # docker compose --profile backup run --rm backup
   backup:
-    image: postgres:${BACKUP_POSTGRES_VERSION:-16}-alpine # the major version of the database server
+    image: postgres:${BACKUP_POSTGRES_VERSION:-16}-alpine
     profiles: ["backup"]
     depends_on:
       postgres:

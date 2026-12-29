@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Makes a backup and checks it. With --restore-temp it is also restored into a temporary database.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "${SCRIPT_DIR}/db-env.sh"

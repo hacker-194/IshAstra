@@ -44,6 +44,8 @@ The audit entry is written before the first connection to a target. If it cannot
 
 If a site answers with an anti-bot page (Vercel, Cloudflare, AWS WAF), the header check is reported as `blocked`, the assessment as `partial`, and the headers of that page are not judged.
 
+**Sign-in headers.** An assessment can take `auth_headers`, a JSON object of at most 12 headers (for example `Cookie` or `Authorization`). IshAstra's own checks send them with each request. They follow redirects to hosts inside the scope. IshAstra stores them encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, terms of the workspace, never returns them in a response, and uses them again for a retest. The audit log records only that sign-in headers were used. External scanners do not get them.
+
 Limits that you should know:
 
 - External scanners are native programs. Only a firewall can stop connections that they open on their own.
@@ -53,7 +55,7 @@ Limits that you should know:
 
 | Table | Content |
 |---|---|
-| `workspace_records` | All records by collection: workspaces, keys, policies, scopes, assessments, targets, findings, evidence, reviews, passports, permits, approvals |
+| `workspace_records` | All records by collection: workspaces, keys, policies, scopes, assessments, targets, findings, evidence, reviews, passports, permits, approvals, incidents, domain verifications |
 | `workspace_state` | Platform settings, the scope of the administrator workspace, schedule |
 | `audit_entries` | The audit log |
 | `revoked_permit_ids` | Revoked permits |
@@ -65,7 +67,7 @@ Without a database everything is in memory. This is for trying it out; in produc
 
 **Audit log.** Each entry contains the hash of the previous one and is sealed with `ISHASTRA_AUDIT_HMAC_KEY`. Changing, removing or reordering entries breaks the chain. The number and hash of the newest entry are signed and stored next to the log, so removing the newest entries is noticed too. Not noticed: an older copy of the whole database that somebody puts back, and, in a log that began before this signature existed, the removal of everything written since together with the signature. Export the log regularly to a system that the database administrator cannot change. `GET /api/audit/verify` checks it from the first entry; when it is broken, `/api/ready` answers 503 and no control counts as proven. `GET /api/audit/export` returns the latest entries (at most 2,000) for a SIEM, as NDJSON or CEF.
 
-**Second factor.** Its secret is stored encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, and the encryption is bound to the workspace. The time step of the last accepted code is stored too, so that no code works twice.
+**Second factor.** Its secret is stored encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, and the encryption is bound to the workspace. The time step of the last accepted code is stored too, so that no code works twice. Changing the scope, deciding an approval, managing API keys and issuing a testing permit (enterprise edition) ask for a code when the workspace has the second factor or `ISHASTRA_REQUIRE_MFA=1` is set.
 
 **Signatures** of bundles, reports, passports and permits are HMACs with secrets of your installation: your own server, or whoever has the secret, can verify them. A proof of fix has an Ed25519 signature, which anybody can verify with the public key. That key is derived from `ISHASTRA_BUNDLE_SECRET`.
 
@@ -97,18 +99,21 @@ Somebody who signs in with Google is `admin` when listed in `ISHASTRA_ADMIN_EMAI
 
 Send `Authorization: Bearer <key>`. If a sensitive action answers 403 with the code `mfa_code_required`, repeat it with the header `X-MFA-Code`. Errors are JSON with `detail`.
 
+The client address for rate limits uses `ISHASTRA_TRUST_PROXY` trusted proxy hops (default `1`). Set it to your real proxy count. Use `0` or `off` only when IshAstra is reached directly.
+
 | Path | Purpose |
 |---|---|
 | `/api/assess`, `/api/assess/:id`, `…/sarif`, `…/cancel` | Run and read assessments; `"async": true` answers 202 at once |
+| `/api/assess/batch` | One assessment per target from `targets` (a list or one URL per line, at most 50); `"async": true` answers 202; a refused target is reported in `results` and the others continue |
 | `/api/ci/gate` | One call for pipelines, see [DEPLOYMENT.md](DEPLOYMENT.md#scans-from-a-ci-pipeline) |
-| `/api/assets`, `/api/findings`, `/api/imports/findings` | Targets, findings, retest, import (at most 2 MB and 5,000 results) |
+| `/api/assets`, `/api/findings`, `/api/imports/findings` | Targets, findings, retest, import (Nuclei, ZAP, SARIF, Nmap, Ghidra JSON; at most 2 MB and 5,000 results) |
 | `/api/remediation-brief` | Open findings with owners, due dates and fix guidance, as JSON or Markdown (`?format=markdown`) |
 | `/api/scope`, `/api/policies`, `/api/approvals`, `/api/domains` | Authorization |
 | `/api/evidence`, `/api/reports/executive`, `/api/audit` | Evidence, report, audit log, each with `verify` |
-| `/api/controls`, `/api/posture`, `/api/drift`, `/api/incidents`, `/api/compliance` | Controls, auditor link, incident drafts, frameworks |
+| `/api/controls`, `/api/posture`, `/api/drift`, `/api/incidents`, `/api/compliance` | Controls, auditor link issue and revoke, incident drafts, frameworks |
 | `/api/passports`, `/api/permits`, `/api/ptaas/reviews` | Passports; permits and independent reviews (enterprise edition) |
 | `/api/auth/api-keys`, `/api/auth/mfa`, `/api/settings`, `/api/tenants`, `/api/schedules` | Administration |
 | `/api/findings/:id/retest`, `/api/findings/:id/proof` | Check a finding again, download the proof |
 | `/api/health`, `/api/ready`, `/api/auth/client-config`, `/api/public/passport/:id`, `/api/public/signing-key`, `/api/public/proofs/verify`, `/api/reports/executive/verify`, `/api/controls/auditor/:token`, `/api/controls/auditor/verify` | Public |
 
-`DELETE /api/controls/auditor/links` revokes all auditor links of a workspace. Domains are proven with a DNS record on the page **Customer Approvals**.
+`DELETE /api/controls/auditor/links` revokes all auditor links of a workspace. Domains are proven with a DNS record on the page **Customer Approvals**. The dashboard has pages for incidents and forms to import scanner results and to create or revoke auditor links, so these need no script.

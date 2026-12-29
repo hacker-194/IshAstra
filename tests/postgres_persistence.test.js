@@ -611,9 +611,9 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     const instance = { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(fastTimer)}` };
     const first = await boot(t, instance);
     await first.api('POST', '/api/scope', scope);
-    const second = await boot(t, instance); // both running and caught up BEFORE the job is created
+    const second = await boot(t, instance);
     const { json: { id } } = await first.api('POST', '/api/assess', { target: target.url, async: true });
-    await new Promise((resolve) => setTimeout(resolve, 1500)); // first is now scanning (hung on the unanswered target)
+    await new Promise((resolve) => setTimeout(resolve, 1500));
     answer = true;
     await first.kill();
     const read = async () => (await db.query("SELECT data->>'state' AS state, (data->>'attempt')::int AS attempt FROM workspace_records WHERE record_id = $1", [id])).rows[0];

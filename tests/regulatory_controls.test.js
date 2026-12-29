@@ -33,6 +33,7 @@ test('Regulatory controls: registry, attestation bundles, auditor portal, drift,
   assert.equal(single.status, 200);
   assert.equal(single.json.control_id, 'NRB-CRG-145');
 
+  assert.equal((await api('POST', '/api/controls/auditor/link', { control_ids: ['UNKNOWN-CONTROL'] })).status, 400);
   const link = await api('POST', '/api/controls/auditor/link', { org_name: 'Another Bank', valid_hours: 8 });
   assert.equal(link.status, 201);
   assert.ok(link.json.link.includes('/api/controls/auditor/'));
@@ -82,4 +83,12 @@ test('Regulatory controls: registry, attestation bundles, auditor portal, drift,
   assert.equal(inc.json.report.routing, 'immediate');
   assert.match(inc.json.report.integrity.hash, /^[a-f0-9]{64}$/);
   assert.ok(inc.json.report.required_fields.affected_assets.length === 2);
+
+  const autoHigh = await api('POST', '/api/incidents', { title: 'High severity, no routing given', severity: 'high' });
+  assert.equal(autoHigh.json.report.routing, 'immediate');
+  const autoLow = await api('POST', '/api/incidents', { title: 'Low severity, no routing given', severity: 'low' });
+  assert.equal(autoLow.json.report.routing, 'monthly');
+
+  assert.equal((await api('POST', '/api/workspace/reset')).status, 200);
+  assert.equal((await api('GET', '/api/incidents')).json.total, 0, 'a workspace reset clears incident drafts');
 });

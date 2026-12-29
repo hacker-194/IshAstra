@@ -217,10 +217,13 @@ test('health probes are never rate limited, unlike other calls', async (t) => {
   assert.deepEqual(await statuses('/api/settings'), [200, 200, 200, 429, 429]);
 });
 
-test('the process exits with 1 after a crash and 0 after a normal stop', async (t) => {
+test('the process exits with 1 after a crash or unhandled rejection and 0 after a normal stop', async (t) => {
   const crash = "setTimeout(() => { throw new Error('crash on purpose') }, 1500)";
   const crashing = await boot(t, { NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(crash)}` });
   assert.equal(await crashing.exited, 1);
+  const reject = "setTimeout(() => { Promise.reject(new Error('reject on purpose')) }, 1500)";
+  const rejecting = await boot(t, { NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(reject)}` });
+  assert.equal(await rejecting.exited, 1);
   assert.equal(await (await boot(t)).stop(), 0);
 });
 

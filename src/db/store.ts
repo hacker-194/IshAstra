@@ -330,11 +330,9 @@ export async function appendAuditTransactional(
     );
     const tail = tailRes.rows[0];
     const { stored, head } = await readAuditHead(client, computeChainHashFn);
-    // When the newest entries were removed, continue from the signed end, so that the gap stays visible.
     const last = head && head.seq > Number(tail?.seq ?? 0) ? head : tail;
     const seq = Number(last?.seq ?? 0) + 1;
     const prevHash = last ? String(last.chain_hash) : '0'.repeat(64);
-    // The mark shows where the signed end began. A second mark means that somebody removed it.
     const payload = stored ? entry.payload : { ...entry.payload, log_sealed: true };
     const chainHash = computeChainHashFn(prevHash, payload);
 
@@ -353,7 +351,6 @@ export async function appendAuditTransactional(
         JSON.stringify(payload),
       ],
     );
-    // A signed end that is not genuine stays as it is, as evidence.
     if (head || !stored) {
       await client.query(
         `INSERT INTO workspace_state (key, value) VALUES ('audit_head', $1::jsonb)
@@ -563,7 +560,6 @@ export async function verifyAuditChainFromDb(
   const client = await pool.connect();
   let failed = true;
   try {
-    // One snapshot: entries that are added meanwhile must not look like a mismatch with the signed end.
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const result = await verifyAuditRows(client, computeChainHashFn, safeEqualFn, size);
     await client.query('COMMIT');

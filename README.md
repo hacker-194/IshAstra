@@ -86,12 +86,13 @@ The "security scanner" space is full of tools that print a list and leave the pr
 IshAstra is an authorized security assessment platform. It records the written scope, checks every connection against it, runs non-destructive checks, tracks each finding until a later check no longer finds it, and signs the result. The dashboard and the HTTP API do the same work, so a person and a CI pipeline can both use it.
 
 - Nothing is scanned without a written scope: hosts, public IP ranges (CIDR), ports, exclusions and, if you set one, an end date. Customer approvals and testing permits narrow it further.
+- A target list starts one assessment per target, up to 50 in one batch. Each target passes the same scope and approval checks.
 - A finding counts as fixed only when a new check no longer finds it. The finding remembers the check that found it, so "fixed" is not an e-mail.
 - Anybody can check the signed proof of fix on the page `/verify`, or offline with the public key, without an account. The page checks reports too.
 - Every check states how to fix the problem. The Findings page shows the advice and exports a **Remediation brief** in Markdown with owners, due dates and the authorization reference of the scope.
-- Findings are deduplicated, tracked until they are fixed and exported as SARIF. Results of Nuclei, ZAP and SARIF tools can be imported.
+- Findings are deduplicated, tracked until they are fixed and exported as SARIF. Results of Nuclei, ZAP, SARIF and Nmap tools can be imported on the **Findings** page.
 - Evidence bundles and reports are signed. In the audit log every entry seals the one before it.
-- The compliance mapping shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate.
+- The compliance mapping shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate. The **Regulatory Controls** page creates read-only auditor links, and the **Incidents** page saves signed incident report drafts for a regulator.
 - Vendors can hand out a signed summary of their security practice (Trust Passport).
 
 ## Why IshAstra?
@@ -133,24 +134,30 @@ External scanners run as separate programs and get a filtering proxy that applie
 
 ## Checks
 
-Twelve built-in checks look at the target from outside. They do not change data on the target.
+Fourteen built-in checks look at the target from outside. They do not change data on the target.
+
+For grey-box testing, an assessment can carry sign-in headers, for example `Cookie` or `Authorization`. IshAstra's own checks then see pages behind a login. Send them as `auth_headers`, a JSON object, to `POST /api/assess`, or enter them under **New Assessment** in the dashboard. IshAstra stores them encrypted, never shows them again, and uses them again for **Check the fix**. External scanners do not use them.
 
 | Check | What it looks at |
 |---|---|
 | HTTP & Security Headers | HTTP/TLS security header baseline |
 | Web Crawler | Same-origin links, directory listing, server banners |
 | Git & Config Exposure | Exposed `.git`, `.env`, `.svn`, backup files |
-| OpenAPI Analyzer | OpenAPI/Swagger discovery and security schemes |
+| OpenAPI Analyzer | OpenAPI/Swagger discovery, security schemes, and tests declared secured GET endpoints without sign-in |
 | JWT Weakness Review | Decode-only review of tokens in responses (no secret testing) |
 | Security.txt Disclosure Check | RFC 9116 vulnerability-disclosure contact |
 | Authz Differential | Unauthenticated admin/API exposure, header overrides |
 | SSRF & Redirect Surface Check | Open redirects and risky URL parameters (no out-of-band callback) |
 | Dynamic Validation | CORS reflection, cookie flags, canary encoding hygiene |
 | Mobile App Deep-Link & Config Review | `assetlinks.json` and `apple-app-site-association` |
+| Public Secret Leak Check | Page and linked same-origin scripts for live payment keys (Stripe), private keys and cloud tokens (values are not stored) |
+| GraphQL Introspection | Common GraphQL paths with a read-only schema query (needs a POST approval when approvals are required) |
 | Cloud & Runtime Config Exposure | Runtime/cloud config endpoints |
 | TCP Port Scanner | Connect and banner check on the allowed port |
 
 Optional external scanners: `nmap`, `nuclei`, `nikto` and `sqlmap`. Build the image with `ISHASTRA_EXTERNAL_SCANNERS=1`, or install them as described in [DEPLOYMENT.md](DEPLOYMENT.md#external-scanners). Nuclei runs HTTP templates with DoS, fuzz and brute-force tags disabled; sqlmap runs at level 1 and risk 1 on URLs with query parameters.
+
+Ghidra is not included. A person can review a binary with Ghidra and import the findings as JSON (`format: "ghidra"`), so the workspace keeps the file name, address, severity and evidence of each finding.
 
 ## Compliance mapping
 
@@ -158,7 +165,7 @@ Frameworks and standards in the evidence and compliance pages, each clause with 
 
 | Region | Framework |
 |---|---|
-| Nepal | NTA Cyber Security Byelaw 2077, NRB Cyber Resilience Guidelines 2023 |
+| Nepal | NTA Cyber Security Byelaw 2077, NRB Cyber Resilience Guidelines 2023, National Cyber Security Policy 2080 (2023), NCSC Cyber Security Advisory for Government Systems (2081/10/08) |
 | Singapore | MAS TRM Guidelines |
 | Malaysia | BNM RMiT |
 | Indonesia | OJK SEOJK 29/2022 |

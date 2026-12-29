@@ -40,7 +40,7 @@ export async function startTarget(t, handler = (_req, res) => res.end('ok')) {
   do {
     if (target.listening) await new Promise((resolve) => target.close(resolve));
     await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve));
-  } while (String(target.address().port).endsWith('443')); // the scheduler would expect HTTPS there
+  } while (String(target.address().port).endsWith('443'));
   t.after(() => { target.close(); target.closeAllConnections(); });
   const { port } = target.address();
   return { url: `http://127.0.0.1:${port}/`, port };
@@ -93,7 +93,7 @@ export async function bootServer(extraEnv = {}) {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const exited = new Promise((resolve) => child.once('exit', resolve)); // before the start-up: a server may crash at once
+  const exited = new Promise((resolve) => child.once('exit', resolve));
   let output = '';
   child.stdout.on('data', (d) => { output += d; });
   child.stderr.on('data', (d) => { output += d; });

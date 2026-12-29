@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Installs IshAstra on this computer with Docker: writes .env with new secrets and starts everything.
-# Usage: scripts/setup.sh <your e-mail address>
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

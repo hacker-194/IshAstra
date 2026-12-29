@@ -43,22 +43,21 @@ test('every call carries the Authorization header and surfaces authz denials (no
   const out = await callIshastra(cfg, 'run_assessment', { target: 'https://x' }, fakeFetch);
   assert.equal(seen.opts.headers.authorization, 'Bearer secret-key');
   assert.equal(seen.url, 'http://127.0.0.1:3000/api/assess');
-  assert.equal(out.ok, false); // a 403 denial is surfaced, not swallowed or worked around
+  assert.equal(out.ok, false);
   assert.equal(out.status, 403);
 });
 
 test('createCallGuard stops a runaway session: total cap and loop guard', () => {
   const total = createCallGuard({ ISHASTRA_MCP_MAX_CALLS: '3', ISHASTRA_MCP_MAX_REPEAT: '100' });
-  total('a', {}); total('b', {}); total('c', {}); // 3 allowed
+  total('a', {}); total('b', {}); total('c', {});
   assert.throws(() => total('d', {}), /call limit reached \(3\)/);
 
   const loop = createCallGuard({ ISHASTRA_MCP_MAX_CALLS: '100', ISHASTRA_MCP_MAX_REPEAT: '2' });
-  loop('get_assessment', { job_id: 'j' }); // repeat 1
-  loop('get_assessment', { job_id: 'j' }); // repeat 2
+  loop('get_assessment', { job_id: 'j' });
+  loop('get_assessment', { job_id: 'j' });
   assert.throws(() => loop('get_assessment', { job_id: 'j' }), /repeated 3 times/);
-  // a different call resets the loop counter
   const mixed = createCallGuard({ ISHASTRA_MCP_MAX_REPEAT: '2' });
-  mixed('x', {}); mixed('x', {}); mixed('y', {}); mixed('x', {}); // no throw
+  mixed('x', {}); mixed('x', {}); mixed('y', {}); mixed('x', {});
 });
 
 test('no tool maps outside the auth- and scope-gated /api surface', () => {
@@ -74,7 +73,7 @@ test('scope + policy tools map to existing read-only gated endpoints', () => {
   assert.equal(TOOL_REQUESTS.get_scope().path, '/api/scope');
   const chk = TOOL_REQUESTS.check_scope({ target: 'https://x' });
   assert.equal(chk.method, 'POST');
-  assert.equal(chk.path, '/api/scope/check'); // validates only — maps to the no-write scope-check endpoint
+  assert.equal(chk.path, '/api/scope/check');
   assert.equal(chk.body.target, 'https://x');
   assert.throws(() => TOOL_REQUESTS.check_scope({}), /target is required/);
   assert.equal(TOOL_REQUESTS.list_policies().path, '/api/policies');

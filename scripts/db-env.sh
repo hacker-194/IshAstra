@@ -1,6 +1,4 @@
 # shellcheck shell=bash
-# Database settings for the backup scripts, which source this file. Exported variables win over the
-# project's .env, which is read as data and never run, so that a password may contain any character.
 
 ENV_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.env"
 
@@ -23,7 +21,6 @@ require_tool() {
   command -v "$1" >/dev/null 2>&1 || { echo "Error: $1 is not installed." >&2; exit 1; }
 }
 
-# A backup made with tools of another major version than the server's may not be restorable into that server.
 check_versions() {
   local tools server
   tools="$(pg_restore --version | sed 's/[^0-9]*\([0-9]*\).*/\1/')"

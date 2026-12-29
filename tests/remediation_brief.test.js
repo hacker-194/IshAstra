@@ -42,12 +42,12 @@ test('correlateFindings surfaces systemic patterns: CWE spread, noisy assets, re
     { fingerprint: 'c', title: 'Open redirect', severity: 'low', cwe: 'CWE-601', asset: 'x.test', occurrence_count: 1 },
   ];
   const c = correlateFindings(items);
-  assert.equal(c.by_cwe[0].cwe, 'CWE-79'); // spans the most assets
+  assert.equal(c.by_cwe[0].cwe, 'CWE-79');
   assert.equal(c.by_cwe[0].asset_count, 2);
   assert.equal(c.by_cwe[0].top_severity, 'high');
-  assert.equal(c.by_asset[0].asset, 'x.test'); // noisiest asset
+  assert.equal(c.by_asset[0].asset, 'x.test');
   assert.equal(c.by_asset[0].finding_count, 2);
-  assert.deepEqual(c.recurring.map((r) => r.fingerprint), ['a']); // only occurrence_count >= 2
+  assert.deepEqual(c.recurring.map((r) => r.fingerprint), ['a']);
 });
 
 test('SARIF results carry remediation help and properties', () => {

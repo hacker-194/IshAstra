@@ -65,7 +65,7 @@ export function registerEnterpriseRoutes(app, ctx) {
     res.json({ items, total: items.length });
   });
 
-  app.post('/api/permits', requireAuth, requirePlanTier('standard'), requirePermission(PERMISSIONS.PERMIT_WRITE), async (req, res) => {
+  app.post('/api/permits', requireAuth, requirePlanTier('standard'), requirePermission(PERMISSIONS.PERMIT_WRITE), requireMfaIfEnforced, async (req, res) => {
     const b = req.body || {};
     const testerName = String(b.tester_name || '').trim();
     const emergencyContact = String(b.emergency_contact || '').trim();
@@ -218,14 +218,21 @@ export function registerEnterpriseRoutes(app, ctx) {
         notes: review.exploitability_notes,
         updated_at: review.updated_at,
       });
-      if (review.finding_fingerprint) {
-        const f = getVisibleRecord(findings, req, review.finding_fingerprint);
-        if (f) {
+    }
+    if (review.finding_fingerprint) {
+      const f = getVisibleRecord(findings, req, review.finding_fingerprint);
+      if (f) {
+        const closedByReview = String(f.verification || '').startsWith('human_') && ['false_positive', 'risk_accepted'].includes(f.status);
+        if (signedOff) {
           f.verification = `human_${review.status}`;
           if (review.status === 'false_positive') f.status = 'false_positive';
-          if (review.status === 'risk_accepted') f.status = 'risk_accepted';
-          findings.set(f.fingerprint, f);
+          else if (review.status === 'risk_accepted') f.status = 'risk_accepted';
+          else if (closedByReview) f.status = 'open';
+        } else if (closedByReview) {
+          f.status = 'open';
+          f.verification = `human_${review.status}`;
         }
+        findings.set(f.fingerprint, f);
       }
     }
     ptaasReviews.set(review.id, review);

@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main, "release/*"]
   workflow_dispatch:
-  workflow_call: # release.yml publishes only what passes here
+  workflow_call:
 
 permissions:
   contents: read
@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
 
@@ -44,7 +44,7 @@ jobs:
 
   lint-and-hygiene:
     name: Lint, Docs & Tests
-    runs-on: ubuntu-24.04 # has the client tools of PostgreSQL 16, which the backup tests need
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       postgres:
@@ -59,7 +59,7 @@ jobs:
         ports:
           - 5432:5432
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Refuse tracked secrets and runtime state
         run: |
@@ -79,7 +79,7 @@ jobs:
           done
 
       - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
           cache: npm

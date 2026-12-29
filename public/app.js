@@ -348,6 +348,18 @@ const VIEWS = {
     return () => showControls(data);
   },
 
+  async incidents() {
+    const { items } = await apiFetch('/api/incidents');
+    return () => fillTable('incidents-rows', items, (inc) => html`
+      <tr>
+        <td class="cell-wrap">${inc.title}<div class="cell-note">${inc.incident_type}</div></td>
+        <td>${severityBadge(inc.severity)}</td>
+        <td>${text(inc.routing)}</td>
+        <td>${dayAndBs(Date.parse(inc.reported_at) / 1000)}</td>
+        <td class="cell-actions">${rowButton('report', inc.id, 'Download draft', 'btn-secondary')}</td>
+      </tr>`, 'No incidents recorded.');
+  },
+
   async evidence() {
     const { items } = await apiFetch('/api/evidence');
     return () => fillTable('evidence-rows', items, (b) => html`
@@ -574,14 +586,35 @@ async function newAssessment() {
 on('btn-new-assessment', 'click', newAssessment);
 
 onSubmit('assessment-form', async () => {
-  const job = await send('POST', '/api/assess', {
-    target: fieldValue('assess-target'),
-    profile: fieldValue('assess-profile'),
-    policy_id: fieldValue('assess-policy') || undefined,
-    async: true,
-  });
+  const rawAuth = fieldValue('assess-auth-headers');
+  let authHeaders;
+  if (rawAuth) {
+    try {
+      authHeaders = JSON.parse(rawAuth);
+    } catch {
+      throw new Error('Sign-in headers must be a JSON object, for example {"Cookie": "session=..."}.');
+    }
+  }
+  const profile = fieldValue('assess-profile');
+  const policyId = fieldValue('assess-policy') || undefined;
+  const targets = fieldValue('assess-targets-list').split(/\r?\n/).map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'));
+  if (targets.length) {
+    const batch = await send('POST', '/api/assess/batch', {
+      targets, profile, policy_id: policyId, auth_headers: authHeaders, async: true,
+    });
+    for (const result of batch.results) if (result.job_id) activeJobs.add(result.job_id);
+    if (batch.failed) showToast(`${batch.failed} target(s) were refused. Check the scope and approval of each target.`, 'warning');
+  } else {
+    const target = fieldValue('assess-target');
+    if (!target) throw new Error('Enter a target URL or a target list.');
+    const job = await send('POST', '/api/assess', {
+      target, profile, policy_id: policyId, auth_headers: authHeaders, async: true,
+    });
+    activeJobs.add(job.id);
+  }
+  byId('assess-auth-headers').value = '';
   closeModal('modal-assessment');
-  activeJobs.add(job.id);
   await openView('assessments');
 });
 
@@ -599,6 +632,7 @@ onRowButton('assessments-rows', {
         <dt>Started</dt><dd>${withNepaliDate(job.created_at)}</dd>
         <dt>Finished</dt><dd>${formatDate(job.finished_at)}</dd>
         <dt>Data region</dt><dd>${job.residency_region}</dd>
+        <dt>Sign-in</dt><dd>${job.authenticated ? 'Yes, with supplied headers' : 'No'}</dd>
       </dl>
       <h3>Findings at the time of the scan (${job.findings.length})</h3>
       <ul class="plain-list">${job.findings.map((f) => html`<li>${severityBadge(f.severity)} ${f.title}</li>`)}</ul>
@@ -701,6 +735,18 @@ on('btn-export-findings', 'click', async () => downloadJsonFile('findings.json',
 on('btn-export-brief', 'click', async () => {
   const brief = await apiRequest('/api/remediation-brief?format=markdown');
   downloadFile('remediation-brief.md', await brief.text(), 'text/markdown');
+});
+
+on('btn-import-findings', 'click', () => openModal('modal-import'));
+
+onSubmit('import-form', async () => {
+  const result = await send('POST', '/api/imports/findings', {
+    format: fieldValue('import-format'),
+    content: fieldValue('import-content'),
+  });
+  closeModal('modal-import');
+  showToast(`${result.imported} finding(s) imported: ${result.created} new, ${result.updated} updated`, 'success');
+  await loadView();
 });
 
 onRowButton('findings-rows', {
@@ -1003,6 +1049,41 @@ onSubmit('control-verify-form', async () => {
   showCheck('control-verify-result', valid, detail);
 });
 
+onSubmit('control-auditor-form', async () => {
+  const { link, expires_at: expiresAt } = await send('POST', '/api/controls/auditor/link', {
+    valid_hours: Number(fieldValue('control-link-hours')) || 8,
+  });
+  byId('control-auditor-link').value = link;
+  showToast(`Auditor link valid until ${formatDate(Date.parse(expiresAt) / 1000)}`, 'success');
+});
+
+on('btn-revoke-auditor-links', 'click', async () => {
+  if (!await confirmed('Revoke all auditor links?', 'Every auditor link of this workspace stops working at once.', 'Revoke')) return;
+  await send('DELETE', '/api/controls/auditor/links');
+  byId('control-auditor-link').value = '';
+  showToast('All auditor links were revoked', 'success');
+});
+
+onSubmit('incident-form', async () => {
+  await send('POST', '/api/incidents', {
+    title: fieldValue('incident-title'),
+    severity: fieldValue('incident-severity'),
+    incident_type: fieldValue('incident-type') || undefined,
+    affected_assets: textLines('incident-assets'),
+    description: fieldValue('incident-description') || undefined,
+  });
+  byId('incident-form').reset();
+  showToast('Incident draft saved', 'success');
+  await loadView();
+});
+
+onRowButton('incidents-rows', {
+  async report(id) {
+    const draft = await apiRequest(`/api/incidents/${id}/report?format=html`);
+    downloadFile(`incident-${id}.html`, await draft.text(), 'text/html');
+  },
+});
+
 
 async function verifyBundle(bundle) {
   const { valid, detail } = await send('POST', '/api/evidence/verify', { bundle });
@@ -1213,7 +1294,7 @@ onSubmit('settings-form', async () => {
 });
 
 on('btn-reset', 'click', async () => {
-  if (!await confirmed('Delete the records of this workspace?', 'Assessments, targets, findings, policies, evidence, reviews, passports, permits and approvals are deleted for good. Make a backup first.', 'Delete records')) return;
+  if (!await confirmed('Delete the records of this workspace?', 'Assessments, targets, findings, policies, evidence, reviews, passports, permits, approvals and incident drafts are deleted for good. Make a backup first.', 'Delete records')) return;
   await send('POST', '/api/workspace/reset');
   showToast('The records were deleted', 'success');
   await loadView();

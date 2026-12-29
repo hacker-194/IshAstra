@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Daily backup for an installation without Docker. Database settings come from the project's .env.
-#   0 2 * * * /opt/ishastra/examples/cron-backup.sh >> /var/log/ishastra-backup.log 2>&1
-# With Docker Compose use: docker compose --profile backup run --rm backup
 set -euo pipefail
 
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" && pwd)"

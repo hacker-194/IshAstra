@@ -12,21 +12,24 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 | What the checks found on the day of the scan | That there are no other weaknesses. It does not replace a penetration test or a statutory audit. |
 | Which Trust Passport controls IshAstra checked itself (that the domain is in scope and was checked in the last 90 days), what the organization reported about the rest, and that the text was not changed | That the statements of the organization are true. They are self-reported. |
 | Who was named as reviewer, and the result that was recorded | The reviewer's identity. A user of the workspace records it. |
+| An incident report draft carries the facts that a user entered and a signature that the file was not changed | That the regulator accepts it, that it is complete, or that it was filed. IshAstra does not send it. |
+| A finding imported from Ghidra keeps the binary name, address, severity and evidence that a person recorded | That the binary review was complete, that the tested binary is the one in production, or that IshAstra verified the finding. IshAstra does not run Ghidra. |
 
 ## Status
 
 | Area | Status |
 |---|---|
 | Scope gate, approvals, policies, permits | Working, covered by automated tests |
-| Twelve built-in checks | Working, covered by automated tests against local targets |
+| Fourteen built-in checks | Working, covered by automated tests against local targets |
 | Proof of fix | Working, covered by automated tests with the built-in checks. Imported findings cannot get a proof: IshAstra did not find them itself. |
 | `nmap`, `nuclei`, `nikto`, `sqlmap` | Optional. The versions in `scripts/install-scanners.sh` were run in the container against a local test server and stayed inside the scope. Other versions are not tested. |
+| Ghidra binary review | Manual. IshAstra imports the findings as JSON. It does not run Ghidra. |
 | PostgreSQL storage, backup, restore | Working, covered by automated tests with PostgreSQL 16 |
 | Load | Measured on 25 December 2026 with `scripts/load-test.mjs` on a laptop (Intel i5-11400H, PostgreSQL 16 on the same machine, 5,000 findings, 100 requests at the same time, one in ten a change). No request failed and the audit log stayed intact. One server: 760 requests per second, 95% of the pages within 0.06 s, half of the changes within 1.1 s and 95% within 3 s. |
 | Supabase as the database | Tested with a local PostgreSQL that has the same roles, a private certificate and a delay of 200 ms. Not yet with a real Supabase project. |
 | Several servers on one database | Working for replacing a server without downtime. Two servers in the same test: 650 requests per second, 95% of the pages within 0.2 s and of the changes within 0.3 s, no request failed. More servers do not make it faster, because each one reloads its data after a change on another. Several regions are untested. |
 | Google sign-in, API keys, second factor, separate workspaces | Working. The Google sign-in itself needs your own Firebase project and must be tested there. |
-| Mapping to NTA Byelaw 2077, NRB CRG 2023, MAS TRM, BNM RMiT, OJK, BSP, BOT, RBI, CERT-In, SEBI, PCI DSS and NIST CSF | For information. The clauses were read in the texts linked in the report, in December 2026. Not reviewed by the authorities or by a lawyer. Check for newer versions. |
+| Mapping to NTA Byelaw 2077, NRB CRG 2023, National Cyber Security Policy 2080, NCSC government advisory 2081/10/08, MAS TRM, BNM RMiT, OJK, BSP, BOT, RBI, CERT-In, SEBI, PCI DSS and NIST CSF | For information. The clauses were read in the texts linked in the report, in December 2026. Not reviewed by the authorities or by a lawyer. Check for newer versions. Some government controls need evidence from outside IshAstra, such as the audit report and the report to the National Cyber Security Center. |
 | Mapping to ISO/IEC 27001 and SOC 2 | For information. Their texts are sold, and were not read for this mapping. |
 | Nepali texts | Menus and headings only, not reviewed by a professional translator |
 | Bikram Sambat dates | Exact from 2070 to 2083 BS (14 April 2013 to 13 April 2027), from the published calendar. Dates outside that range show no Nepali date. |
@@ -41,7 +44,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 
 - The secret of the second factor is encrypted with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`. Whoever has the database and this key can read it.
 - Only addresses on the public internet can be scanned. Internal systems are out of reach.
-- The rating of a report rests on what the checks saw from outside, without signing in. The report lists the checks for each target.
+- The rating of a report rests on what the checks saw, from outside. A user may give sign-in headers so that the built-in checks also see pages behind a login. Those headers are stored encrypted with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, follow redirects inside the scope, and are not used by external scanners. The report lists the checks for each target.
 - The number of records in one workspace is not limited. All records are held in memory, so very large workspaces need a larger server.
 - A workspace has one second factor for all of its people.
 - Only administrators of the platform can add people to a workspace, and one e-mail address belongs to one workspace only.

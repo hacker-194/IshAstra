@@ -6,13 +6,24 @@ import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import { spawn, spawnSync } from 'node:child_process';
-import { REQUIRED_SECRETS, REQUIRED_SQL_VARS, envInt, sqlSslOptions, validateProductionConfig } from '../lib/config.js';
+import { REQUIRED_SECRETS, REQUIRED_SQL_VARS, envInt, sqlSslOptions, trustProxySetting, validateProductionConfig } from '../lib/config.js';
 import { boot, bootServer, freePort, startTarget } from './helpers/server.js';
 
 function strongEnv() {
-  const env = { ...process.env, NODE_ENV: 'production', ISHASTRA_ALLOWED_DOMAINS: 'pilot.example.com' };
-  const value = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6';
-  for (const name of REQUIRED_SECRETS) env[name] = value;
+  const env = {
+    ...process.env,
+    NODE_ENV: 'production',
+    ISHASTRA_ALLOWED_DOMAINS: 'pilot.example.com',
+    ISHASTRA_REQUIRE_MFA: '1',
+    ISHASTRA_REQUIRE_APPROVAL: '1',
+    ISHASTRA_REQUIRE_INDEPENDENT_APPROVER: '1',
+    ISHASTRA_TRUST_PROXY: '1',
+    ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '0',
+    ISHASTRA_RATE_LIMIT_DISABLED: '0',
+    ISHASTRA_ERROR_WEBHOOK_URL: '',
+    FIREBASE_AUTH_EMULATOR_HOST: '',
+  };
+  REQUIRED_SECRETS.forEach((name, i) => { env[name] = `${String(i + 1).repeat(8)}a1b2c3d4e5f6a7b8`; });
   for (const name of REQUIRED_SQL_VARS) env[name] = `test-${name.toLowerCase()}`;
   return env;
 }
@@ -45,10 +56,32 @@ test('Production config validation rejects missing secrets and in-memory storage
   const good = validateProductionConfig(strongEnv());
   assert.equal(good.ok, true);
   assert.equal(good.errors.length, 0);
+  assert.deepEqual(good.warnings, []);
+
+  const reused = validateProductionConfig({ ...strongEnv(), ISHASTRA_BUNDLE_SECRET: strongEnv().ISHASTRA_API_KEY });
+  assert.equal(reused.ok, false);
+  assert.ok(reused.errors.some((e) => /same value/.test(e)));
+
+  const weakDefaults = validateProductionConfig({ ...strongEnv(), ISHASTRA_REQUIRE_MFA: '', ISHASTRA_REQUIRE_APPROVAL: '', ISHASTRA_REQUIRE_INDEPENDENT_APPROVER: '' });
+  assert.equal(weakDefaults.ok, true);
+  assert.ok(weakDefaults.warnings.some((w) => w.includes('ISHASTRA_REQUIRE_MFA')));
+  assert.ok(weakDefaults.warnings.some((w) => w.includes('ISHASTRA_REQUIRE_APPROVAL')));
+
+  const badProxy = validateProductionConfig({ ...strongEnv(), ISHASTRA_TRUST_PROXY: 'front-door' });
+  assert.equal(badProxy.ok, false);
+  assert.ok(badProxy.errors.some((e) => e.includes('ISHASTRA_TRUST_PROXY')));
 
   const dev = validateProductionConfig({ NODE_ENV: 'development' });
   assert.equal(dev.ok, true);
   assert.ok(dev.warnings.length > 0);
+});
+
+test('trust proxy setting accepts a hop count and refuses to trust forwarding headers when off', () => {
+  assert.equal(trustProxySetting({}), 1);
+  assert.equal(trustProxySetting({ ISHASTRA_TRUST_PROXY: '2' }), 2);
+  assert.equal(trustProxySetting({ ISHASTRA_TRUST_PROXY: 'off' }), false);
+  assert.equal(trustProxySetting({ ISHASTRA_TRUST_PROXY: '0' }), false);
+  assert.equal(trustProxySetting({ ISHASTRA_TRUST_PROXY: '99' }), 1);
 });
 
 test('A server that lets everybody in can be reached only from its own computer', async (t) => {

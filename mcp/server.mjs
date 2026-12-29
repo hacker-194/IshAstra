@@ -1,30 +1,23 @@
 #!/usr/bin/env node
-// IshAstra MCP server. Entrypoint: `node mcp/server.mjs` (or `npm run mcp`),
-// launched by an MCP client (Claude Desktop, Cursor, etc.) over stdio. It is a
-// THIN AUTHENTICATED CLIENT of IshAstra's own HTTP API — it holds only an API
-// key and forwards each tool call to an /api/assess endpoint, so IshAstra's
-// requireAuth -> requirePermission(ASSESS_RUN) -> scope gate decides every
-// action. No arbitrary-command tool, no privileged in-process path. Request
-// construction and the no-bypass guarantee live in ./requests.mjs.
 import { readFileSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { resolveConfig, callIshastra, createCallGuard } from './requests.mjs';
 
-const config = resolveConfig(); // throws unless ISHASTRA_API_KEY is set — never runs unauthenticated
+const config = resolveConfig();
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const server = new McpServer({ name: 'ishastra', version });
 
 const reply = (result) => ({
   content: [{ type: 'text', text: JSON.stringify(result.data, null, 2) }],
-  isError: !result.ok, // surfaces server-side 401/403 scope/permission denials to the agent
+  isError: !result.ok,
 });
 
-const guard = createCallGuard(); // per-session hard call cap + loop guard (operator-tunable via env)
+const guard = createCallGuard();
 const call = async (tool, args) => {
-  guard(tool, args); // throws a clear message when a runaway/looping session exceeds the limits
+  guard(tool, args);
   return reply(await callIshastra(config, tool, args));
 };
 

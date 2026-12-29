@@ -11,8 +11,8 @@ test('cvssV3BaseScore matches known CVSS v3.1 base scores', () => {
 
 test('cvssV3BaseScore returns null for malformed or incomplete vectors', () => {
   assert.equal(cvssV3BaseScore('not a vector'), null);
-  assert.equal(cvssV3BaseScore('CVSS:3.1/AV:N/AC:L'), null); // missing metrics
+  assert.equal(cvssV3BaseScore('CVSS:3.1/AV:N/AC:L'), null);
   assert.equal(cvssV3BaseScore(''), null);
   assert.equal(cvssV3BaseScore(null), null);
-  assert.equal(cvssV3BaseScore('CVSS:3.1/AV:X/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'), null); // bad metric value
+  assert.equal(cvssV3BaseScore('CVSS:3.1/AV:X/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'), null);
 });

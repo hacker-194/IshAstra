@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Checks a backup of backup-db.sh or restores it. A restore replaces all data of IshAstra in the database:
-# stop the application first, because it would write its old data back.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/db-env.sh"
 
@@ -30,7 +28,7 @@ if [ -f "${DUMP_FILE}.sha256" ] && [ "$(cut -d ' ' -f 1 "${DUMP_FILE}.sha256")" 
   echo "Error: ${DUMP_FILE} does not match its checksum." >&2
   exit 1
 fi
-pg_restore --file=/dev/null "${DUMP_FILE}" # reads everything; --list would accept a file that is cut off
+pg_restore --file=/dev/null "${DUMP_FILE}"
 echo "Backup is complete and readable: ${DUMP_FILE}"
 [ "${VERIFY_ONLY}" -eq 0 ] || exit 0
 
@@ -40,7 +38,6 @@ if [ "${CONFIRMED}" -ne 1 ]; then
 fi
 connect_settings
 check_versions >&2 || exit 1
-# One transaction: if a part fails, there is no COMMIT and nothing changes, and the tables are never open to others
 {
   echo 'BEGIN;'
   pg_restore --clean --if-exists --no-owner --no-acl --file=- "${DUMP_FILE}"

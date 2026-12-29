@@ -242,9 +242,13 @@ export function registerRegulatoryRoutes(app, ctx) {
     const tenantId = req.tenant.tenant_id;
     const b = req.body || {};
     const ttlSeconds = Math.min(60 * 60 * 24 * 30, Math.max(60, (Number(b.valid_hours) || 8) * 3600));
+    const requestedIds = Array.isArray(b.control_ids) ? b.control_ids.map(String) : null;
+    if (requestedIds?.some((id) => !getControlById(id))) {
+      return res.status(400).json({ detail: 'control_ids must be a list of known control ids' });
+    }
     const payload = {
       tenant_id: tenantId,
-      control_ids: Array.isArray(b.control_ids) ? b.control_ids.map(String) : null,
+      control_ids: requestedIds?.length ? requestedIds : null,
       issued_at: Math.floor(Date.now() / 1000),
       generation: req.tenant.auditor_links ?? 0,
       expires_at: Math.floor(Date.now() / 1000) + ttlSeconds,
@@ -395,7 +399,9 @@ export function registerRegulatoryRoutes(app, ctx) {
     const severity = ['low', 'medium', 'high', 'critical'].includes(String(b.severity || '').toLowerCase())
       ? String(b.severity).toLowerCase()
       : 'medium';
-    const routing = b.routing === 'monthly' ? 'monthly' : 'immediate';
+    const routing = ['immediate', 'monthly'].includes(b.routing)
+      ? b.routing
+      : ['critical', 'high'].includes(severity) ? 'immediate' : 'monthly';
     const nowIso = new Date().toISOString();
     const id = `inc_${nowEpoch()}_${crypto.randomBytes(4).toString('hex')}`;
     const record = {

@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A new built-in **Public Secret Leak Check** (`ishastra-secrets`) looks at the page and up to 12 linked same-origin scripts for live Stripe payment keys, private keys, AWS keys and GitHub and Slack tokens. It reports the type and place and never stores the value. It is in `web-crawl`, `web-deep`, `web-full` and `cloud-config`.
+- Access-control checks now always send requests without sign-in headers, so the word "unauthenticated" stays true when a scan uses sign-in headers. They also probe three common payment API paths: `/api/v1/accounts`, `/api/v1/payments` and `/api/v1/transactions`.
+- Two Nepal government frameworks in the compliance mapping: the **National Cyber Security Policy 2080 (2023)** (Action Plan 11.9–11.41) and the **NCSC Cyber Security Advisory for Government Systems** (2081/10/08). Controls that need evidence outside IshAstra, such as the report to the NCSC, say so.
+- A new built-in **GraphQL Introspection** check probes common GraphQL paths with a read-only schema query and reports enabled introspection. It is part of the `api-deep` and `api-full` profiles and needs a POST approval when approvals are required.
+- `POST /api/assess/batch` and a target-list field in **New Assessment** start one assessment per target, up to 50 at once. Each target passes the scope and approval checks. A refused target is reported and the others continue.
+- The **OpenAPI Analyzer** now tests the GET endpoints that the OpenAPI document marks as secured. If one answers HTTP 200 JSON without sign-in, IshAstra reports it. It sends no sign-in headers for this test.
+- The **Incidents** page in the dashboard saves a signed incident report draft for a regulator and downloads it as HTML. Before, incident drafts were available only through the API.
+- The **Findings** page has an **Import results** dialog for Nuclei, ZAP, SARIF, Nmap and Ghidra output. Before, import was available only through the API.
+- Findings from a Ghidra binary review can be imported as JSON with `format: "ghidra"`. IshAstra does not run Ghidra itself.
+- The **Regulatory Controls** page creates a read-only auditor link with an expiry and revokes all links of the workspace.
+- Assessments can carry sign-in headers (`auth_headers`, a JSON object) so that the built-in checks see pages behind a login. The dashboard has an optional field in **New Assessment**. The headers are stored encrypted, are never returned, and are reused by **Check the fix**.
+- Production start-up now refuses to use the same value for two required secrets. It warns when MFA, customer approval or an independent approver is not required.
+
+### Changed
+
+- An incident without an explicit `routing` value now uses `immediate` routing for critical and high severity, and `monthly` routing for low and medium severity.
+- Issuing a testing permit in the enterprise edition now requires the second factor when the workspace has MFA set up or `ISHASTRA_REQUIRE_MFA=1` is set, like scope changes and approval decisions.
+- The Docker Compose defaults now require MFA, customer approval and an independent approver. Set them to `0` in `.env` to turn them off.
+- `ISHASTRA_TRUST_PROXY` sets how many reverse proxies IshAstra trusts for the client address (default `1`). Use `0` or `off` only when clients connect directly.
+- An unhandled promise rejection now drains and stops the server with exit code 1, like an uncaught exception.
+
+### Fixed
+
+- Scheduled scans chose HTTPS for every port whose number ended in `443` (for example 1443). They now choose HTTPS only for port 443.
+
 ## 5.0.0 (2026-12-29)
 
 ### Before you upgrade from 4.0.2

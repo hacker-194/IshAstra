@@ -1,11 +1,3 @@
-// Maps each IshAstra MCP tool to an authenticated call against IshAstra's own
-// HTTP API. SECURITY (priority #1 — authorization impossible to bypass): this
-// module is the ONLY bridge the MCP server uses, and it has no privileged or
-// unauthenticated path. Every call carries the operator's API key, and the
-// IshAstra server enforces requireAuth -> requirePermission(ASSESS_RUN) -> the
-// scope gate on each endpoint. An out-of-scope target or an under-permissioned
-// key is rejected by the server exactly as for any other API client. There is
-// deliberately NO arbitrary-command tool and NO scope/admin-mutation tool.
 import process from 'node:process';
 import { URLSearchParams } from 'node:url';
 
@@ -23,9 +15,6 @@ function queryString(params) {
   return s ? `?${s}` : '';
 }
 
-// tool name -> { method, path, body? }. Every path is under /api/assess,
-// /api/scope or /api/policies — all auth- and scope-gated server-side. These are
-// assess and READ-ONLY tools: no mutation tool and no arbitrary-command path.
 export const TOOL_REQUESTS = {
   list_assessments: (args = {}) => ({
     method: 'GET',
@@ -66,11 +55,6 @@ export const TOOL_REQUESTS = {
   }),
 };
 
-// A per-session safety stop for the MCP server: a hard cap on total tool calls
-// and a loop guard on the same tool+args repeated back-to-back, so a runaway or
-// looping agent is halted with a clear message instead of hammering the API.
-// The IshAstra server's auth, scope and rate limits still apply on every call;
-// this is an extra client-side stop the operator can tune or raise via env.
 const toInt = (v, def, min, max) => {
   const n = Number.parseInt(String(v ?? '').trim(), 10);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
@@ -113,7 +97,7 @@ export async function callIshastra(config, tool, args, fetchImpl = globalThis.fe
   const res = await fetchImpl(config.baseUrl + path, {
     method,
     headers: {
-      authorization: `Bearer ${config.apiKey}`, // authenticated on every call; server decides authz + scope
+      authorization: `Bearer ${config.apiKey}`,
       ...(body ? { 'content-type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -121,6 +105,5 @@ export async function callIshastra(config, tool, args, fetchImpl = globalThis.fe
   const text = await res.text();
   let data;
   try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
-  // 401/403 (auth/permission/scope denial) surface as ok:false — never swallowed or bypassed.
   return { ok: res.ok, status: res.status, data };
 }

@@ -106,6 +106,25 @@ test('SARIF results keep their place, their real severity and their state', () =
   assert.match(refusal('sarif', '{"version":"2.1.0"}'), /SARIF/);
 });
 
+test('Ghidra binary review findings keep the binary, address, severity and evidence', () => {
+  const content = [
+    { title: 'Hardcoded API key in native library', severity: 'high', cwe: 798, binary: 'lib/arm64-v8a/libpay.so', address: '0x0012a4', evidence: { strings: ['sk_live_test'] }, remediation: 'Remove the key and rotate it.' },
+    { title: 'Exported activity without permission', severity: 'medium', cwe_id: 'CWE-926', file: 'AndroidManifest.xml', function: 'com.example.PayActivity' },
+  ];
+  const items = read('ghidra', JSON.stringify({ findings: content }));
+  assert.deepEqual(items.map((f) => [f.source_tool, f.title, f.asset, f.severity, f.cwe, f.verification]), [
+    ['ghidra', 'Hardcoded API key in native library', 'lib/arm64-v8a/libpay.so', 'high', 'CWE-798', 'imported'],
+    ['ghidra', 'Exported activity without permission', 'AndroidManifest.xml', 'medium', 'CWE-926', 'imported'],
+  ]);
+  assert.deepEqual(items[0].evidence, { strings: ['sk_live_test'] });
+  assert.equal(items[1].location, 'com.example.PayActivity');
+  assert.equal(read('ghidra', lines(content)).length, 2);
+  assert.equal(read('ghidra', content[0])[0].asset, 'lib/arm64-v8a/libpay.so');
+  assert.match(refusal('ghidra', '{"findings":[]}'), /Ghidra/);
+  assert.match(refusal('ghidra', '{"title":"Only a title"}'), /Ghidra/);
+  assert.match(refusal('ghidra', 'not json'), /line 1|JSON/);
+});
+
 test('large and malformed files get a quick, clear answer', () => {
   const size = 1_800_000;
   const fill = (text) => text.repeat(Math.floor(size / text.length));

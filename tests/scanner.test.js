@@ -85,6 +85,102 @@ test('Live OpenAPI scanner reports an exposed spec without security schemes', as
   assert.match(finding.evidence, /1 path/);
 });
 
+test('public secret check finds a live payment key in a same-origin script and does not store it', async () => {
+  const secret = 'sk_test_FIXTURE_PLEASE_IGNORE_NOT_A_REAL_KEY';
+  const { fetchFn, calls } = mockFetch({
+    '/': { body: '<html><script src="/static/app.js"></script><script src="https://cdn.other.test/x.js"></script></html>', headers: { 'content-type': 'text/html' } },
+    '/static/app.js': { body: `const stripeKey = "${secret}";`, headers: { 'content-type': 'application/javascript' } },
+  });
+  const result = await runAdapterScan('web-crawl', 'https://example.com/', ['ishastra-secrets'], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS, fetch: fetchFn,
+  });
+  assert.equal(result.runs['ishastra-secrets'].state, 'ok');
+  const finding = result.findings.find((f) => f.category === 'secrets' && f.title.includes('Stripe test secret key'));
+  assert.ok(finding);
+  assert.equal(finding.severity, 'critical');
+  assert.equal(finding.cwe, 'CWE-798');
+  assert.equal(JSON.stringify(result.findings).includes(secret), false, 'the secret value is never stored');
+  assert.ok(!calls.some((url) => url.includes('cdn.other.test')), 'other origins are not fetched');
+});
+
+test('Authz differential checks anonymous access even when sign-in headers are supplied', async () => {
+  const seen = [];
+  const fetchFn = async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    const hasAuth = Boolean(new Headers(init.headers).get('authorization'));
+    seen.push({ path, hasAuth });
+    if (path === '/api/admin' && !hasAuth) return new Response('{"ok":1}', { headers: { 'content-type': 'application/json' } });
+    if (path === '/') return new Response('<html>home</html>', { headers: { 'content-type': 'text/html' } });
+    return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+  };
+  const result = await runAdapterScan('api-deep', 'https://example.com/', ['ishastra-authz'], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS, fetch: fetchFn, headers: { Authorization: 'Bearer secret' },
+  });
+  assert.ok(result.findings.some((f) => f.title.includes('Unauthenticated') && f.title.includes('/api/admin')));
+  assert.ok(seen.filter((c) => c.path !== '/').every((c) => !c.hasAuth), 'access-control probes carry no sign-in header');
+});
+
+test('GraphQL check reports enabled introspection and stays behind a POST approval', async () => {
+  const makeFetch = (introspection) => async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    if (init.method === 'POST' && path === '/graphql' && introspection) {
+      return new Response(JSON.stringify({ data: { __schema: { queryType: { name: 'Query' }, types: [{ name: 'Query' }, { name: 'User' }] } } }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+  };
+  const probe = async (fetch, extra = {}) => runAdapterScan('api-deep', 'https://example.com/', ['ishastra-graphql'], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS, fetch, ...extra,
+  });
+  const enabled = await probe(makeFetch(true));
+  assert.equal(enabled.runs['ishastra-graphql'].state, 'ok');
+  const finding = enabled.findings.find((f) => f.title.includes('GraphQL Introspection Enabled'));
+  assert.ok(finding);
+  assert.equal(finding.cwe, 'CWE-200');
+  assert.match(enabled.runs['ishastra-graphql'].detail, /enabled at 1 endpoint/);
+
+  const disabled = await probe(makeFetch(false));
+  assert.equal(disabled.runs['ishastra-graphql'].state, 'ok');
+  assert.equal(disabled.findings.length, 0);
+  assert.match(disabled.runs['ishastra-graphql'].detail, /no enabled introspection/);
+
+  const scopeDoc = { include: ['example.com'], exclude: [], allowed_ports: [443], methods: ['GET'] };
+  const blocked = await probe(async () => assert.fail('must not send POST'), { scopeDoc });
+  assert.equal(blocked.runs['ishastra-graphql'].state, 'blocked');
+  assert.match(blocked.runs['ishastra-graphql'].detail, /approval covers only GET/);
+});
+
+test('OpenAPI analyzer tests declared secured GET endpoints without the sign-in headers', async () => {
+  const spec = JSON.stringify({
+    openapi: '3.0.0',
+    components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+    paths: {
+      '/users': { get: { security: [{ bearer: [] }] } },
+      '/public': { get: { security: [] } },
+    },
+  });
+  const seen = [];
+  const fetchFn = async (url, init) => {
+    const path = new URL(url).pathname;
+    seen.push({ path, auth: new Headers(init.headers).get('authorization') });
+    if (path === '/openapi.json') return new Response(spec, { headers: { 'content-type': 'application/json' } });
+    if (path === '/users') return new Response('{"users":[]}', { headers: { 'content-type': 'application/json' } });
+    return new Response('not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+  };
+  const result = await runAdapterScan('api', 'https://example.com/', ['ishastra-openapi'], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS,
+    fetch: fetchFn,
+    headers: { Authorization: 'Bearer secret' },
+  });
+  const finding = result.findings.find((f) => f.title.includes('GET /users'));
+  assert.ok(finding);
+  assert.equal(finding.cwe, 'CWE-306');
+  assert.match(result.runs['ishastra-openapi'].detail, /1 of 1 tested secured GET endpoint/);
+  assert.equal(seen.find((c) => c.path === '/users')?.auth, null, 'the access-control probe is anonymous');
+  assert.ok(!seen.some((c) => c.path === '/public'), 'an endpoint documented as public is not probed');
+});
+
 test('Safe HTTP GET follows a safe redirect and re-checks every hop against scope', async () => {
   const { fetchFn, calls } = mockFetch({
     '/old': { status: 301, headers: { location: '/new' } },

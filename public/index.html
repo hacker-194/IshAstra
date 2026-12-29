@@ -15,6 +15,7 @@
     <symbol id="icon-dashboard" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
     <symbol id="icon-evidence" viewBox="0 0 24 24"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/></symbol>
     <symbol id="icon-finding" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01"/></symbol>
+    <symbol id="icon-incident" viewBox="0 0 24 24"><path d="M4 4h16v13H4zM8 21h8M12 17v4M8 9l3 3-3 3M13 12h4"/></symbol>
     <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
     <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
     <symbol id="icon-passport" viewBox="0 0 24 24"><circle cx="12" cy="8" r="6"/><path d="M8.21 13.89L7 22l5-3 5 3-1.21-8.12"/></symbol>
@@ -69,6 +70,7 @@
           <li><a class="nav-item" href="#passports" data-view="passports"><svg class="icon" aria-hidden="true"><use href="#icon-passport"/></svg><span>Trust Passports</span></a></li>
           <li class="nav-section" data-i18n="navSecCompliance">Compliance</li>
           <li><a class="nav-item" href="#controls" data-view="controls"><svg class="icon" aria-hidden="true"><use href="#icon-control"/></svg><span>Regulatory Controls</span></a></li>
+          <li><a class="nav-item" href="#incidents" data-view="incidents"><svg class="icon" aria-hidden="true"><use href="#icon-incident"/></svg><span>Incidents</span></a></li>
           <li><a class="nav-item" href="#evidence" data-view="evidence"><svg class="icon" aria-hidden="true"><use href="#icon-evidence"/></svg><span>Evidence</span></a></li>
           <li data-enterprise-only><a class="nav-item" href="#reviews" data-view="reviews"><svg class="icon" aria-hidden="true"><use href="#icon-review"/></svg><span>Independent Reviews</span></a></li>
           <li><a class="nav-item" href="#audit" data-view="audit"><svg class="icon" aria-hidden="true"><use href="#icon-audit"/></svg><span>Audit Log</span></a></li>
@@ -304,6 +306,7 @@
             <input type="search" class="input" id="finding-search" placeholder="Search findings…" aria-label="Search findings" data-filter>
           </div>
           <div class="toolbar-actions">
+            <button class="btn btn-secondary" id="btn-import-findings" type="button">Import results</button>
             <button class="btn btn-secondary" id="btn-export-brief" type="button">Remediation brief (Markdown)</button>
             <button class="btn btn-secondary" id="btn-export-findings" type="button">Export all (JSON)</button>
           </div>
@@ -658,6 +661,24 @@
             </form>
           </div>
           <div class="card">
+            <header class="card-header"><h2 class="card-title">Auditor link</h2></header>
+            <form class="card-body" id="control-auditor-form">
+              <p class="form-hint">A read-only link for an external auditor. It expires and can be revoked at any time.</p>
+              <div class="form-group">
+                <label for="control-link-hours" class="form-label">Valid for (hours)</label>
+                <input type="number" class="input input-mono" id="control-link-hours" min="1" max="720" value="8">
+              </div>
+              <div class="inline-actions">
+                <button class="btn btn-secondary" type="submit">Create link</button>
+                <button class="btn btn-ghost" id="btn-revoke-auditor-links" type="button">Revoke all links</button>
+              </div>
+              <div class="form-group">
+                <label for="control-auditor-link" class="form-label">Read-only link for the auditor</label>
+                <input type="text" class="input input-mono" id="control-auditor-link" readonly>
+              </div>
+            </form>
+          </div>
+          <div class="card">
             <header class="card-header">
               <p class="card-subtitle" id="controls-summary"></p>
               <p class="card-subtitle">Clauses: <a href="https://www.nrb.org.np/contents/uploads/2023/08/Cyber-Resilience-Guidelines-2023.pdf" target="_blank" rel="noopener noreferrer">NRB guidelines</a>, <a href="https://database.cyberpolicyportal.org/api/files/1664278722828uzjbq7hmnsg.pdf" target="_blank" rel="noopener noreferrer">NTA byelaw</a></p>
@@ -666,6 +687,60 @@
               <table class="data-table">
                 <thead><tr><th scope="col">Clause</th><th scope="col">Control</th><th scope="col">Status</th><th scope="col">Still needed</th></tr></thead>
                 <tbody id="controls-rows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view-panel" id="view-incidents" aria-labelledby="page-title" hidden>
+        <div class="dashboard-grid">
+          <div class="card">
+            <header class="card-header"><h2 class="card-title">Report an incident</h2></header>
+            <form class="card-body" id="incident-form">
+              <p class="form-hint">Creates a signed draft for your regulator. IshAstra does not send it.</p>
+              <div class="form-group">
+                <label for="incident-title" class="form-label required">Title</label>
+                <input type="text" class="input" id="incident-title" required>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="incident-severity" class="form-label">Severity</label>
+                  <select class="select" id="incident-severity">
+                    <option value="low">Low</option>
+                    <option value="medium" selected>Medium</option>
+                    <option value="high">High</option>
+                    <option value="critical">Critical</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="incident-type" class="form-label">Type</label>
+                  <input type="text" class="input" id="incident-type" placeholder="unauthorized_access">
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="incident-assets" class="form-label">Affected assets</label>
+                <textarea class="textarea" id="incident-assets" rows="2"></textarea>
+                <p class="form-hint">One per line or separated by commas.</p>
+              </div>
+              <div class="form-group">
+                <label for="incident-description" class="form-label">Description</label>
+                <textarea class="textarea" id="incident-description" rows="3"></textarea>
+              </div>
+              <button class="btn btn-primary" type="submit">Save incident draft</button>
+            </form>
+          </div>
+          <div class="card">
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">Incidents</h2>
+                <p class="card-subtitle">Critical and high incidents use immediate routing. Others use monthly routing unless you choose otherwise.</p>
+              </div>
+            </header>
+            <div class="table-wrapper" role="region" aria-label="Incidents" tabindex="0">
+              <table class="data-table">
+                <thead><tr><th scope="col">Incident</th><th scope="col">Severity</th><th scope="col">Routing</th><th scope="col">Reported</th><th scope="col">Actions</th></tr></thead>
+                <tbody id="incidents-rows"></tbody>
               </table>
             </div>
           </div>
@@ -682,6 +757,8 @@
                 <select class="select" id="evidence-framework">
                   <option value="nta-2077">Nepal: NTA Cyber Security Byelaw 2077</option>
                   <option value="nrb-crg-2023">Nepal: NRB Cyber Resilience Guidelines 2023</option>
+                  <option value="nepal-ncsp-2080">Nepal: National Cyber Security Policy 2080</option>
+                  <option value="ncsc-gov-advisory-2081">Nepal: NCSC Cyber Security Advisory for Government Systems</option>
                   <option value="mas-trm">Singapore: MAS TRM Guidelines</option>
                   <option value="bnm-rmit">Malaysia: BNM RMiT</option>
                   <option value="ojk-indonesia">Indonesia: OJK SEOJK 29/2022</option>
@@ -904,9 +981,14 @@
       </header>
       <div class="modal-body">
         <div class="form-group">
-          <label for="assess-target" class="form-label required">Target URL</label>
-          <input type="url" class="input" id="assess-target" placeholder="https://example.com/" required aria-describedby="assess-target-hint">
-          <p id="assess-target-hint" class="form-hint">Must be inside your authorized scope</p>
+          <label for="assess-target" class="form-label">Target URL</label>
+          <input type="url" class="input" id="assess-target" placeholder="https://example.com/" aria-describedby="assess-target-hint">
+          <p id="assess-target-hint" class="form-hint">Must be inside your authorized scope. Leave empty if you use the target list below.</p>
+        </div>
+        <div class="form-group">
+          <label for="assess-targets-list" class="form-label">Or several targets (optional)</label>
+          <textarea class="textarea textarea-mono" id="assess-targets-list" rows="3" placeholder="https://a.example.com/&#10;https://b.example.com/" aria-describedby="assess-targets-list-hint"></textarea>
+          <p id="assess-targets-list-hint" class="form-hint">One URL per line, at most 50. Lines starting with # are ignored. Each target needs scope and approval.</p>
         </div>
         <div class="form-group">
           <label for="assess-policy" class="form-label">Policy</label>
@@ -916,17 +998,22 @@
           <label for="assess-profile" class="form-label">Profile and time limit</label>
           <select class="select" id="assess-profile">
             <option value="quick-evidence">Quick evidence: headers, exposed files (up to 40 s)</option>
-            <option value="web-crawl">Web with crawl (up to 100 s)</option>
-            <option value="web-deep">Web deep, external tools (up to 1030 s)</option>
-            <option value="web-full">Web full, all external tools (up to 1150 s)</option>
+            <option value="web-crawl">Web with crawl (up to 120 s)</option>
+            <option value="web-deep">Web deep, external tools (up to 1050 s)</option>
+            <option value="web-full">Web full, all external tools (up to 1170 s)</option>
             <option value="api">API (up to 70 s)</option>
-            <option value="api-deep">API deep (up to 240 s)</option>
-            <option value="api-full">API full, all external tools (up to 1260 s)</option>
+            <option value="api-deep">API deep (up to 255 s)</option>
+            <option value="api-full">API full, all external tools (up to 1275 s)</option>
             <option value="mobile">Mobile: security headers, app link files, OpenAPI (up to 60 s)</option>
-            <option value="cloud-config">Cloud: security headers, exposed configuration (up to 70 s)</option>
+            <option value="cloud-config">Cloud: security headers, exposed configuration (up to 90 s)</option>
             <option value="ports">TCP ports (up to 70 s)</option>
             <option value="network">Network: headers, ports, exposed files (up to 110 s)</option>
           </select>
+        </div>
+        <div class="form-group">
+          <label for="assess-auth-headers" class="form-label">Sign-in headers (optional)</label>
+          <textarea class="textarea textarea-mono" id="assess-auth-headers" rows="2" placeholder='{"Cookie": "session=..."}' aria-describedby="assess-auth-headers-hint"></textarea>
+          <p id="assess-auth-headers-hint" class="form-hint">A JSON object, for pages behind a login. Sent with IshAstra's own checks. Stored encrypted and not shown again.</p>
         </div>
         <p class="form-error" role="alert"></p>
       </div>
@@ -1148,6 +1235,37 @@
     </div>
   </dialog>
 
+  <dialog class="modal" id="modal-import" aria-labelledby="modal-import-title">
+    <form class="modal-form" id="import-form">
+      <header class="modal-header">
+        <h2 id="modal-import-title">Import scanner results</h2>
+        <button class="modal-close" type="button" data-modal-close aria-label="Close">×</button>
+      </header>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="import-format" class="form-label">Format</label>
+          <select class="select" id="import-format">
+            <option value="nuclei">Nuclei (JSON or JSONL)</option>
+            <option value="zap">ZAP (JSON)</option>
+            <option value="sarif">SARIF</option>
+            <option value="nmap">Nmap (XML)</option>
+            <option value="ghidra">Ghidra binary review (JSON)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="import-content" class="form-label required">Tool output</label>
+          <textarea class="textarea textarea-mono" id="import-content" rows="8" required></textarea>
+        </div>
+        <p class="form-hint">At most 2 MB and 5,000 results. Imported findings cannot get a proof of fix.</p>
+        <p class="form-error" role="alert"></p>
+      </div>
+      <footer class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Import</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog class="modal modal-report" id="modal-report" aria-labelledby="modal-report-title">
     <div class="modal-form">
       <header class="modal-header">
@@ -1185,8 +1303,8 @@
             <label for="sched-profile" class="form-label">Profile and time limit per target</label>
             <select class="select" id="sched-profile">
               <option value="quick-evidence">Quick evidence (up to 40 s)</option>
-              <option value="web-crawl">Web with crawl (up to 100 s)</option>
-              <option value="web-deep">Web deep (up to 1030 s)</option>
+              <option value="web-crawl">Web with crawl (up to 120 s)</option>
+              <option value="web-deep">Web deep (up to 1050 s)</option>
               <option value="api">API (up to 70 s)</option>
               <option value="network">Network (up to 110 s)</option>
             </select>

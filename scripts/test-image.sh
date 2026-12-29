@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
-# Starts an image the way a server runs it, with a new database and the proxy, and scans it with itself.
-# Usage: scripts/test-image.sh <image>
-# Needs free ports 3000 and 443. Its database is deleted at the end.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export ISHASTRA_IMAGE="${1:?Usage: scripts/test-image.sh <image>}"
-export COMPOSE_PROJECT_NAME=ishastra-image-test # never the volumes of a real installation
+export COMPOSE_PROJECT_NAME=ishastra-image-test
 export ISHASTRA_ALLOWED_DOMAINS=example.com ISHASTRA_EXTERNAL_SCANNERS=1 ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE=1
 for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHASTRA_PASSPORT_SECRET SQL_PASSWORD; do
   export "$name=$(openssl rand -hex 32)"

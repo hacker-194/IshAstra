@@ -3,9 +3,6 @@ import assert from 'node:assert/strict';
 import { buildExecutiveReportData, renderExecutiveReportHtml } from '../lib/executive_report.js';
 import { boot, startTarget } from './helpers/server.js';
 
-// The per-assessment report (GET /api/assess/:jobId/report) reuses the executive
-// report renderer, scoped to one job. This proves that scoping produces an
-// actionable report: exactly this job, and its finding's remediation in the HTML.
 test('per-assessment report is scoped to one job and shows its remediation', () => {
   const job = {
     id: 'job-123',

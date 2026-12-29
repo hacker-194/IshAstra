@@ -71,7 +71,12 @@ test('nothing counts as complete that IshAstra cannot see', () => {
   assert.deepEqual(unproven.map((r) => r.control_id), outside);
   for (const result of unproven) assert.match(controlNeeds(result).join(), /which IshAstra cannot see/);
   const open = evaluate(everything).flatMap((f) => f.control_details).filter((c) => c.status !== 'passing');
-  assert.deepEqual(open.map((c) => c.id), [...outside, 'BNM-RT-3Y', 'OJK-15D', 'OJK-10D', 'CERTIN-6H', 'PCI-11-3-2']);
+  assert.deepEqual(open.map((c) => c.id), [
+    ...outside,
+    'NCSP-11-9', 'NCSP-11-29', 'NCSP-11-33',
+    'NCSC-GOV-A8', 'NCSC-GOV-A10', 'NCSC-GOV-A14', 'NCSC-GOV-C4', 'NCSC-GOV-C6',
+    'BNM-RT-3Y', 'OJK-15D', 'OJK-10D', 'CERTIN-6H', 'PCI-11-3-2',
+  ]);
   assert.ok(open.every((c) => c.rationale.startsWith('Needs evidence from outside IshAstra')));
 });
 
@@ -305,4 +310,18 @@ test('incident drafts, passports and permits say what they are', async (t) => {
   const permit = (await api('POST', '/api/permits', { tester_name: 'Asha', hosts: ['v.example.test'], emergency_contact: 'soc@example.test' })).json;
   await api('POST', `/api/permits/${permit.id}/revoke`, {});
   assert.match((await api('POST', '/api/permits/verify', { token: permit.token })).json.reason, /^REVOKED: This permit was revoked by the organization that issued it/);
+});
+
+test('a finding follows its review when the review is signed off and reopened', async (t) => {
+  const { api } = await boot(t);
+  const content = { 'template-id': 'panel', info: { name: 'Exposed panel', severity: 'high' }, 'matched-at': 'https://p.example.test/' };
+  const [{ fingerprint }] = (await api('POST', '/api/imports/findings', { format: 'nuclei', content })).json.items;
+  const review = (await api('POST', '/api/ptaas/reviews', { finding_fingerprint: fingerprint, reviewer: 'A. Auditor' })).json;
+  const finding = async () => (await api('GET', `/api/findings/${fingerprint}`)).json;
+  const update = (body) => api('PATCH', `/api/ptaas/reviews/${review.id}`, body);
+
+  assert.equal((await update({ status: 'false_positive', exploitability_notes: 'Not reachable.' })).status, 200);
+  assert.equal((await finding()).status, 'false_positive');
+  assert.equal((await update({ status: 'retest_requested' })).status, 200);
+  assert.deepEqual([(await finding()).status, (await finding()).verification], ['open', 'human_retest_requested']);
 });

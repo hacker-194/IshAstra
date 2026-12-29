@@ -58,5 +58,5 @@ updates:
     commit-message:
       prefix: "deps(docker)"
     ignore:
-      - dependency-name: "node" # a new major version of Node.js is a decision, not an update
+      - dependency-name: "node"
         update-types: ["version-update:semver-major"]

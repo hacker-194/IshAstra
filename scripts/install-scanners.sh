@@ -1,7 +1,4 @@
 #!/bin/sh
-# Installs nmap, nuclei, nikto and sqlmap into the container image, see ISHASTRA_EXTERNAL_SCANNERS in the Dockerfile.
-# With the argument "nuclei" only that one: the licenses of the others limit passing them on, see THIRD_PARTY_NOTICES.md.
-# Everything from outside the Alpine packages has a fixed version and checksum. To update one, change both.
 set -eu
 
 NUCLEI=3.11.1
@@ -15,7 +12,7 @@ esac
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-fetch() { # fetch <file> <sha256> <url>
+fetch() {
   wget -q -O "$WORK/$1" "$3"
   echo "$2  $WORK/$1" | sha256sum -c -
 }
@@ -24,7 +21,6 @@ fetch nuclei.zip "$NUCLEI_SHA256" "https://github.com/projectdiscovery/nuclei/re
 unzip -q "$WORK/nuclei.zip" nuclei -d /usr/local/bin
 unzip -q "$WORK/nuclei.zip" LICENSE.md -d /opt/nuclei-license
 
-# Only the HTTP templates: the others open connections that the scope proxy cannot see.
 fetch templates.tgz 403b5f3f23386ff59f044f374206125f75d8f777af844c53af12e498a8dc88e2 "https://github.com/projectdiscovery/nuclei-templates/archive/refs/tags/v$TEMPLATES.tar.gz"
 mkdir -p /opt/nuclei-templates
 tar xzf "$WORK/templates.tgz" -C /opt/nuclei-templates --strip-components=1 "nuclei-templates-$TEMPLATES/http" "nuclei-templates-$TEMPLATES/helpers" "nuclei-templates-$TEMPLATES/LICENSE.md"

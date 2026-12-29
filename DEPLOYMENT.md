@@ -11,6 +11,8 @@
 - [Scans from a CI pipeline](#scans-from-a-ci-pipeline)
 - [Proof of fix](#proof-of-fix)
 - [Remediation brief](#remediation-brief)
+- [Import scanner results](#import-scanner-results)
+- [Regulatory controls and incidents](#regulatory-controls-and-incidents)
 - [Backups](#backups)
 - [Upgrades](#upgrades)
 - [Monitoring](#monitoring)
@@ -163,7 +165,7 @@ Run `npm start` under a service manager that restarts it. After an unexpected er
 
 - They send thousands of requests. On a small test website `nikto` sent about 4,000, and `nuclei` about 10,000 in four minutes, using about 430 MB of memory. Agree on a time with the owner of the target.
 - Each server runs at most two of these programs at once. Other scans wait for their turn, so many scans started together take longer.
-- When approvals are required, `nuclei`, `nikto` and `sqlmap` need one that includes the method `POST`. Requests that can change files, such as `PUT` and `DELETE`, are refused unless the approval names them.
+- When approvals are required, `nuclei`, `nikto`, `sqlmap` and the GraphQL introspection check need one that includes the method `POST`. Requests that can change files, such as `PUT` and `DELETE`, are refused unless the approval names them.
 - IshAstra gives them only targets inside the scope and sends their web traffic, also to HTTPS sites, through its own filtering proxy. It cannot control every connection such a program opens. Run them on a host whose firewall allows only what you need.
 - Read their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before you pass the image on or offer it as a service.
 
@@ -193,7 +195,7 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 
 **When a customer leaves**, hand over their reports and evidence, suspend the workspace and select **Delete**. This deletes its scans, findings, evidence, scope, permits, API keys and people for good. The audit log keeps its entries, and older backups contain everything until they expire. The ID is not given out again.
 
-**Second factor.** Each workspace has one authenticator secret and eight recovery codes, set up under **Settings**. From then on the workspace is asked for a code when it creates or revokes keys, changes the scope, gives an approval, or for other sensitive actions. Every code works once. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until the workspace has set it up. Five wrong codes lock that person or key out for five minutes; others can still work. If the authenticator and all recovery codes are lost, see [Lost second factor](#lost-second-factor).
+**Second factor.** Each workspace has one authenticator secret and eight recovery codes, set up under **Settings**. From then on the workspace is asked for a code when it creates or revokes keys, changes the scope, gives an approval, issues a testing permit, or for other sensitive actions. Every code works once. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until the workspace has set it up. Five wrong codes lock that person or key out for five minutes; others can still work. If the authenticator and all recovery codes are lost, see [Lost second factor](#lost-second-factor).
 
 ## Scope and approvals
 
@@ -209,7 +211,7 @@ A scope file is optional. Copy [`scope.example.json`](scope.example.json), repla
 
 **Domain ownership.** On the same page you get a DNS `TXT` record for a domain. When IshAstra finds it, whoever asked controls the domain. This supports the written approval and does not replace it.
 
-**Scheduled scans** of all targets are off until an administrator switches them on under **Assessments → Scheduled Scans**.
+**Scheduled scans** of the registered targets of the administrator workspace that are inside its scope are off until an administrator switches them on under **Assessments → Scheduled Scans**.
 
 ## Scans from a CI pipeline
 
@@ -250,6 +252,18 @@ The key belongs to `ISHASTRA_BUNDLE_SECRET`. When the secret changes, keep the o
 ## Remediation brief
 
 On the **Findings** page, select **Remediation brief (Markdown)**. The same data is at `GET /api/remediation-brief`, and `?format=markdown` returns the Markdown file. The brief lists every open finding, worst first, with its target, CWE, status, owner, due date, fingerprint and the fix advice of the check that found it. It also repeats the authorized hosts, ports, the person who authorized the scope and the reference of the written permission, so the team that applies the fixes has the same rules as the tester. After a fix, select **Check the fix** to prove that the problem is gone.
+
+## Import scanner results
+
+On the **Findings** page, select **Import results**, choose the format (Nuclei, ZAP, SARIF, Nmap or Ghidra) and paste the tool output. The same import is at `POST /api/imports/findings` with `format` and `content`. A file can have at most 2 MB and 5,000 results. Imported findings cannot get a proof of fix, because IshAstra did not find them itself.
+
+IshAstra does not run Ghidra. A person uses Ghidra for a binary review and imports the result with format `ghidra`. Send a JSON array, a JSON object with a `findings` array, or JSON lines. Each entry needs a `title` and an `asset`, `binary`, `file` or `target` name. It can also have `severity`, `cwe` (number or `CWE-<n>`), `address` or `function`, `description`, `evidence`, and `remediation`. Imported Ghidra findings keep the binary name and address, so the same finding from a later review matches the earlier one.
+
+## Regulatory controls and incidents
+
+On the **Regulatory Controls** page, an **Auditor link** card creates a read-only link with an expiry for an external auditor. **Revoke all links** stops every auditor link of the workspace at once. Both actions need the right to manage API keys and ask for the second factor where it is required.
+
+On the **Incidents** page, you save a report of a security incident and download a signed HTML draft for your regulator. IshAstra does not send it. Without an explicit `routing` value, critical and high incidents use `immediate` routing and low and medium incidents use `monthly` routing. The API is `POST /api/incidents` and `GET /api/incidents/<id>/report`.
 
 ## Backups
 
@@ -328,7 +342,8 @@ docker compose up -d
 
 ## Go-live checklist
 
-- [ ] Four different random secrets, stored outside the server too
+- [ ] Four different random secrets, stored outside the server too. Start-up refuses equal values in production.
+- [ ] `ISHASTRA_TRUST_PROXY` matches your proxy chain (default `1` for Caddy; `0` or `off` only for a direct connection)
 - [ ] `npm run preflight` passes without a warning you cannot explain
 - [ ] Sign-in limited to your organization, `ISHASTRA_ADMIN_EMAILS` set
 - [ ] Your own Firebase project in `firebase-config.json`, only your host name authorized

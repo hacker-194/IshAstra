@@ -30,7 +30,7 @@ import {
   recordFinding,
   renderRemediationBriefMarkdown,
 } from './lib/findings.js';
-import { cidrOverlapsPrivate, createScanLookup, isPrivateOrBlockedHost, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
+import { cidrOverlapsPrivate, createScanLookup, isPrivateOrBlockedHost, readAuthHeaders, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -99,7 +99,7 @@ import {
   withSchedulerLock,
 } from './src/db/store.ts';
 import { adminAuth, publicFirebaseConfig } from './src/lib/firebase-admin.ts';
-import { envInt, validateProductionConfig } from './lib/config.js';
+import { envInt, trustProxySetting, validateProductionConfig } from './lib/config.js';
 import { isEmailAllowedByPolicy, parseCsvList } from './lib/auth_guard.js';
 import { SEVERITIES, buildExecutiveReportData, renderExecutiveReportHtml } from './lib/executive_report.js';
 import { findRecoverableJobs, loadLocalQueueSnapshot, resolveQueueFilePath, saveLocalQueueSnapshot } from './lib/job_queue.js';
@@ -137,6 +137,29 @@ const AUDIT_HMAC_KEY = (process.env.ISHASTRA_AUDIT_HMAC_KEY || '').trim();
 const BUNDLE_SIGNING_KEY = (process.env.ISHASTRA_BUNDLE_SECRET || '').trim()
   || crypto.randomBytes(32).toString('hex');
 const DEFAULT_TENANT_ID = 'admin';
+
+const scanAuthKey = () => Buffer.from(crypto.hkdfSync('sha256', AUDIT_HMAC_KEY, '', 'ishastra-scan-auth', 32));
+function sealScanAuth(headers, tenantId) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', scanAuthKey(), iv).setAAD(Buffer.from(tenantId));
+  const text = Buffer.concat([cipher.update(JSON.stringify(headers), 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), text]).toString('base64url');
+}
+function openScanAuth(sealed, tenantId) {
+  if (!sealed) return null;
+  try {
+    const data = Buffer.from(sealed, 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', scanAuthKey(), data.subarray(0, 12), { authTagLength: 16 })
+      .setAAD(Buffer.from(tenantId)).setAuthTag(data.subarray(12, 28));
+    const parsed = JSON.parse(decipher.update(data.subarray(28), undefined, 'utf8') + decipher.final('utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+function redactJob({ auth_sealed: _sealed, ...job }) {
+  return job;
+}
 
 {
   const productionConfig = validateProductionConfig(process.env);
@@ -340,7 +363,6 @@ const passports = new DbMap('passports');
 const permits = new DbMap('permits');
 const approvals = new DbMap('approvals');
 const domainVerifications = new DbMap('domain_verifications');
-// The audit log keeps the entries of a deleted workspace under its ID, so nobody may get that ID again.
 const deletedTenants = new DbMap('deleted_tenants');
 const revokedPermits = new Set();
 
@@ -678,7 +700,6 @@ function recordRefusedSignIn(who, reason) {
 
 const workspaceOfMember = (email) => [...tenants.values()].find((tenant) => Object.hasOwn(tenant.members ?? {}, email));
 
-// Without an API key everybody is an administrator, so a website in the same browser must not get in.
 function isFromThisComputer(req) {
   const host = req.get('host') || '';
   const origin = req.get('origin');
@@ -740,7 +761,6 @@ async function resolveTenantAsync(req) {
     const team = ADMIN_FIREBASE_EMAILS.has(email) ? undefined : workspaceOfMember(email);
     const tid = ADMIN_FIREBASE_EMAILS.has(email) ? DEFAULT_TENANT_ID : team?.tenant_id ?? `user_${sha256Hex(email).slice(0, 12)}`;
     let tenant = tenants.get(tid);
-    // An administrator named the members one by one, so the general sign-in list does not apply to them.
     const refused = team ? accessRefusal(team, null) : accessRefusal(tenant, email);
     if (refused) return { refused, who: email };
     if (deletedTenants.has(tid)) return { refused: 'Your workspace was deleted. Ask the platform administrator for access.', who: email };
@@ -939,7 +959,7 @@ function toSarif(job) {
 async function computeComplianceContext(tenantId) {
   const workspace = { tenant: { tenant_id: tenantId } };
   return {
-    jobs: visibleValues(jobs, workspace),
+    jobs: visibleValues(jobs, workspace).map(redactJob),
     findings: visibleValues(findings, workspace),
     reviews: visibleValues(ptaasReviews, workspace),
     bundles: visibleValues(evidenceBundles, workspace),
@@ -1100,15 +1120,11 @@ async function saveFailedJob(jobId, reason) {
   }
 }
 
-// Scan concurrency limits — operator-tunable per host size, clamped to a safe
-// range so a limit can never be removed. Defaults suit a capable host; on a
-// small machine lower them (each scan can launch external scanners that use RAM).
 const MAX_SCANS = envInt('ISHASTRA_MAX_SCANS', 12, 1, 64);
 const MAX_SCANS_PER_WORKSPACE = envInt('ISHASTRA_MAX_SCANS_PER_WORKSPACE', 4, 1, MAX_SCANS);
 const MAX_WAITING_PER_WORKSPACE = envInt('ISHASTRA_MAX_WAITING_PER_WORKSPACE', 100, 1, 10000);
 const scansInProgress = [];
 const waitingScans = [];
-// shortcut: counts the starts of this server only, move it to the database when several servers share the load
 const startingScans = new Set();
 
 function startWaitingScans() {
@@ -1199,6 +1215,8 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   const dnsLookup = createScanLookup();
   let httpProbe = null;
   let scan = { runs: {}, findings: [] };
+  const authHeaders = openScanAuth(existing.auth_sealed, tenantId);
+  const authOpts = authHeaders ? { headers: authHeaders } : {};
   if (!signal.aborted && adapterIds.includes('ishastra-http') && validateExternalUrl(targetClean, { allowLoopback }).valid) {
     httpProbe = await runSafeHeaderProbe(targetClean, {
       timeoutMs: 8000,
@@ -1207,10 +1225,11 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
       followRedirects: true,
       signal,
       dnsLookup,
+      ...authOpts,
     });
   }
   if (httpProbe?.mode === 'live_checked') {
-    const unknown = await runSafeHttpGet(new URL(`/${crypto.randomUUID()}`, httpProbe.target).href, { timeoutMs: 5000, maxBytes: 4096, allowLoopback, scopeDoc, signal, dnsLookup });
+    const unknown = await runSafeHttpGet(new URL(`/${crypto.randomUUID()}`, httpProbe.target).href, { timeoutMs: 5000, maxBytes: 4096, allowLoopback, scopeDoc, signal, dnsLookup, ...authOpts });
     httpProbe.unknown_page_status = unknown.ok ? unknown.status : null;
   }
   if (httpProbe?.mode === 'challenge_blocked') {
@@ -1227,7 +1246,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
       .filter((f) => f.check === 'ishastra-crawl' && f.cwe === 'CWE-548')
       .flatMap((f) => f.evidence.match(/https?:\/\/[^\s,]+/g) ?? [])
       .map((link) => link.replace(/\.$/, ''));
-    scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, { scopeDoc, allowLoopback, onBlocked, signal, dnsLookup, revisit });
+    scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, { scopeDoc, allowLoopback, onBlocked, signal, dnsLookup, revisit, ...authOpts });
   }
 
   const latest = jobs.get(jobId);
@@ -1336,6 +1355,7 @@ async function executeAssessmentCore({
   trigger = 'manual',
   asyncMode = false,
   retestOf = null,
+  authHeaders: rawAuthHeaders = null,
 }) {
   const tenantId = tenant?.tenant_id || DEFAULT_TENANT_ID;
   const targetClean = readTarget(target);
@@ -1351,6 +1371,15 @@ async function executeAssessmentCore({
     await recordDenial(tenantId, targetClean, auth, policyId ? { policy_id: policyId } : {});
     await commitWorkspaceChanges();
     throw httpError(403, auth.reason, auth.code);
+  }
+  let authHeaders = null;
+  if (rawAuthHeaders !== null && rawAuthHeaders !== undefined) {
+    const parsed = readAuthHeaders(rawAuthHeaders);
+    if (parsed?.error) throw httpError(400, parsed.error);
+    authHeaders = parsed?.headers ?? null;
+  } else if (retestOf) {
+    const original = jobs.get(findings.get(retestOf)?.job_id);
+    authHeaders = openScanAuth(original?.auth_sealed, original?.tenant_id || tenantId);
   }
 
   const isOwn = (scan) => scan.tenantId === tenantId;
@@ -1392,6 +1421,7 @@ async function executeAssessmentCore({
       profile,
       policy: policyName,
       trigger,
+      authenticated: Boolean(authHeaders),
       actor: tenantId,
       tenant_id: tenantId,
     });
@@ -1416,6 +1446,8 @@ async function executeAssessmentCore({
     clean: false,
     trigger,
     retest_of: retestOf,
+    authenticated: Boolean(authHeaders),
+    auth_sealed: authHeaders ? sealScanAuth(authHeaders, tenantId) : null,
     scope_snapshot: auth.scopeDoc,
     verdict: 'Waiting to start.',
     http_probe: null,
@@ -1435,10 +1467,11 @@ async function executeAssessmentCore({
 
   if (asyncMode) {
     runAssessmentInBackground({ jobId: id, trigger });
-    return { job: initialJob, chainHash: startHash, async: true };
+    return { job: redactJob(initialJob), chainHash: startHash, async: true };
   }
 
-  return runPreparedAssessment({ jobId: id, trigger });
+  const result = await runPreparedAssessment({ jobId: id, trigger });
+  return { ...result, job: redactJob(result.job) };
 }
 
 async function resumeDurableJobsOnStartup() {
@@ -1516,7 +1549,7 @@ async function scanScheduledTargets() {
   if (candidateTargets.size === 0) {
     const ports = getAllowedPorts(activeScope.doc);
     const port = [443, 80].find((p) => ports.includes(p)) ?? ports[0];
-    const scheme = String(port).endsWith('443') ? 'https' : 'http';
+    const scheme = port === 443 ? 'https' : 'http';
     for (const pattern of [activeScope.doc?.include ?? []].flat()) {
       const host = normalizeHostPattern(pattern);
       if (host && !host.startsWith('*.')) addIfInScope(new URL(`${scheme}://${host.includes(':') ? `[${host}]` : host}:${port}/`).href);
@@ -1584,7 +1617,7 @@ if (!process.env.ISHASTRA_NO_LISTEN) {
 }
 
 const app = express();
-app.set('trust proxy', 1);
+app.set('trust proxy', trustProxySetting(process.env));
 app.disable('x-powered-by');
 app.use(['/api/imports', '/api/evidence/verify', '/api/reports/executive/verify'], express.json({ limit: '2mb' }));
 app.use(express.json({ limit: '100kb' }));
@@ -1951,7 +1984,7 @@ app.get('/api/audit/export', requireAuth, async (req, res) => {
 app.get('/api/assess', requireAuth, (req, res) => {
   const stateFilter = String(req.query.state || '').trim().toLowerCase();
   const q = String(req.query.q || '').trim().toLowerCase();
-  let list = visibleValues(jobs, req).reverse();
+  let list = visibleValues(jobs, req).reverse().map(redactJob);
   if (stateFilter && stateFilter !== 'all') {
     list = list.filter((j) => j.state === stateFilter);
   }
@@ -1978,6 +2011,7 @@ const runAssessment = async (req, res) => {
     policyId: req.body?.policy_id,
     trigger: 'manual',
     asyncMode,
+    authHeaders: req.body?.auth_headers,
   });
   if (asyncMode) {
     return res.status(202).json({
@@ -2051,6 +2085,7 @@ app.post('/api/ci/gate', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN),
       tenant: req.tenant,
       policyId: req.body?.policy_id,
       trigger: 'ci_gate',
+      authHeaders: req.body?.auth_headers,
     });
 
     const { verdict, reason, counts } = evaluateCiGate(job, failOn);
@@ -2125,7 +2160,7 @@ async function sendExecutiveReport(req, res, tenantId, records) {
 app.get('/api/reports/executive', requireAuth, (req, res) => {
   const tenantId = isAdmin(req) && req.query.tenant_id ? String(req.query.tenant_id) : req.tenant.tenant_id;
   return sendExecutiveReport(req, res, tenantId, (workspace) => ({
-    jobsList: visibleValues(jobs, workspace),
+    jobsList: visibleValues(jobs, workspace).map(redactJob),
     findingsList: visibleValues(findings, workspace),
     scheduleSettings: tenantId === DEFAULT_TENANT_ID ? scheduleSettings : null,
   }));
@@ -2157,10 +2192,62 @@ app.post('/api/reports/executive/verify', (req, res) => {
 app.get('/api/assess/:jobId', requireAuth, (req, res) => {
   const job = getVisibleRecord(jobs, req, req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
-  res.json(job);
+  res.json(redactJob(job));
 });
 
 app.post('/api/assess', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), runAssessment);
+
+const MAX_BATCH_TARGETS = 50;
+app.post('/api/assess/batch', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), async (req, res) => {
+  const b = req.body || {};
+  const profile = String(b.profile || 'quick-evidence').trim();
+  if (!Object.hasOwn(PROFILES, profile)) {
+    throw httpError(400, `Unknown profile '${profile}'; choose from ${Object.keys(PROFILES).sort().join(', ')}`);
+  }
+  const rawTargets = Array.isArray(b.targets) ? b.targets : String(b.targets || '').split(/\r?\n/);
+  const targets = [...new Set(rawTargets.map((item) => String(item ?? '').trim()).filter((item) => item && !item.startsWith('#')))];
+  if (!targets.length) throw httpError(400, 'targets must name at least one target URL');
+  if (targets.length > MAX_BATCH_TARGETS) throw httpError(400, `At most ${MAX_BATCH_TARGETS} targets are allowed in one batch`);
+  const authCheck = readAuthHeaders(b.auth_headers);
+  if (authCheck?.error) throw httpError(400, authCheck.error);
+  const asyncMode = b.async === true || String(req.query.async || '') === '1';
+  const results = [];
+  for (const target of targets) {
+    try {
+      const { job } = await executeAssessmentCore({
+        target,
+        profile,
+        tenant: req.tenant,
+        policyId: b.policy_id,
+        trigger: 'manual',
+        asyncMode,
+        authHeaders: b.auth_headers,
+      });
+      results.push({ target, job_id: job.id, state: job.state });
+    } catch (err) {
+      if (!err.expose) throw err;
+      results.push({ target, status: err.status, error: err.message, code: err.code });
+    }
+  }
+  const started = results.filter((item) => item.job_id).length;
+  await appendAudit({
+    event: 'batch_assessment_started',
+    target_count: targets.length,
+    started,
+    failed: results.length - started,
+    profile,
+    actor: req.tenant.tenant_id,
+    tenant_id: req.tenant.tenant_id,
+  });
+  await commitWorkspaceChanges();
+  return res.status(asyncMode ? 202 : 201).json({
+    async: asyncMode,
+    profile,
+    started,
+    failed: results.length - started,
+    results,
+  });
+});
 
 app.post('/api/assess/:jobId/cancel', requireAuth, async (req, res) => {
   const job = getVisibleRecord(jobs, req, req.params.jobId);
@@ -2189,13 +2276,10 @@ app.get('/api/assess/:jobId/ci-summary', requireAuth, (req, res) => {
   res.json(buildCiSummary(job));
 });
 
-// Per-assessment actionable remediation report: the workspace executive report,
-// scoped to this one job's findings. Reuses the signed HTML renderer; auth and
-// tenant visibility are enforced by requireAuth + getVisibleRecord.
 app.get('/api/assess/:jobId/report', requireAuth, (req, res) => {
   const job = getVisibleRecord(jobs, req, req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
-  return sendExecutiveReport(req, res, job.tenant_id, () => ({ jobsList: [job], findingsList: job.findings || [], scheduleSettings: null }));
+  return sendExecutiveReport(req, res, job.tenant_id, () => ({ jobsList: [redactJob(job)], findingsList: job.findings || [], scheduleSettings: null }));
 });
 
 app.get('/api/assets', requireAuth, (req, res) => {
@@ -2212,7 +2296,7 @@ app.get('/api/assets', requireAuth, (req, res) => {
 app.post('/api/assets', requireAuth, async (req, res) => {
   const target = readTarget(req.body?.asset || req.body?.url);
   const existing = findAsset(req.tenant.tenant_id, target);
-  const { asset_type: type, owner, criticality, tags } = req.body;
+  const { asset_type: type, owner, criticality, tags } = req.body || {};
   const rec = {
     asset_key: sha256Hex(`${req.tenant.tenant_id}:${target.toLowerCase()}`).slice(0, 16),
     tenant_id: req.tenant.tenant_id,
@@ -2652,6 +2736,7 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
     permits,
     approvals,
     domainVerifications,
+    incidents,
   ];
   deleteRecords(resetCollections, req.tenant.tenant_id);
   await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
@@ -2725,7 +2810,7 @@ async function gracefulShutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
   console.log(`[IshAstra] ${signal} received; draining connections and flushing persistence...`);
-  const exitCode = signal === 'UNCAUGHT_EXCEPTION' ? 1 : 0;
+  const exitCode = ['UNCAUGHT_EXCEPTION', 'UNHANDLED_REJECTION'].includes(signal) ? 1 : 0;
 
   const forceExitTimer = setTimeout(() => {
     console.warn('[IshAstra] Shutdown drain deadline reached; exiting.');
@@ -2759,6 +2844,7 @@ async function gracefulShutdown(signal) {
 if (!process.env.ISHASTRA_NO_LISTEN) {
   process.on('unhandledRejection', (reason) => {
     errorMonitor.record(reason instanceof Error ? reason : new Error(String(reason)), { source: 'unhandledRejection' });
+    gracefulShutdown('UNHANDLED_REJECTION').catch(() => process.exit(1));
   });
   process.on('uncaughtException', (err) => {
     errorMonitor.record(err, { source: 'uncaughtException' });

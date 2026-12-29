@@ -33,7 +33,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
     return {
       scope_authorized: isHostAllowedInScope(domain, getTenantScope({ tenant: { tenant_id: tenantId } }).doc).allowed,
       recent_assessment: (lastProbe?.mode === 'live_checked' && lastProbe.checked_at >= since)
-        || Array.from(jobs.values()).some((j) => j.tenant_id === tenantId && isUsableAssessment(j) && j.finished_at >= since && isAbout(new URL(j.target).hostname)),
+        || Array.from(jobs.values()).some((j) => j.tenant_id === tenantId && isUsableAssessment(j) && j.finished_at >= since && URL.canParse(j.target) && isAbout(new URL(j.target).hostname)),
     };
   }
 

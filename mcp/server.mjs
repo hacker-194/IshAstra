@@ -68,4 +68,28 @@ server.registerTool(
   async (args) => call('list_assessments', args),
 );
 
+server.registerTool(
+  'get_scope',
+  { description: "Show the targets currently in scope for this API key's workspace.", inputSchema: {} },
+  async () => call('get_scope', {}),
+);
+
+server.registerTool(
+  'check_scope',
+  { description: 'Check whether a target is in scope and authorized, WITHOUT running anything. Use before run_assessment to avoid an out-of-scope rejection.', inputSchema: { target: z.string() } },
+  async (args) => call('check_scope', args),
+);
+
+server.registerTool(
+  'list_policies',
+  { description: 'List assessment policies visible to this workspace.', inputSchema: {} },
+  async () => call('list_policies', {}),
+);
+
+server.registerTool(
+  'get_policy',
+  { description: 'Get one assessment policy by id.', inputSchema: { policy_id: z.string() } },
+  async (args) => call('get_policy', args),
+);
+
 await server.connect(new StdioServerTransport());

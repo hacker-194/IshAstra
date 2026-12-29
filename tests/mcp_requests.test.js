@@ -58,9 +58,23 @@ test('createCallGuard stops a runaway session: total cap and loop guard', () => 
   mixed('x', {}); mixed('x', {}); mixed('y', {}); mixed('x', {}); // no throw
 });
 
-test('no tool maps outside the auth- and scope-gated /api/assess surface', () => {
+test('no tool maps outside the auth- and scope-gated /api surface', () => {
+  const allowed = ['/api/assess', '/api/scope', '/api/policies'];
   for (const [name, build] of Object.entries(TOOL_REQUESTS)) {
-    const args = name === 'run_assessment' ? { target: 't' } : { job_id: 'j' };
-    assert.ok(build(args).path.startsWith('/api/assess'), `${name} must only hit /api/assess*`);
+    const path = build({ target: 't', job_id: 'j', policy_id: 'p' }).path;
+    assert.ok(allowed.some((p) => path.startsWith(p)), `${name} must only hit gated /api endpoints, got ${path}`);
   }
+});
+
+test('scope + policy tools map to existing read-only gated endpoints', () => {
+  assert.equal(TOOL_REQUESTS.get_scope().method, 'GET');
+  assert.equal(TOOL_REQUESTS.get_scope().path, '/api/scope');
+  const chk = TOOL_REQUESTS.check_scope({ target: 'https://x' });
+  assert.equal(chk.method, 'POST');
+  assert.equal(chk.path, '/api/scope/check'); // validates only — maps to the no-write scope-check endpoint
+  assert.equal(chk.body.target, 'https://x');
+  assert.throws(() => TOOL_REQUESTS.check_scope({}), /target is required/);
+  assert.equal(TOOL_REQUESTS.list_policies().path, '/api/policies');
+  assert.equal(TOOL_REQUESTS.get_policy({ policy_id: 'p1' }).path, '/api/policies/p1');
+  assert.throws(() => TOOL_REQUESTS.get_policy({}), /policy_id is required/);
 });

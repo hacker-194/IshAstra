@@ -93,6 +93,7 @@ export async function bootServer(extraEnv = {}) {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  const exited = new Promise((resolve) => child.once('exit', resolve)); // before the start-up: a server may crash at once
   let output = '';
   child.stdout.on('data', (d) => { output += d; });
   child.stderr.on('data', (d) => { output += d; });
@@ -123,7 +124,7 @@ export async function bootServer(extraEnv = {}) {
       assert.equal(created.status, 201);
       return { key: created.json.api_key, id: created.json.id };
     },
-    exited: new Promise((resolve) => child.once('exit', resolve)),
+    exited,
     kill() {
       child.kill('SIGKILL');
       return this.exited;

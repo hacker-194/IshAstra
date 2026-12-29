@@ -19,6 +19,7 @@ export default [
       'routes/**/*.{js,mjs}',
       'ee/**/*.{js,mjs}',
       'bin/**/*.{js,mjs}',
+      'mcp/**/*.{js,mjs}',
       'scripts/**/*.{js,mjs}',
       'examples/**/*.{js,mjs}',
       'tests/**/*.{js,mjs}',

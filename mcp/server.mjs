@@ -6,6 +6,7 @@
 // requireAuth -> requirePermission(ASSESS_RUN) -> scope gate decides every
 // action. No arbitrary-command tool, no privileged in-process path. Request
 // construction and the no-bypass guarantee live in ./requests.mjs.
+import { readFileSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -13,7 +14,8 @@ import { resolveConfig, callIshastra, createCallGuard } from './requests.mjs';
 
 const config = resolveConfig(); // throws unless ISHASTRA_API_KEY is set — never runs unauthenticated
 
-const server = new McpServer({ name: 'ishastra', version: '4.0.2' });
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const server = new McpServer({ name: 'ishastra', version });
 
 const reply = (result) => ({
   content: [{ type: 'text', text: JSON.stringify(result.data, null, 2) }],

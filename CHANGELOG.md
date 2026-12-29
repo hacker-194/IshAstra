@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 5.0.0 (2026-12-29)
 
 ### Before you upgrade from 4.0.2
 

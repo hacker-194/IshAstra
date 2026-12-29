@@ -1,6 +1,6 @@
 {
   "name": "ishastra",
-  "version": "4.0.2",
+  "version": "5.0.0",
   "private": true,
   "type": "module",
   "description": "Authorized security assessment platform: scope gate, adapters, findings and evidence",

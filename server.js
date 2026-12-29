@@ -2155,6 +2155,41 @@ app.get('/api/assess/:jobId/ci-summary', requireAuth, (req, res) => {
   res.json(buildCiSummary(job));
 });
 
+// Per-assessment actionable remediation report: the workspace executive report,
+// scoped to this one job's findings. Reuses the signed HTML renderer; auth and
+// tenant visibility are enforced by requireAuth + getVisibleRecord.
+app.get('/api/assess/:jobId/report', requireAuth, async (req, res) => {
+  const job = getVisibleRecord(jobs, req, req.params.jobId);
+  if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
+  const tenantId = req.tenant.tenant_id;
+  const workspace = { tenant: req.tenant };
+  const complianceContext = await computeComplianceContext(tenantId);
+  const reportData = buildExecutiveReportData({
+    tenantId,
+    workspaceName: workspaceName(tenantId),
+    tenantTier: req.tenant.tier || 'standard',
+    jobsList: [job],
+    findingsList: job.findings || [],
+    assetsList: getVisibleAssets(workspace),
+    activeScope: getTenantScope(workspace).doc,
+    platformSettings,
+    scheduleSettings: null,
+    dbActive,
+    auditCheck: await recentAuditCheck(),
+    lastAuditHash,
+    evaluatedFrameworks: COMPLIANCE_FRAMEWORKS.map((fw) => evaluateFrameworkCoverage(fw, complianceContext)),
+    mfaEnabled: complianceContext.mfaEnabled,
+    version: APP_VERSION,
+    signFn: (payload) => signManifest(payload),
+  });
+  const wantsHtml = req.query.format === 'html' || (req.headers.accept && req.headers.accept.includes('text/html') && req.query.format !== 'json');
+  if (wantsHtml) {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(renderExecutiveReportHtml(reportData));
+  }
+  res.json(reportData);
+});
+
 app.get('/api/assets', requireAuth, (req, res) => {
   const type = String(req.query.asset_type || '').toLowerCase();
   const criticality = String(req.query.criticality || '').toLowerCase();

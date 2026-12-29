@@ -1066,7 +1066,7 @@
           <div class="form-group">
             <label for="tenant-email" class="form-label">Contact e-mail</label>
             <input type="email" class="input" id="tenant-email" aria-describedby="tenant-email-hint">
-            <p class="form-hint" id="tenant-email-hint">Gives no access. Create an API key for the tenant instead.</p>
+            <p class="form-hint" id="tenant-email-hint">Gives no access. Name the people under <strong>People</strong> afterwards.</p>
           </div>
           <div class="form-group">
             <label for="tenant-tier" class="form-label">Tier</label>
@@ -1198,6 +1198,42 @@
       <footer class="modal-footer">
         <button class="btn btn-secondary" id="btn-run-schedule" type="button">Run now</button>
         <button class="btn btn-primary" type="submit">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="modal-people" aria-labelledby="modal-people-title">
+    <form class="modal-form" id="people-form">
+      <header class="modal-header">
+        <h2 id="modal-people-title">People</h2>
+        <button class="modal-close" type="button" data-modal-close aria-label="Close">×</button>
+      </header>
+      <div class="modal-body">
+        <div class="table-wrapper" role="region" aria-label="People" tabindex="0">
+          <table class="data-table">
+            <thead><tr><th scope="col">E-mail</th><th scope="col">Role</th><th scope="col">Actions</th></tr></thead>
+            <tbody id="people-rows"></tbody>
+          </table>
+        </div>
+        <div class="form-group">
+          <label for="person-email" class="form-label required">E-mail of the Google account</label>
+          <input type="email" class="input" id="person-email" required aria-describedby="person-email-hint">
+          <p class="form-hint" id="person-email-hint">They sign in with Google and see only this tenant. Adding somebody again changes the role.</p>
+        </div>
+        <div class="form-group">
+          <label for="person-role" class="form-label">Role</label>
+          <select class="select" id="person-role">
+            <option value="viewer">viewer: reads</option>
+            <option value="operator" selected>operator: also runs assessments</option>
+            <option value="policy_manager">policy_manager: also writes policies</option>
+            <option value="approver">approver: also changes scope, approvals and keys</option>
+          </select>
+        </div>
+        <p class="form-error" role="alert"></p>
+      </div>
+      <footer class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-modal-close>Close</button>
+        <button class="btn btn-primary" type="submit">Add person</button>
       </footer>
     </form>
   </dialog>

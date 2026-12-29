@@ -48,6 +48,7 @@ export function registerEnterpriseRoutes(app, ctx) {
     permits,
     revokedPermits,
     tenants,
+    deletedTenants,
     isDbActive,
     trackDbWrite,
     saveRevokedPermit,
@@ -238,6 +239,7 @@ export function registerEnterpriseRoutes(app, ctx) {
     if (!TIER_ORDER.includes(tier)) return res.status(400).json({ detail: `tier must be one of: ${TIER_ORDER.join(', ')}` });
     const tenantId = slugify(req.body?.tenant_id || req.body?.name);
     if (tenants.has(tenantId)) return res.status(409).json({ detail: `Tenant '${tenantId}' already exists` });
+    if (deletedTenants.has(tenantId)) return res.status(409).json({ detail: `'${tenantId}' belonged to a deleted tenant, whose entries stay in the audit log. Choose another ID.` });
     const rec = {
       tenant_id: tenantId,
       name: String(req.body?.display_name || req.body?.name || tenantId).trim(),

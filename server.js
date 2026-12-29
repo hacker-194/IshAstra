@@ -65,6 +65,7 @@ import {
   findingsFromProbe,
 } from './lib/adapters.js';
 import {
+  API_KEY_ROLES,
   PERMISSIONS,
   TIER_ORDER,
   getEntitlementsForTier,
@@ -78,6 +79,7 @@ import {
   bumpClusterRevision,
   clearCollection,
   deleteRecord,
+  deleteUsers,
   getAllState,
   getClusterRevision,
   loadAllRecords,
@@ -338,6 +340,8 @@ const passports = new DbMap('passports');
 const permits = new DbMap('permits');
 const approvals = new DbMap('approvals');
 const domainVerifications = new DbMap('domain_verifications');
+// The audit log keeps the entries of a deleted workspace under its ID, so nobody may get that ID again.
+const deletedTenants = new DbMap('deleted_tenants');
 const revokedPermits = new Set();
 
 const errorMonitor = createErrorMonitor({
@@ -672,6 +676,8 @@ function recordRefusedSignIn(who, reason) {
   appendAudit({ event: 'sign_in_refused', target: who, reason, actor: who });
 }
 
+const workspaceOfMember = (email) => [...tenants.values()].find((tenant) => Object.hasOwn(tenant.members ?? {}, email));
+
 // Without an API key everybody is an administrator, so a website in the same browser must not get in.
 function isFromThisComputer(req) {
   const host = req.get('host') || '';
@@ -731,10 +737,13 @@ async function resolveTenantAsync(req) {
     if (decoded.firebase?.sign_in_provider !== 'google.com') return { refused: 'Only Google accounts can sign in.', who: decoded.uid };
     const email = decoded.email_verified === true ? String(decoded.email || '').trim().toLowerCase() : '';
     if (!email) return { refused: 'Your account has no verified e-mail address.', who: decoded.uid };
-    const tid = ADMIN_FIREBASE_EMAILS.has(email) ? DEFAULT_TENANT_ID : `user_${sha256Hex(email).slice(0, 12)}`;
+    const team = ADMIN_FIREBASE_EMAILS.has(email) ? undefined : workspaceOfMember(email);
+    const tid = ADMIN_FIREBASE_EMAILS.has(email) ? DEFAULT_TENANT_ID : team?.tenant_id ?? `user_${sha256Hex(email).slice(0, 12)}`;
     let tenant = tenants.get(tid);
-    const refused = accessRefusal(tenant, email);
+    // An administrator named the members one by one, so the general sign-in list does not apply to them.
+    const refused = team ? accessRefusal(team, null) : accessRefusal(tenant, email);
     if (refused) return { refused, who: email };
+    if (deletedTenants.has(tid)) return { refused: 'Your workspace was deleted. Ask the platform administrator for access.', who: email };
     if (!tenant) {
       tenant = {
         tenant_id: tid,
@@ -754,7 +763,7 @@ async function resolveTenantAsync(req) {
     if (dbActive) {
       await upsertUser(decoded.uid, decoded.email || '', decoded.name || '');
     }
-    const fbRole = tenant.admin ? 'admin' : 'approver';
+    const fbRole = tenant.admin ? 'admin' : team?.members[email] ?? 'approver';
     return {
       tenant,
       method: 'firebase',
@@ -1421,7 +1430,7 @@ async function executeAssessmentCore({
     ci_check_url: `/api/assess/${id}/ci-summary`,
   };
   jobs.set(id, initialJob);
-  if (dbActive) await flushDbWrites();
+  if (dbActive) await commitWorkspaceChanges();
   else persistLocalQueueIfConfigured();
 
   if (asyncMode) {
@@ -2453,6 +2462,19 @@ app.get('/api/tenants', requireAuth, (req, res) => {
   res.json({ requesting_tenant: req.tenant.tenant_id, tiers: TIER_ORDER, tenants: map, items });
 });
 
+function readMembers(members, tenant) {
+  if (!members || typeof members !== 'object' || Array.isArray(members)) throw httpError(400, 'members must be an object of e-mail addresses and roles');
+  return Object.fromEntries(Object.entries(members).map(([address, role]) => {
+    const email = address.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw httpError(400, `'${address}' is not an e-mail address`);
+    if (role === 'admin' || !API_KEY_ROLES.has(role)) throw httpError(400, `The role of ${email} must be viewer, operator, policy_manager or approver`);
+    if (ADMIN_FIREBASE_EMAILS.has(email)) throw httpError(400, `${email} administers the platform and sees all workspaces already`);
+    const other = workspaceOfMember(email);
+    if (other && other !== tenant) throw httpError(409, `${email} belongs to the workspace '${other.tenant_id}' already`);
+    return [email, role];
+  }));
+}
+
 app.patch('/api/tenants/:tenantId', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
   const tenant = tenants.get(req.params.tenantId);
   if (!tenant) return res.status(404).json({ detail: 'Workspace not found' });
@@ -2460,11 +2482,29 @@ app.patch('/api/tenants/:tenantId', requireAuth, requireAdmin, requireMfaIfEnfor
   const { tier = tenant.tier, status = tenant.status } = req.body ?? {};
   if (!TIER_ORDER.includes(tier)) return res.status(400).json({ detail: `tier must be one of: ${TIER_ORDER.join(', ')}` });
   if (!['active', 'suspended'].includes(status)) return res.status(400).json({ detail: 'status must be active or suspended' });
-  Object.assign(tenant, { tier, status, active: status === 'active' });
+  const { members } = req.body ?? {};
+  const people = members === undefined ? {} : { members: readMembers(members, tenant) };
+  const removed = people.members ? Object.keys(tenant.members ?? {}).filter((email) => !Object.hasOwn(people.members, email)) : [];
+  Object.assign(tenant, { tier, status, active: status === 'active', ...people });
   tenants.set(tenant.tenant_id, tenant);
-  await appendAudit({ event: 'tenant_updated', target: tenant.tenant_id, tier, status, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  if (dbActive && removed.length) trackDbWrite(deleteUsers(removed));
+  await appendAudit({ event: 'tenant_updated', target: tenant.tenant_id, tier, status, ...people, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json(tenant);
+});
+
+app.delete('/api/tenants/:tenantId', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
+  const tenant = tenants.get(req.params.tenantId);
+  if (!tenant) return res.status(404).json({ detail: 'Workspace not found' });
+  if (tenant.admin) return res.status(400).json({ detail: 'The workspace of the platform administrator cannot be deleted.' });
+  if (tenant.active) return res.status(409).json({ detail: 'Suspend the workspace first. Then its people have no access and its scans have stopped.' });
+  await appendAudit({ event: 'tenant_deleted', target: tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+  deleteRecords(dbCollections.values(), tenant.tenant_id);
+  mfaStates.delete(tenant.tenant_id);
+  deletedTenants.set(tenant.tenant_id, { tenant_id: tenant.tenant_id });
+  if (dbActive) trackDbWrite(deleteUsers([tenant.owner_email, ...Object.keys(tenant.members ?? {})].filter(Boolean)));
+  await commitWorkspaceChanges();
+  res.json({ tenant_id: tenant.tenant_id, deleted: true });
 });
 
 registerComplianceRoutes(app, {
@@ -2562,6 +2602,7 @@ if (ENTERPRISE) {
     permits,
     revokedPermits,
     tenants,
+    deletedTenants,
     isDbActive: () => dbActive,
     trackDbWrite,
     saveRevokedPermit,
@@ -2587,8 +2628,19 @@ registerRegulatoryRoutes(app, {
   auditHmacSecret: AUDIT_HMAC_KEY,
 });
 
+function deleteRecords(collections, tenantId) {
+  const own = (record) => (record.tenant_id || DEFAULT_TENANT_ID) === tenantId;
+  for (const [id, permit] of permits) {
+    if (!own(permit)) continue;
+    revokedPermits.add(id);
+    if (dbActive) trackDbWrite(saveRevokedPermit(id));
+  }
+  for (const col of collections) {
+    for (const [id, record] of col) if (own(record)) col.delete(id);
+  }
+}
+
 app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
-  const own = (record) => (record.tenant_id || DEFAULT_TENANT_ID) === req.tenant.tenant_id;
   const resetCollections = [
     jobs,
     assets,
@@ -2601,14 +2653,7 @@ app.post('/api/workspace/reset', requireAuth, requireAdmin, requireMfaIfEnforced
     approvals,
     domainVerifications,
   ];
-  for (const [id, permit] of permits) {
-    if (!own(permit)) continue;
-    revokedPermits.add(id);
-    if (dbActive) trackDbWrite(saveRevokedPermit(id));
-  }
-  for (const col of resetCollections) {
-    for (const [id, record] of col) if (own(record)) col.delete(id);
-  }
+  deleteRecords(resetCollections, req.tenant.tenant_id);
   await appendAudit({ event: 'workspace_reset', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
   res.json({ reset: true, cleared: true });

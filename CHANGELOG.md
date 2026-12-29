@@ -8,6 +8,7 @@
 - Make a backup and copy it to another host. One migration removes stored integration tokens and settings that nothing used. Another marks open findings that earlier versions recorded without having observed anything as false positives. This cannot be undone without the backup.
 - Docker Compose 2.24.4 or newer is needed. The container now applies migrations itself at every start.
 - Run `npm run preflight`, or `docker compose exec ishastra node scripts/preflight.mjs` with Docker: the image no longer contains `npm`. It checks settings that earlier versions accepted silently, such as an expired scope file.
+- `docker-compose.production.yml` now starts a daily backup by itself. If you already have one in cron, remove one of the two. The files stay in the volume of that server, so keep copying them to another host.
 - Review the API keys under **Settings**. Keys never expired, and earlier versions did not say so.
 - Scripts that change a scope (`POST /api/scope`) or decide an approval must send the header `X-MFA-Code` when the workspace has a second factor. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until it has one.
 - The first start encrypts the secrets of the second factor. 4.0.2 cannot read them any more, so update all servers of one database together, and go back only with the backup.
@@ -42,7 +43,6 @@
 - Supabase can be the database: [DEPLOYMENT.md](DEPLOYMENT.md#supabase-as-the-database). Migrations and restores close the tables to its public API.
 - `scripts/load-test.mjs` measures how fast an installation answers when many people work at once.
 - The MCP server (`npm run mcp`) adds read-only tools so an AI assistant can read the scope (`get_scope`), check a target before a scan (`check_scope`) and list policies (`list_policies`, `get_policy`), and caps each session's calls and repeats (`ISHASTRA_MCP_MAX_CALLS`, `ISHASTRA_MCP_MAX_REPEAT`) so a runaway agent cannot loop.
-- The crawler reports missing HTTP security headers (Content-Security-Policy, HSTS on HTTPS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy) as a finding.
 - Proof of fix: IshAstra repeats the check that found a problem and signs the result. Anybody can check the proof on `/verify` or offline with the public key.
 - A logo: a shield for the written scope, an arrowhead (*astra*) inside it, and a check mark for the proven fix. It is on the dashboard, the page `/verify` and the report. The files are in `docs/brand/`.
 - NRB CRG 2023 §§140 and 143 (validation after a fix) as a regulatory control.
@@ -57,6 +57,9 @@
 - The command line tool `ishastra` and `npm run preflight`.
 - Dialog for the second factor. A workspace that has set it up is asked for a code, also when the platform does not require it.
 - `PATCH /api/tenants/:id` to change the plan of a workspace or suspend it.
+- Several people can share a workspace, each with their own role: **Tenants → People**, or `members` in `PATCH /api/tenants/:id`. Before, everybody who signed in with Google got a separate workspace, so two people of one customer could not approve each other's requests without API keys.
+- `DELETE /api/tenants/:id` and **Delete** on the **Tenants** page remove a suspended workspace with all its records and people. The audit log stays.
+- `docker-compose.production.yml` makes a backup every day and reports as unhealthy when the newest is too old.
 - Customer approvals tied to the exact scope, and an independent approver, enforced when switched on.
 - `ishastra verify-bundle` checks a proof of fix, an evidence bundle and a control bundle offline.
 - `SQL_SSL` for databases on another host, and separate database users for migrations and for the application.
@@ -102,6 +105,7 @@
 
 ### Fixed
 
+- With several servers on one database, an assessment in the background was lost when its server crashed before another one had noticed it. The other server now takes it over.
 - Removing the newest entries of the audit log was not noticed. Their number and hash are now signed, and `/api/audit/verify`, `/api/ready` and the reports show when entries are missing.
 - When an administrator opened the report of a single assessment of another workspace, it was signed with the name, scope and targets of the administrator's workspace.
 - Without an API key and a database, another website that was open in the same browser could change or erase the data. The server now answers only its own page on `localhost` and scripts on the same computer.

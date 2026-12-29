@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRemediationBrief, renderRemediationBriefMarkdown } from '../lib/findings.js';
+import { buildRemediationBrief, renderRemediationBriefMarkdown, correlateFindings } from '../lib/findings.js';
 import { buildSarifReport } from '../lib/adapters.js';
 
 test('remediation brief lists open findings, worst first, with fixes and authorization details', () => {
@@ -31,6 +31,23 @@ test('remediation brief lists open findings, worst first, with fixes and authori
   assert.match(md, /High thing/);
   assert.match(md, /Do the low fix\./);
   assert.doesNotMatch(md, /Resolved thing/, 'closed findings stay out of the brief');
+  assert.ok(brief.patterns, 'brief carries a patterns block');
+  assert.match(md, /## Patterns/);
+});
+
+test('correlateFindings surfaces systemic patterns: CWE spread, noisy assets, recurrence', () => {
+  const items = [
+    { fingerprint: 'a', title: 'XSS', severity: 'high', cwe: 'CWE-79', asset: 'x.test', occurrence_count: 3 },
+    { fingerprint: 'b', title: 'XSS', severity: 'medium', cwe: 'CWE-79', asset: 'y.test', occurrence_count: 1 },
+    { fingerprint: 'c', title: 'Open redirect', severity: 'low', cwe: 'CWE-601', asset: 'x.test', occurrence_count: 1 },
+  ];
+  const c = correlateFindings(items);
+  assert.equal(c.by_cwe[0].cwe, 'CWE-79'); // spans the most assets
+  assert.equal(c.by_cwe[0].asset_count, 2);
+  assert.equal(c.by_cwe[0].top_severity, 'high');
+  assert.equal(c.by_asset[0].asset, 'x.test'); // noisiest asset
+  assert.equal(c.by_asset[0].finding_count, 2);
+  assert.deepEqual(c.recurring.map((r) => r.fingerprint), ['a']); // only occurrence_count >= 2
 });
 
 test('SARIF results carry remediation help and properties', () => {

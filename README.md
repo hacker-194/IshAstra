@@ -134,7 +134,7 @@ External scanners run as separate programs and get a filtering proxy that applie
 
 ## Checks
 
-Fourteen built-in checks look at the target from outside. They do not change data on the target.
+Fifteen built-in checks look at the target from outside. They do not change data on the target.
 
 For grey-box testing, an assessment can carry sign-in headers, for example `Cookie` or `Authorization`. IshAstra's own checks then see pages behind a login. Send them as `auth_headers`, a JSON object, to `POST /api/assess`, or enter them under **New Assessment** in the dashboard. IshAstra stores them encrypted, never shows them again, and uses them again for **Check the fix**. External scanners do not use them.
 
@@ -154,6 +154,7 @@ For grey-box testing, an assessment can carry sign-in headers, for example `Cook
 | GraphQL Introspection | Common GraphQL paths with a read-only schema query (needs a POST approval when approvals are required) |
 | Cloud & Runtime Config Exposure | Runtime/cloud config endpoints |
 | TCP Port Scanner | Connect and banner check on the allowed port |
+| Active Injection Probe | Discovered GET parameters and forms, probed with benign/computed markers for reflected XSS, error-based SQL and LDAP injection, path traversal, server-side template injection, OS command injection and CRLF/response-header injection (no data extraction, no state change) |
 
 Optional external scanners: `nmap`, `nuclei`, `nikto` and `sqlmap`. Build the image with `ISHASTRA_EXTERNAL_SCANNERS=1`, or install them as described in [DEPLOYMENT.md](DEPLOYMENT.md#external-scanners). Nuclei runs HTTP templates with DoS, fuzz and brute-force tags disabled; sqlmap runs at level 1 and risk 1 on URLs with query parameters.
 

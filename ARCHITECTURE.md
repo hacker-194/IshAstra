@@ -19,8 +19,9 @@ The audit entry is written before the first connection to a target. If it cannot
 
 | Files | Content |
 |---|---|
-| `server.js` | Start-up, access control, assessments, findings, policies, scope, tenants |
-| `routes/` | Sign-in and keys, approvals and domains, imports, compliance and evidence, regulatory controls, passports |
+| `server.js` | Start-up, configuration, access control, workspace state and storage, the audit log, the scan queue and scheduler; it hands its state to the route modules |
+| `routes/` | One module per area of the API: platform (health, readiness, settings, overview), scope, audit log, assessments and the CI gate, schedules, reports, assets, findings, policies, workspaces, sign-in and keys, approvals and domains, imports, compliance and evidence, regulatory controls, passports |
+| `lib/request_fields.js`, `lib/http_error.js` | Checks of request fields shared by several route modules, and the error type that the API returns as a 4xx answer |
 | `scripts/` | Setup (`setup.sh`), database migrations, preflight checks, backups and restores, image test, load test, offline bundle check |
 | `ee/` | The enterprise edition: permits, independent reviews, evidence packs, creating workspaces. `server.js` loads it when `ISHASTRA_ENTERPRISE=1`. |
 | `lib/scope_gate.js`, `lib/approvals.js` | Decides whether a target may be scanned |

@@ -22,6 +22,7 @@
 
 ### Changed
 
+- `server.js` is split: the API routes for the platform, scope, audit log, assessments, schedules, reports, assets, findings, policies and workspaces now live in their own modules in `routes/`. The API and its answers are unchanged.
 - An incident without an explicit `routing` value now uses `immediate` routing for critical and high severity, and `monthly` routing for low and medium severity.
 - Issuing a testing permit in the enterprise edition now requires the second factor when the workspace has MFA set up or `ISHASTRA_REQUIRE_MFA=1` is set, like scope changes and approval decisions.
 - The Docker Compose defaults now require MFA, customer approval and an independent approver. Set them to `0` in `.env` to turn them off.

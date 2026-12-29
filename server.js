@@ -2293,10 +2293,38 @@ app.get('/api/assets', requireAuth, (req, res) => {
   res.json(paginate(list, req.query.page, req.query.page_size || 100));
 });
 
+const ASSET_TYPES = new Set(['web', 'api', 'mobile', 'cloud', 'network']);
+const ASSET_CRITICALITIES = new Set(['critical', 'high', 'medium', 'low']);
+const MAX_OWNER_LENGTH = 120;
+const MAX_TAGS = 20;
+const MAX_TAG_LENGTH = 64;
+function readAssetFields(body) {
+  const { asset_type: type, owner, criticality, tags } = body || {};
+  if (type !== undefined && !ASSET_TYPES.has(String(type).trim().toLowerCase())) {
+    throw httpError(400, `asset_type must be one of: ${[...ASSET_TYPES].join(', ')}`);
+  }
+  if (criticality !== undefined && !ASSET_CRITICALITIES.has(String(criticality).trim().toLowerCase())) {
+    throw httpError(400, `criticality must be one of: ${[...ASSET_CRITICALITIES].join(', ')}`);
+  }
+  if (owner !== undefined && (typeof owner !== 'string' || owner.trim().length > MAX_OWNER_LENGTH)) {
+    throw httpError(400, `owner must be text of at most ${MAX_OWNER_LENGTH} characters`);
+  }
+  if (tags !== undefined && (!Array.isArray(tags) || tags.length > MAX_TAGS
+    || tags.some((tag) => typeof tag !== 'string' || !tag.trim() || tag.trim().length > MAX_TAG_LENGTH))) {
+    throw httpError(400, `tags must be a list of at most ${MAX_TAGS} words of at most ${MAX_TAG_LENGTH} characters`);
+  }
+  return {
+    type: type === undefined ? undefined : String(type).trim().toLowerCase(),
+    criticality: criticality === undefined ? undefined : String(criticality).trim().toLowerCase(),
+    owner: owner === undefined ? undefined : owner.trim(),
+    tags: tags === undefined ? undefined : [...new Set(tags.map((tag) => tag.trim()))],
+  };
+}
+
 app.post('/api/assets', requireAuth, async (req, res) => {
   const target = readTarget(req.body?.asset || req.body?.url);
   const existing = findAsset(req.tenant.tenant_id, target);
-  const { asset_type: type, owner, criticality, tags } = req.body || {};
+  const { type, owner, criticality, tags } = readAssetFields(req.body);
   const rec = {
     asset_key: sha256Hex(`${req.tenant.tenant_id}:${target.toLowerCase()}`).slice(0, 16),
     tenant_id: req.tenant.tenant_id,
@@ -2308,10 +2336,10 @@ app.post('/api/assets', requireAuth, async (req, res) => {
     first_seen: nowEpoch(),
     last_seen: nowEpoch(),
     ...existing,
-    ...(type && { asset_type: String(type).trim() }),
-    ...(owner && { owner: String(owner).trim() }),
-    ...(criticality && { criticality: String(criticality).trim() }),
-    ...(Array.isArray(tags) && { tags }),
+    ...(type && { asset_type: type }),
+    ...(owner && { owner }),
+    ...(criticality && { criticality }),
+    ...(tags && { tags }),
   };
   assets.set(rec.asset_key, rec);
   await appendAudit({ event: existing ? 'asset_metadata_updated' : 'asset_registered', target, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
@@ -2328,8 +2356,9 @@ app.get('/api/assets/:assetKey', requireAuth, (req, res) => {
 app.patch('/api/assets/:assetKey', requireAuth, async (req, res) => {
   const asset = getVisibleRecord(assets, req, req.params.assetKey);
   if (!asset) return res.status(404).json({ detail: 'Unknown asset' });
-  if (typeof req.body?.owner === 'string') asset.owner = req.body.owner.trim();
-  if (typeof req.body?.criticality === 'string') asset.criticality = req.body.criticality.trim();
+  const { owner, criticality } = readAssetFields({ owner: req.body?.owner, criticality: req.body?.criticality });
+  if (owner !== undefined) asset.owner = owner;
+  if (criticality !== undefined) asset.criticality = criticality;
   assets.set(asset.asset_key, asset);
   await appendAudit({ event: 'asset_metadata_updated', target: req.params.assetKey, tenant_id: asset.tenant_id, actor: req.tenant.tenant_id });
   await commitWorkspaceChanges();
@@ -2396,7 +2425,8 @@ function setFindingStatus(finding, status) {
 }
 
 app.post('/api/findings/bulk', requireAuth, async (req, res) => {
-  const ids = Array.isArray(req.body?.fingerprints) ? req.body.fingerprints : [];
+  const ids = Array.isArray(req.body?.fingerprints) ? req.body.fingerprints.filter((fp) => typeof fp === 'string') : [];
+  if (ids.length > 1000) return res.status(400).json({ detail: 'At most 1000 findings can be changed at once' });
   const status = String(req.body?.status || '').trim();
   if (!VALID_FINDING_STATUSES.has(status)) {
     return res.status(400).json({ detail: `Invalid status '${status}'` });
@@ -2427,6 +2457,12 @@ app.patch('/api/findings/:fingerprint', requireAuth, async (req, res) => {
   if (!f) return res.status(404).json({ detail: 'Unknown finding' });
   const { status, owner, due_at: dueAt } = req.body ?? {};
   if (status !== undefined && !VALID_FINDING_STATUSES.has(status)) return res.status(400).json({ detail: `Invalid status '${status}'` });
+  if (owner !== undefined && (typeof owner !== 'string' || owner.trim().length > MAX_OWNER_LENGTH)) {
+    return res.status(400).json({ detail: `owner must be text of at most ${MAX_OWNER_LENGTH} characters` });
+  }
+  if (dueAt !== undefined && dueAt !== null && (!Number.isInteger(dueAt) || dueAt < 0 || dueAt > 32503680000)) {
+    return res.status(400).json({ detail: 'due_at must be a time in seconds since 1970' });
+  }
   if (status !== undefined) setFindingStatus(f, status);
   if (typeof owner === 'string') f.owner = owner.trim();
   if (Number.isInteger(dueAt)) f.due_at = dueAt;

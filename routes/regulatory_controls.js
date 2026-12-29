@@ -16,6 +16,13 @@ import { canonicalJson, safeEqual } from '../lib/audit_chain.js';
 import { loadCompliancePack } from '../lib/compliance_packs.js';
 import { PERMISSIONS } from '../lib/permissions.js';
 
+function publicBaseUrl(env = process.env) {
+  const raw = String(env.ISHASTRA_PUBLIC_URL || '').trim();
+  if (!raw || !URL.canParse(raw)) return '';
+  const url = new URL(raw);
+  return ['https:', 'http:'].includes(url.protocol) ? url.origin : '';
+}
+
 function signAuditorToken(payload, secret) {
   const encoded = Buffer.from(canonicalJson(payload), 'utf-8').toString('base64url');
   const sig = crypto.createHmac('sha256', secret).update(`AUDITOR.${encoded}`).digest('base64url');
@@ -255,7 +262,9 @@ export function registerRegulatoryRoutes(app, ctx) {
       issued_by: req.tenant.tenant_id,
     };
     const token = signAuditorToken(payload, auditorSecret);
-    const link = `${req.protocol}://${req.get('host')}/api/controls/auditor/${token}`;
+    // The Host header is chosen by the client, so a configured address is used when there is one.
+    const base = publicBaseUrl() || `${req.protocol}://${req.get('host')}`;
+    const link = `${base}/api/controls/auditor/${token}`;
     await appendAudit({ event: 'auditor_link_issued', target: tenantId, expires_at: payload.expires_at, tenant_id: tenantId, actor: tenantId });
     await commitWorkspaceChanges();
     res.status(201).json({

@@ -206,3 +206,24 @@ test('assets keep what people entered and count findings as they are now', async
   assert.equal(detail.open_finding_count, job.findings.length - 1);
   assert.equal(detail.findings.find((f) => f.fingerprint === fingerprint).status, 'resolved');
 });
+
+test('assets and findings refuse fields of the wrong kind or size', async (t) => {
+  const { api } = await boot(t);
+  const asset = 'https://shop.example.test/';
+  for (const body of [
+    { asset, asset_type: 'web<svg>' },
+    { asset, criticality: 'extreme' },
+    { asset, owner: 'x'.repeat(121) },
+    { asset, owner: { name: 'Asha' } },
+    { asset, tags: 'payments' },
+    { asset, tags: [{ a: 1 }] },
+    { asset, tags: Array.from({ length: 21 }, (_, i) => `t${i}`) },
+  ]) {
+    assert.equal((await api('POST', '/api/assets', body)).status, 400, JSON.stringify(body).slice(0, 80));
+  }
+  const { status, json } = await api('POST', '/api/assets', { asset, asset_type: 'API', criticality: 'High', tags: [' pay ', 'pay'] });
+  assert.equal(status, 201);
+  assert.deepEqual([json.asset_type, json.criticality, json.tags], ['api', 'high', ['pay']]);
+  assert.equal((await api('PATCH', `/api/assets/${json.asset_key}`, { criticality: 'nope' })).status, 400);
+  assert.equal((await api('POST', '/api/findings/bulk', { fingerprints: Array.from({ length: 1001 }, (_, i) => `f${i}`), status: 'resolved' })).status, 400);
+});

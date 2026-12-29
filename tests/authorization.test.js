@@ -309,3 +309,10 @@ test('a public CIDR scope is accepted; a private or over-broad CIDR is refused',
   assert.equal(broad.status, 400);
   assert.match(broad.json.detail, /broad/i);
 });
+
+test('a policy can only be created for a workspace that exists', async (t) => {
+  const { api } = await boot(t);
+  const create = (tenant) => api('POST', '/api/policies', { name: 'P', include: ['app.example.test'], tenant });
+  assert.equal((await create('no-such-workspace')).status, 404);
+  assert.equal((await create('admin')).status, 201);
+});

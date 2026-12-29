@@ -304,7 +304,10 @@ the old log aside as the database administrator and start again with the new key
 ```sql
 CREATE TABLE audit_entries_archive AS TABLE audit_entries;
 TRUNCATE audit_entries;
+DELETE FROM workspace_state WHERE key = 'audit_head';
 ```
+
+The last line removes the signed end of the old log. Without it the new log never counts as intact.
 
 The archived entries stay readable, but they can no longer be verified. The secrets of the second factor were encrypted with the old key: switch the second factor off with a recovery code, or as below, and set it up again.
 

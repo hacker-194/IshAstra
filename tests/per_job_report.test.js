@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExecutiveReportData, renderExecutiveReportHtml } from '../lib/executive_report.js';
+import { boot, startTarget } from './helpers/server.js';
 
 // The per-assessment report (GET /api/assess/:jobId/report) reuses the executive
 // report renderer, scoped to one job. This proves that scoping produces an
@@ -52,4 +53,18 @@ test('per-assessment report is scoped to one job and shows its remediation', () 
   const html = renderExecutiveReportHtml(report);
   assert.ok(html.includes('Missing Strict-Transport-Security'), 'finding title is in the report');
   assert.ok(html.includes('includeSubDomains'), 'the actionable remediation is in the report');
+});
+
+test('an administrator gets the report of the workspace that was scanned', async (t) => {
+  const { api } = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', ISHASTRA_ENTERPRISE: '1' });
+  const target = await startTarget(t);
+  assert.equal((await api('POST', '/api/scope', { program: 'Own program', include: ['own.example.test'] })).status, 200);
+  assert.equal((await api('POST', '/api/tenants', { tenant_id: 'bank', display_name: 'Customer Bank', tier: 'pro' })).status, 201);
+  const customer = { key: (await api('POST', '/api/auth/api-keys', { name: 'key', tenant_id: 'bank', role: 'approver' })).json.api_key };
+  assert.equal((await api('POST', '/api/scope', { program: 'Bank program', include: ['127.0.0.1'], allowed_ports: [target.port] }, customer)).status, 200);
+  const { json: job } = await api('POST', '/api/assess', { target: target.url }, customer);
+
+  const { json: report } = await api('GET', `/api/assess/${job.id}/report?format=json`);
+  assert.deepEqual([report.tenant_id, report.workspace, report.scope.program], ['bank', 'Customer Bank', 'Bank program']);
+  assert.deepEqual(report.recent_jobs.map((j) => j.id), [job.id]);
 });

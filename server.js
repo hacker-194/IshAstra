@@ -598,7 +598,7 @@ function appendAudit(entry, opts = {}) {
     if (committed.prevHash !== lastAuditHash) needsReload = true;
     lastAuditHash = committed.chainHash;
     auditSeq = committed.seq;
-    auditLogs.push({ ...record, prev_hash: committed.prevHash, chain_hash: committed.chainHash });
+    auditLogs.push({ ...committed.payload, prev_hash: committed.prevHash, chain_hash: committed.chainHash });
     evictOldestAuditEntryIfNeeded();
     return committed.chainHash;
   });
@@ -670,6 +670,13 @@ function recordRefusedSignIn(who, reason) {
   if (lastRefusals.size >= 10_000) lastRefusals.clear();
   lastRefusals.set(who, nowEpoch());
   appendAudit({ event: 'sign_in_refused', target: who, reason, actor: who });
+}
+
+// Without an API key everybody is an administrator, so a website in the same browser must not get in.
+function isFromThisComputer(req) {
+  const host = req.get('host') || '';
+  const origin = req.get('origin');
+  return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) && (!origin || [`http://${host}`, `https://${host}`].includes(origin));
 }
 
 async function resolveTenantAsync(req) {
@@ -762,6 +769,9 @@ async function resolveTenantAsync(req) {
     };
   }
   if (CONFIGURED_API_KEY || dbActive) return null;
+  if (!isFromThisComputer(req)) {
+    return { refused: 'Without an API key this server answers only its own page on localhost. Set ISHASTRA_API_KEY to use it under another address.', who: 'another website' };
+  }
   return {
     tenant: tenants.get(DEFAULT_TENANT_ID),
     method: 'local',
@@ -1089,6 +1099,8 @@ const MAX_SCANS_PER_WORKSPACE = envInt('ISHASTRA_MAX_SCANS_PER_WORKSPACE', 4, 1,
 const MAX_WAITING_PER_WORKSPACE = envInt('ISHASTRA_MAX_WAITING_PER_WORKSPACE', 100, 1, 10000);
 const scansInProgress = [];
 const waitingScans = [];
+// shortcut: counts the starts of this server only, move it to the database when several servers share the load
+const startingScans = new Set();
 
 function startWaitingScans() {
   for (const next of [...waitingScans]) {
@@ -1332,16 +1344,17 @@ async function executeAssessmentCore({
     throw httpError(403, auth.reason, auth.code);
   }
 
-  if (trigger !== 'scheduled' && waitingScans.filter((scan) => scan.tenantId === tenantId).length >= MAX_WAITING_PER_WORKSPACE) {
+  const isOwn = (scan) => scan.tenantId === tenantId;
+  const starting = [...startingScans].filter(isOwn);
+  if (trigger !== 'scheduled' && waitingScans.filter(isOwn).length + starting.length >= MAX_WAITING_PER_WORKSPACE) {
     throw httpError(429, `${MAX_WAITING_PER_WORKSPACE} assessments of this workspace are waiting already. Try again when some have finished.`);
   }
 
   const entitlements = getEntitlementsForTier(tenant?.tier || 'unlimited');
-  const existingTargets = new Set(
-    Array.from(jobs.values())
-      .filter((j) => tenant?.admin || j.tenant_id === tenantId)
-      .map((j) => j.target),
-  );
+  const existingTargets = new Set([
+    ...Array.from(jobs.values()).filter((j) => tenant?.admin || j.tenant_id === tenantId),
+    ...starting,
+  ].map((scan) => scan.target));
   if (!existingTargets.has(targetClean) && existingTargets.size >= Number(entitlements.max_targets || 10)) {
     await appendAudit({
       event: 'plan_target_limit_reached',
@@ -1359,6 +1372,8 @@ async function executeAssessmentCore({
   const id = `job_${crypto.randomBytes(6).toString('hex')}`;
   const adapterIds = PROFILES[profile];
 
+  const reserved = { tenantId, target: targetClean };
+  startingScans.add(reserved);
   let startHash;
   try {
     startHash = await appendAuditStrict({
@@ -1373,6 +1388,8 @@ async function executeAssessmentCore({
     });
   } catch {
     throw httpError(503, 'The audit log is not available, so the assessment was not started.');
+  } finally {
+    startingScans.delete(reserved);
   }
 
   const created = nowEpoch();
@@ -2065,8 +2082,7 @@ app.post('/api/ci/gate', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN),
   }
 });
 
-app.get('/api/reports/executive', requireAuth, async (req, res) => {
-  const tenantId = isAdmin(req) && req.query.tenant_id ? String(req.query.tenant_id) : req.tenant.tenant_id;
+async function sendExecutiveReport(req, res, tenantId, records) {
   const tenant = tenants.get(tenantId);
   if (!tenant) return res.status(404).json({ detail: `Unknown workspace '${tenantId}'` });
   const workspace = { tenant };
@@ -2076,12 +2092,9 @@ app.get('/api/reports/executive', requireAuth, async (req, res) => {
     tenantId,
     workspaceName: workspaceName(tenantId),
     tenantTier: tenant.tier || 'standard',
-    jobsList: visibleValues(jobs, workspace),
-    findingsList: visibleValues(findings, workspace),
     assetsList: getVisibleAssets(workspace),
     activeScope: getTenantScope(workspace).doc,
     platformSettings,
-    scheduleSettings: tenantId === DEFAULT_TENANT_ID ? scheduleSettings : null,
     dbActive,
     auditCheck: await recentAuditCheck(),
     lastAuditHash,
@@ -2089,6 +2102,7 @@ app.get('/api/reports/executive', requireAuth, async (req, res) => {
     mfaEnabled: complianceContext.mfaEnabled,
     version: APP_VERSION,
     signFn: (payload) => signManifest(payload),
+    ...records(workspace),
   });
 
   const wantsHtml = req.query.format === 'html' || (req.headers.accept && req.headers.accept.includes('text/html') && req.query.format !== 'json');
@@ -2096,8 +2110,16 @@ app.get('/api/reports/executive', requireAuth, async (req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     return res.send(renderExecutiveReportHtml(reportData));
   }
+  return res.json(reportData);
+}
 
-  res.json(reportData);
+app.get('/api/reports/executive', requireAuth, (req, res) => {
+  const tenantId = isAdmin(req) && req.query.tenant_id ? String(req.query.tenant_id) : req.tenant.tenant_id;
+  return sendExecutiveReport(req, res, tenantId, (workspace) => ({
+    jobsList: visibleValues(jobs, workspace),
+    findingsList: visibleValues(findings, workspace),
+    scheduleSettings: tenantId === DEFAULT_TENANT_ID ? scheduleSettings : null,
+  }));
 });
 
 app.post('/api/reports/executive/verify', (req, res) => {
@@ -2161,36 +2183,10 @@ app.get('/api/assess/:jobId/ci-summary', requireAuth, (req, res) => {
 // Per-assessment actionable remediation report: the workspace executive report,
 // scoped to this one job's findings. Reuses the signed HTML renderer; auth and
 // tenant visibility are enforced by requireAuth + getVisibleRecord.
-app.get('/api/assess/:jobId/report', requireAuth, async (req, res) => {
+app.get('/api/assess/:jobId/report', requireAuth, (req, res) => {
   const job = getVisibleRecord(jobs, req, req.params.jobId);
   if (!job) return res.status(404).json({ detail: 'Unknown assessment job' });
-  const tenantId = req.tenant.tenant_id;
-  const workspace = { tenant: req.tenant };
-  const complianceContext = await computeComplianceContext(tenantId);
-  const reportData = buildExecutiveReportData({
-    tenantId,
-    workspaceName: workspaceName(tenantId),
-    tenantTier: req.tenant.tier || 'standard',
-    jobsList: [job],
-    findingsList: job.findings || [],
-    assetsList: getVisibleAssets(workspace),
-    activeScope: getTenantScope(workspace).doc,
-    platformSettings,
-    scheduleSettings: null,
-    dbActive,
-    auditCheck: await recentAuditCheck(),
-    lastAuditHash,
-    evaluatedFrameworks: COMPLIANCE_FRAMEWORKS.map((fw) => evaluateFrameworkCoverage(fw, complianceContext)),
-    mfaEnabled: complianceContext.mfaEnabled,
-    version: APP_VERSION,
-    signFn: (payload) => signManifest(payload),
-  });
-  const wantsHtml = req.query.format === 'html' || (req.headers.accept && req.headers.accept.includes('text/html') && req.query.format !== 'json');
-  if (wantsHtml) {
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    return res.send(renderExecutiveReportHtml(reportData));
-  }
-  res.json(reportData);
+  return sendExecutiveReport(req, res, job.tenant_id, () => ({ jobsList: [job], findingsList: job.findings || [], scheduleSettings: null }));
 });
 
 app.get('/api/assets', requireAuth, (req, res) => {
@@ -2361,6 +2357,8 @@ app.post('/api/policies', requireAuth, requirePermission(PERMISSIONS.POLICY_WRIT
   if (body.policy_id !== undefined && String(body.policy_id).trim() !== '') {
     return res.status(400).json({ detail: 'policy_id is generated by the server and cannot be supplied by clients' });
   }
+  const tenantId = isAdmin(req) && body.tenant ? String(body.tenant) : req.tenant.tenant_id;
+  if (!tenants.has(tenantId)) return res.status(404).json({ detail: `Unknown workspace '${tenantId}'` });
   const id = `pol_${crypto.randomBytes(8).toString('hex')}`;
   if (policies.has(id)) {
     return res.status(409).json({ detail: 'Policy ID collision; please retry' });
@@ -2370,7 +2368,7 @@ app.post('/api/policies', requireAuth, requirePermission(PERMISSIONS.POLICY_WRIT
   const allowedPorts = readPorts(body.allowed_ports, [80, 443]);
   const policy = {
     policy_id: id,
-    tenant_id: isAdmin(req) && body.tenant ? String(body.tenant) : req.tenant.tenant_id,
+    tenant_id: tenantId,
     name: String(body.name || body.program || id).trim(),
     program: String(body.program || body.name || id).trim(),
     description: String(body.description || ''),

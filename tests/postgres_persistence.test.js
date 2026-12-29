@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { Client } from 'pg';
+import { computeChainHash } from '../lib/audit_chain.js';
 import { boot, bootServer, startTarget, totpNext, totpNow, startSignIn } from './helpers/server.js';
 
 const databaseUrl = process.env.ISHASTRA_TEST_DATABASE_URL;
@@ -237,7 +238,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.match(second.getOutput(), /ISHASTRA_AUDIT_HMAC_KEY/);
     await second.stop();
 
-    await db.query('CREATE TABLE audit_entries_archive AS TABLE audit_entries; TRUNCATE audit_entries');
+    await db.query("CREATE TABLE audit_entries_archive AS TABLE audit_entries; TRUNCATE audit_entries; DELETE FROM workspace_state WHERE key = 'audit_head'");
     const { api } = await boot(t, otherKey);
     await api('POST', '/api/scope', { include: ['app.example.test'] });
     assert.equal((await api('GET', '/api/audit/verify')).json.valid, true);
@@ -264,6 +265,87 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     const { json } = await api('GET', `/api/controls/auditor/${token}`);
     assert.deepEqual([json.audit_chain_valid, json.summary.attested], [false, 0]);
     assert.match((await api('GET', '/api/reports/executive?format=json')).json.cryptographic_integrity.verdict, /failed its integrity check/);
+  });
+
+  const addAsset = async ({ api }, name) => assert.equal((await api('POST', '/api/assets', { asset: `https://${name}.example.test/` })).status, 201);
+  const isLogValid = async ({ api }) => (await api('GET', '/api/audit/verify')).json.valid;
+  const REMOVE_NEWEST = 'DELETE FROM audit_entries WHERE seq > (SELECT max(seq) - 2 FROM audit_entries)';
+
+  it('removing the newest audit entries is noticed, also after a restart and more entries', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const first = await boot(t, env);
+    for (const name of ['a', 'b', 'c']) await addAsset(first, name);
+    assert.equal(await isLogValid(first), true);
+
+    await db.query(REMOVE_NEWEST);
+    assert.equal(await isLogValid(first), false);
+    await first.stop();
+    const second = await boot(t, env);
+    assert.equal(await isLogValid(second), false, 'after a restart');
+    await addAsset(second, 'd');
+    assert.equal(await isLogValid(second), false, 'new entries do not cover it up');
+  });
+
+  for (const [change, sql] of [
+    ['removing', "DELETE FROM workspace_state WHERE key = 'audit_head'"],
+    ['forging', `UPDATE workspace_state SET value = value || (SELECT jsonb_build_object('seq', seq, 'chain_hash', chain_hash) FROM audit_entries ORDER BY seq DESC LIMIT 1)
+      WHERE key = 'audit_head'`],
+  ]) {
+    it(`${change} the signed end of the audit log does not hide removed entries`, async (t) => {
+      const { env, db } = await createScratchDatabase(t);
+      const server = await boot(t, env);
+      for (const name of ['a', 'b', 'c']) await addAsset(server, name);
+      await db.query(REMOVE_NEWEST);
+      await db.query(sql);
+      assert.equal(await isLogValid(server), false);
+      await addAsset(server, 'd');
+      assert.equal(await isLogValid(server), false, 'new entries do not cover it up');
+    });
+  }
+
+  it('an audit log of an earlier version stays valid and is protected from its next entry on', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    let hash = '0'.repeat(64);
+    for (const seq of [1, 2, 3]) {
+      const payload = { event: 'asset_registered', target: `https://old${seq}.example.test/`, tenant_id: 'admin', timestamp: seq };
+      const sealed = computeChainHash(hash, payload, 'ishastra_hardening_audit_key_2026');
+      await db.query('INSERT INTO audit_entries (seq, entry_id, event, prev_hash, chain_hash, payload) VALUES ($1, $2, $3, $4, $5, $6)', [seq, `old_${seq}`, payload.event, hash, sealed, payload]);
+      hash = sealed;
+    }
+    await db.query("INSERT INTO workspace_state (key, value) VALUES ('cluster_rev', '1')");
+    const server = await boot(t, env);
+    assert.equal(await isLogValid(server), true);
+    for (const name of ['a', 'b', 'c']) await addAsset(server, name);
+    assert.equal(await isLogValid(server), true);
+    await db.query(REMOVE_NEWEST);
+    assert.equal(await isLogValid(server), false);
+  });
+
+  it('parallel requests pass neither the target limit of the plan nor the limit of waiting scans', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const target = await startTarget(t);
+    const { api } = await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', ISHASTRA_ENTERPRISE: '1', ISHASTRA_MAX_WAITING_PER_WORKSPACE: '20' });
+    const addWorkspace = async (id, tier) => {
+      assert.equal((await api('POST', '/api/tenants', { tenant_id: id, display_name: id, tier })).status, 201);
+      const workspace = { key: (await api('POST', '/api/auth/api-keys', { name: 'key', tenant_id: id, role: 'approver' })).json.api_key };
+      assert.equal((await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] }, workspace)).status, 200);
+      return (i) => api('POST', '/api/assess', { target: `${target.url}${i}`, async: true }, workspace).then((res) => res.status);
+    };
+    const count = (answers, status) => answers.filter((answer) => answer === status).length;
+
+    const scanFree = await addWorkspace('small', 'free');
+    const free = await Promise.all(Array.from({ length: 18 }, (_, i) => scanFree(i)));
+    assert.deepEqual([count(free, 202), count(free, 402)], [10, 8]);
+
+    const scanPro = await addWorkspace('busy', 'pro');
+    let refused = 0;
+    await db.query('BEGIN; LOCK TABLE audit_entries IN EXCLUSIVE MODE');
+    const started = Array.from({ length: 25 }, (_, i) => scanPro(i).then((status) => { refused += status === 429; return status; }));
+    const deadline = Date.now() + 5000;
+    while (refused < 5 && Date.now() < deadline) await new Promise((resolve) => { setTimeout(resolve, 50); });
+    await db.query('ROLLBACK');
+    const pro = await Promise.all(started);
+    assert.deepEqual([count(pro, 202), count(pro, 429)], [20, 5]);
   });
 
   it('SQL_SSL is used for every connection', async (t) => {

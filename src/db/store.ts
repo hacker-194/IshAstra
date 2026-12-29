@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
-import { Client } from 'pg';
+import { Client, type PoolClient } from 'pg';
 import { db, pool } from './index.ts';
 import {
   auditEntries,
@@ -287,6 +287,17 @@ export async function bumpClusterRevision(): Promise<number> {
 
 const AUDIT_CHAIN_LOCK_ID = 748291;
 
+type ChainHashFn = (prevHash: string, payload: unknown) => string;
+type AuditHead = { seq: number; chain_hash: string; signature: string };
+
+const signAuditHead = (seq: number, chainHash: string, hash: ChainHashFn) => hash('AUDIT_HEAD_V1', { seq, chain_hash: chainHash });
+
+async function readAuditHead(client: PoolClient, hash: ChainHashFn): Promise<{ stored: boolean; head: AuditHead | null }> {
+  const { rows: [row] } = await client.query<{ value: AuditHead | null }>("SELECT value FROM workspace_state WHERE key = 'audit_head'");
+  const value = row?.value;
+  return { stored: Boolean(row), head: value && value.signature === signAuditHead(value.seq, value.chain_hash, hash) ? value : null };
+}
+
 export async function appendAuditTransactional(
   entry: {
     entryId: string;
@@ -294,10 +305,10 @@ export async function appendAuditTransactional(
     target: string;
     tenantId: string;
     actorUid?: string | null;
-    payload: unknown;
+    payload: Record<string, unknown>;
   },
-  computeChainHashFn: (prevHash: string, payload: unknown) => string,
-): Promise<{ seq: number; prevHash: string; chainHash: string } | null> {
+  computeChainHashFn: ChainHashFn,
+): Promise<{ seq: number; prevHash: string; chainHash: string; payload: Record<string, unknown> } | null> {
   if (!pool) return null;
   const client = await pool.connect();
   let failed = false;
@@ -308,17 +319,19 @@ export async function appendAuditTransactional(
     const tailRes = await client.query<{ seq: number; chain_hash: string }>(
       'SELECT seq, chain_hash FROM audit_entries ORDER BY seq DESC LIMIT 1',
     );
-    const prevSeq = tailRes.rows.length > 0 ? Number(tailRes.rows[0].seq) : 0;
-    const prevHash = tailRes.rows.length > 0
-      ? String(tailRes.rows[0].chain_hash)
-      : '0'.repeat(64);
-    const seq = prevSeq + 1;
-    const chainHash = computeChainHashFn(prevHash, entry.payload);
+    const tail = tailRes.rows[0];
+    const { stored, head } = await readAuditHead(client, computeChainHashFn);
+    // When the newest entries were removed, continue from the signed end, so that the gap stays visible.
+    const last = head && head.seq > Number(tail?.seq ?? 0) ? head : tail;
+    const seq = Number(last?.seq ?? 0) + 1;
+    const prevHash = last ? String(last.chain_hash) : '0'.repeat(64);
+    // The mark shows where the signed end began. A second mark means that somebody removed it.
+    const payload = stored ? entry.payload : { ...entry.payload, log_sealed: true };
+    const chainHash = computeChainHashFn(prevHash, payload);
 
     await client.query(
       `INSERT INTO audit_entries (seq, entry_id, event, target, tenant_id, actor_uid, prev_hash, chain_hash, payload)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
-       ON CONFLICT (entry_id) DO NOTHING`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
       [
         seq,
         entry.entryId,
@@ -328,12 +341,20 @@ export async function appendAuditTransactional(
         entry.actorUid ?? null,
         prevHash,
         chainHash,
-        JSON.stringify(entry.payload),
+        JSON.stringify(payload),
       ],
     );
+    // A signed end that is not genuine stays as it is, as evidence.
+    if (head || !stored) {
+      await client.query(
+        `INSERT INTO workspace_state (key, value) VALUES ('audit_head', $1::jsonb)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+        [JSON.stringify({ seq, chain_hash: chainHash, signature: signAuditHead(seq, chainHash, computeChainHashFn) })],
+      );
+    }
 
     await client.query('COMMIT');
-    return { seq, prevHash, chainHash };
+    return { seq, prevHash, chainHash, payload };
   } catch (error) {
     failed = true;
     throw sanitizeDbError('appendAuditTransactional', error);
@@ -447,8 +468,66 @@ export async function withSchedulerLock<T>(
   }
 }
 
+async function verifyAuditRows(
+  client: PoolClient,
+  computeChainHashFn: ChainHashFn,
+  safeEqualFn: (a: string, b: string) => boolean,
+  batchSize: number,
+) {
+  const { stored, head } = await readAuditHead(client, computeChainHashFn);
+  let lastSeq = 0;
+  let prev = '0'.repeat(64);
+  let verifiedCount = 0;
+  let marked = false;
+  let endFound = false;
+  const answer = (valid: boolean, detail: string) => ({
+    valid, detail, length: verifiedCount, total_seq: lastSeq, checkpoint_seq: 0, tail_hash: prev, source: 'database',
+  });
+
+  while (true) {
+    const res = await client.query<{
+      seq: string | number;
+      prev_hash: string;
+      chain_hash: string;
+      payload: Record<string, unknown>;
+    }>(
+      `SELECT seq, prev_hash, chain_hash, payload
+         FROM audit_entries
+        WHERE seq > $1
+        ORDER BY seq ASC
+        LIMIT $2`,
+      [lastSeq, batchSize],
+    );
+
+    for (const row of res.rows) {
+      const seqNum = Number(row.seq);
+      if (row.prev_hash && !safeEqualFn(row.prev_hash, prev)) {
+        return answer(false, `Previous hash link broken at database sequence #${seqNum}`);
+      }
+      if (!safeEqualFn(computeChainHashFn(prev, row.payload), row.chain_hash)) {
+        return answer(false, `Hash mismatch at database sequence #${seqNum}`);
+      }
+      if (row.payload.log_sealed) {
+        if (marked) return answer(false, `The signed end of the log was removed before database sequence #${seqNum}`);
+        marked = true;
+      }
+      prev = row.chain_hash;
+      lastSeq = seqNum;
+      verifiedCount += 1;
+      endFound ||= head?.seq === seqNum && head.chain_hash === prev;
+    }
+
+    if (res.rows.length < batchSize) break;
+  }
+
+  if (stored ? !endFound : marked) {
+    return answer(false, `Entries after database sequence #${lastSeq} were removed, or the signed end of the log was changed`);
+  }
+  return answer(true, `Verified ${verifiedCount} audit entries from PostgreSQL genesis`);
+}
+
 export async function verifyAuditChainFromDb(
-  computeChainHashFn: (prevHash: string, payload: unknown) => string,
+  computeChainHashFn: ChainHashFn,
   safeEqualFn: (a: string, b: string) => boolean,
   batchSize = 1000,
 ): Promise<{
@@ -472,68 +551,18 @@ export async function verifyAuditChainFromDb(
     };
   }
   const size = Math.max(100, Math.min(5000, Number(batchSize) || 1000));
-  let lastSeq = 0;
-  let prev = '0'.repeat(64);
-  let verifiedCount = 0;
-
-  while (true) {
-    const res = await pool.query<{
-      seq: string | number;
-      prev_hash: string;
-      chain_hash: string;
-      payload: Record<string, unknown>;
-    }>(
-      `SELECT seq, prev_hash, chain_hash, payload
-         FROM audit_entries
-        WHERE seq > $1
-        ORDER BY seq ASC
-        LIMIT $2`,
-      [lastSeq, size],
-    );
-    if (res.rows.length === 0) break;
-
-    for (const row of res.rows) {
-      const seqNum = Number(row.seq);
-      if (row.prev_hash && !safeEqualFn(row.prev_hash, prev)) {
-        return {
-          valid: false,
-          detail: `Previous hash link broken at database sequence #${seqNum}`,
-          length: verifiedCount,
-          total_seq: lastSeq,
-          checkpoint_seq: 0,
-          tail_hash: prev,
-          source: 'database',
-        };
-      }
-      const expected = computeChainHashFn(prev, row.payload);
-      if (!safeEqualFn(expected, row.chain_hash)) {
-        return {
-          valid: false,
-          detail: `Hash mismatch at database sequence #${seqNum}`,
-          length: verifiedCount,
-          total_seq: lastSeq,
-          checkpoint_seq: 0,
-          tail_hash: prev,
-          source: 'database',
-        };
-      }
-      prev = row.chain_hash;
-      lastSeq = seqNum;
-      verifiedCount += 1;
-    }
-
-    if (res.rows.length < size) break;
+  const client = await pool.connect();
+  let failed = true;
+  try {
+    // One snapshot: entries that are added meanwhile must not look like a mismatch with the signed end.
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const result = await verifyAuditRows(client, computeChainHashFn, safeEqualFn, size);
+    await client.query('COMMIT');
+    failed = false;
+    return result;
+  } finally {
+    client.release(failed);
   }
-
-  return {
-    valid: true,
-    detail: `Verified ${verifiedCount} audit entries from PostgreSQL genesis`,
-    length: verifiedCount,
-    total_seq: lastSeq,
-    checkpoint_seq: 0,
-    tail_hash: prev,
-    source: 'database',
-  };
 }
 
 

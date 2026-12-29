@@ -12,6 +12,7 @@
 - Scripts that change a scope (`POST /api/scope`) or decide an approval must send the header `X-MFA-Code` when the workspace has a second factor. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until it has one.
 - The first start encrypts the secrets of the second factor. 4.0.2 cannot read them any more, so update all servers of one database together, and go back only with the backup.
 - `ISHASTRA_AUDIT_HMAC_KEY` must stay the same. With another key the server refuses to work on an existing audit log.
+- The audit log now has a signed end. It protects the entries from the first one that the new version writes. If you follow the steps for a lost audit key, use the current ones in [DEPLOYMENT.md](DEPLOYMENT.md#lost-audit-key): they have one more line.
 - Control bundles signed before still verify, with a note that the wording of the controls has changed since. Trust Passports keep the old tier name in their token until they are refreshed.
 - The score of the executive report can drop. A problem that somebody only marked as resolved counts as open until a new check confirms the fix. Select **Check the fix** for these findings.
 - Auditor links can only be issued by somebody who may manage API keys (approver or administrator), with the second factor where it is required.
@@ -101,6 +102,12 @@
 
 ### Fixed
 
+- Removing the newest entries of the audit log was not noticed. Their number and hash are now signed, and `/api/audit/verify`, `/api/ready` and the reports show when entries are missing.
+- When an administrator opened the report of a single assessment of another workspace, it was signed with the name, scope and targets of the administrator's workspace.
+- Without an API key and a database, another website that was open in the same browser could change or erase the data. The server now answers only its own page on `localhost` and scripts on the same computer.
+- Assessments started at the same moment could pass the target limit of the plan and the limit of waiting scans.
+- The executive report could split a number in its summary over two lines, so that 12 looked like 1 and 2.
+- A policy could be created for a workspace that does not exist. This now answers 404.
 - A firewall or a maintenance page that answers every address in the same way could make a problem look fixed. IshAstra now also asks for a page that does not exist, and confirms nothing when that answer has changed.
 - A public folder that nothing links to any more counted as fixed. It is now visited again.
 - A check counted as complete although a port did not answer, a scanner crashed, single requests got no answer or a list of results was cut. The scan is now incomplete, and confirms no fix.

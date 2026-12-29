@@ -54,6 +54,35 @@ export const TOOL_REQUESTS = {
   }),
 };
 
+// A per-session safety stop for the MCP server: a hard cap on total tool calls
+// and a loop guard on the same tool+args repeated back-to-back, so a runaway or
+// looping agent is halted with a clear message instead of hammering the API.
+// The IshAstra server's auth, scope and rate limits still apply on every call;
+// this is an extra client-side stop the operator can tune or raise via env.
+const toInt = (v, def, min, max) => {
+  const n = Number.parseInt(String(v ?? '').trim(), 10);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
+};
+
+export function createCallGuard(env = process.env) {
+  const maxCalls = toInt(env.ISHASTRA_MCP_MAX_CALLS, 100, 1, 1000000);
+  const maxRepeat = toInt(env.ISHASTRA_MCP_MAX_REPEAT, 20, 1, 1000000);
+  let calls = 0;
+  let lastSig = null;
+  let repeat = 0;
+  return function guard(tool, args) {
+    if (++calls > maxCalls) {
+      throw new Error(`MCP session call limit reached (${maxCalls}). Stop and report to the operator; raise ISHASTRA_MCP_MAX_CALLS to allow more.`);
+    }
+    const sig = `${tool}:${JSON.stringify(args ?? {})}`;
+    repeat = sig === lastSig ? repeat + 1 : 1;
+    lastSig = sig;
+    if (repeat > maxRepeat) {
+      throw new Error(`Same MCP call repeated ${repeat} times (limit ${maxRepeat}) — likely a loop. Change the request or stop; raise ISHASTRA_MCP_MAX_REPEAT to allow more.`);
+    }
+  };
+}
+
 export function resolveConfig(env = process.env) {
   const baseUrl = (env.ISHASTRA_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
   const apiKey = env.ISHASTRA_API_KEY || '';

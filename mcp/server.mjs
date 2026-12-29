@@ -9,7 +9,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { resolveConfig, callIshastra } from './requests.mjs';
+import { resolveConfig, callIshastra, createCallGuard } from './requests.mjs';
 
 const config = resolveConfig(); // throws unless ISHASTRA_API_KEY is set — never runs unauthenticated
 
@@ -19,6 +19,12 @@ const reply = (result) => ({
   content: [{ type: 'text', text: JSON.stringify(result.data, null, 2) }],
   isError: !result.ok, // surfaces server-side 401/403 scope/permission denials to the agent
 });
+
+const guard = createCallGuard(); // per-session hard call cap + loop guard (operator-tunable via env)
+const call = async (tool, args) => {
+  guard(tool, args); // throws a clear message when a runaway/looping session exceeds the limits
+  return reply(await callIshastra(config, tool, args));
+};
 
 server.registerTool(
   'run_assessment',
@@ -32,25 +38,25 @@ server.registerTool(
       async: z.boolean().optional(),
     },
   },
-  async (args) => reply(await callIshastra(config, 'run_assessment', args)),
+  async (args) => call('run_assessment', args),
 );
 
 server.registerTool(
   'get_assessment',
   { description: 'Get one assessment job by id.', inputSchema: { job_id: z.string() } },
-  async (args) => reply(await callIshastra(config, 'get_assessment', args)),
+  async (args) => call('get_assessment', args),
 );
 
 server.registerTool(
   'get_assessment_sarif',
   { description: "Get an assessment job's findings as a SARIF report.", inputSchema: { job_id: z.string() } },
-  async (args) => reply(await callIshastra(config, 'get_assessment_sarif', args)),
+  async (args) => call('get_assessment_sarif', args),
 );
 
 server.registerTool(
   'get_assessment_report',
   { description: "Get an assessment job's actionable remediation report (the signed executive report scoped to that job; HTML with format=html, else JSON).", inputSchema: { job_id: z.string() } },
-  async (args) => reply(await callIshastra(config, 'get_assessment_report', args)),
+  async (args) => call('get_assessment_report', args),
 );
 
 server.registerTool(
@@ -59,7 +65,7 @@ server.registerTool(
     description: "List assessment jobs visible to this API key's workspace.",
     inputSchema: { state: z.string().optional(), q: z.string().optional() },
   },
-  async (args) => reply(await callIshastra(config, 'list_assessments', args)),
+  async (args) => call('list_assessments', args),
 );
 
 await server.connect(new StdioServerTransport());

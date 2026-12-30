@@ -1,8 +1,10 @@
 {
   "name": "ishastra",
   "version": "5.0.0",
-  "private": true,
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "description": "Authorized security assessment platform: scope gate, adapters, findings and evidence",
   "license": "AGPL-3.0-only AND PolyForm-Small-Business-1.0.0",
   "author": "Anjal (https://github.com/hacker-194)",

@@ -88,6 +88,11 @@ services:
       - ishastra-net
     restart: unless-stopped
     stop_grace_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1G
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m

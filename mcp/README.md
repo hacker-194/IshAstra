@@ -1,6 +1,6 @@
 # IshAstra MCP server
 
-Lets an AI agent (Claude Desktop, Cursor, VS Code, etc.) drive IshAstra's
+Lets an AI agent (MCP-compatible clients such as Cursor, VS Code, etc.) drive IshAstra's
 **authorized, non-destructive, scope-gated** assessments over the Model Context
 Protocol.
 

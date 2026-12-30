@@ -1,4 +1,4 @@
-FROM node:22-alpine AS runtime
+FROM node@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21 AS runtime
 
 ENV NODE_ENV=production \
     PORT=3000 \

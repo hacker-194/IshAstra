@@ -42,6 +42,11 @@ test('Regulatory controls: registry, attestation bundles, auditor portal, drift,
   assert.equal(portal.json.portal, 'read-only auditor verification');
   assert.equal(portal.json.summary.total, 12);
   assert.doesNotMatch(JSON.stringify(portal.json), /Another Bank/, 'the link shows the name of the workspace, not one that somebody typed');
+  const [prefix, encoded, signature] = link.json.token.split('.');
+  const longer = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(encoded, 'base64url')), expires_at: 9_999_999_999 })).toString('base64url');
+  for (const forged of [`${prefix}.${longer}.${signature}`, `PASSPORT.${encoded}.${signature}`]) {
+    assert.equal((await api('GET', `/api/controls/auditor/${forged}`, undefined, null)).status, 403, 'a changed link shows nothing');
+  }
   const { key: operator } = await server.createKey('operator');
   assert.equal((await api('POST', '/api/controls/auditor/link', {}, operator)).status, 403);
   assert.equal((await api('DELETE', '/api/controls/auditor/links')).status, 200);

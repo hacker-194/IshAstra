@@ -12,40 +12,16 @@ import {
   CONTROL_REGISTRY_VERSION,
 } from '../lib/regulatory_controls.js';
 import { buildControlBundle, verifyBundle, bundleDigest } from '../lib/control_bundle.js';
-import { canonicalJson, safeEqual } from '../lib/audit_chain.js';
+import { canonicalJson } from '../lib/audit_chain.js';
 import { loadCompliancePack } from '../lib/compliance_packs.js';
 import { PERMISSIONS } from '../lib/permissions.js';
+import { signToken, verifyToken } from '../lib/trust_network.js';
 
 function publicBaseUrl(env = process.env) {
   const raw = String(env.ISHASTRA_PUBLIC_URL || '').trim();
   if (!raw || !URL.canParse(raw)) return '';
   const url = new URL(raw);
   return ['https:', 'http:'].includes(url.protocol) ? url.origin : '';
-}
-
-function signAuditorToken(payload, secret) {
-  const encoded = Buffer.from(canonicalJson(payload), 'utf-8').toString('base64url');
-  const sig = crypto.createHmac('sha256', secret).update(`AUDITOR.${encoded}`).digest('base64url');
-  return `AUDITOR.${encoded}.${sig}`;
-}
-
-function verifyAuditorToken(token, secret) {
-  const raw = String(token || '').trim();
-  const parts = raw.split('.');
-  if (parts.length !== 3 || parts[0] !== 'AUDITOR') return { valid: false, reason: 'Invalid auditor token format' };
-  const [, encoded, providedSig] = parts;
-  const expected = crypto.createHmac('sha256', secret).update(`AUDITOR.${encoded}`).digest('base64url');
-  if (!safeEqual(providedSig, expected)) return { valid: false, reason: 'Auditor token signature mismatch' };
-  let payload;
-  try {
-    payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8'));
-  } catch {
-    return { valid: false, reason: 'Corrupted auditor token' };
-  }
-  if (!payload.expires_at || payload.expires_at < Math.floor(Date.now() / 1000)) {
-    return { valid: false, reason: 'Auditor link has expired', payload };
-  }
-  return { valid: true, payload };
 }
 
 export function registerRegulatoryRoutes(app, ctx) {
@@ -261,7 +237,7 @@ export function registerRegulatoryRoutes(app, ctx) {
       expires_at: Math.floor(Date.now() / 1000) + ttlSeconds,
       issued_by: req.tenant.tenant_id,
     };
-    const token = signAuditorToken(payload, auditorSecret);
+    const token = signToken('AUDITOR', payload, auditorSecret);
     // The Host header is chosen by the client, so a configured address is used when there is one.
     const base = publicBaseUrl() || `${req.protocol}://${req.get('host')}`;
     const link = `${base}/api/controls/auditor/${token}`;
@@ -285,7 +261,7 @@ export function registerRegulatoryRoutes(app, ctx) {
   });
 
   app.get('/api/controls/auditor/:token', async (req, res) => {
-    const verified = verifyAuditorToken(req.params.token, auditorSecret);
+    const verified = verifyToken('AUDITOR', req.params.token, auditorSecret);
     if (!verified.valid) return res.status(403).json({ valid: false, detail: verified.reason });
     const { payload } = verified;
     const tenantId = payload.tenant_id;

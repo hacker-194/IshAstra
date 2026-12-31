@@ -1224,6 +1224,8 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   let scan = { runs: {}, findings: [] };
   const authHeaders = openScanAuth(existing.auth_sealed, tenantId);
   const authOpts = authHeaders ? { headers: authHeaders, signInTarget: targetClean } : {};
+  let httpRequests = 0;
+  const onRequest = () => { httpRequests += 1; };
   if (!signal.aborted && adapterIds.includes('ishastra-http') && validateExternalUrl(targetClean, { allowLoopback }).valid) {
     httpProbe = await runSafeHeaderProbe(targetClean, {
       timeoutMs: 8000,
@@ -1233,13 +1235,15 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
       followRedirects: true,
       signal,
       dnsLookup,
+      onRequest,
       ...authOpts,
     });
   }
   if (httpProbe?.mode === 'live_checked') {
-    const unknown = await runSafeHttpGet(new URL(`/${crypto.randomUUID()}`, httpProbe.target).href, { timeoutMs: 5000, maxBytes: 4096, allowLoopback, scopeDoc, signal, dnsLookup, ...authOpts });
+    const unknown = await runSafeHttpGet(new URL(`/${crypto.randomUUID()}`, httpProbe.target).href, { timeoutMs: 5000, maxBytes: 4096, allowLoopback, scopeDoc, signal, dnsLookup, onRequest, ...authOpts });
     httpProbe.unknown_page_status = unknown.ok ? unknown.status : null;
   }
+  if (httpProbe) httpProbe.requests = httpRequests;
   const signInSent = Boolean(authHeaders) && (!httpProbe || mayCarrySignIn(targetClean, httpProbe.target));
   if (httpProbe?.mode === 'challenge_blocked') {
     for (const adapterId of adapterIds) {
@@ -2035,7 +2039,6 @@ if (ENTERPRISE) {
 
 registerRegulatoryRoutes(app, {
   requireAuth,
-  rateLimiter: burstRateLimiter,
   workspaceName,
   requirePermission,
   requireMfaIfEnforced,

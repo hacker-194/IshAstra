@@ -1,6 +1,5 @@
-# node:22-alpine (digest-pinned). The image is Alpine by design: this file and
-# scripts/install-scanners.sh both use apk. Do not repin to a Debian node digest.
-FROM node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runtime
+# Keep the tag: without it Dependabot moves the digest to the Debian image, which has no apk.
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runtime
 
 ENV NODE_ENV=production \
     PORT=3000 \

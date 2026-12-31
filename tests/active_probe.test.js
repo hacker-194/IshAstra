@@ -40,6 +40,30 @@ test('Active probe reads error pages that come with HTTP 500', async () => {
   assert.equal(runs['ishastra-active-probe'].state, 'ok', 'an error page is an answer to an attack');
 });
 
+test('Active probe recognises the SQLite error of a Node.js application', async () => {
+  // The error page of OWASP Juice Shop 17.1.1 for /rest/products/search?q=test'"
+  const page = '<title>Error: SQLITE_ERROR: near &quot;&quot;%&#39; OR description LIKE &#39;%test&#39;&quot;&quot;: syntax error</title>';
+  const { findings } = await runProbe(site('<a href="/search?q=1">s</a>', (u) => (u.searchParams.get('q').includes("'")
+    ? new Response(page, { status: 500, headers: { 'content-type': 'text/html' } })
+    : text('{"status":"success"}'))));
+  assert.deepEqual(findings.map((f) => f.cwe), ['CWE-89']);
+});
+
+test('Active probe tests a few parameters at the same time', async () => {
+  let open = 0;
+  let most = 0;
+  const links = Array.from({ length: 9 }, (_, i) => `<a href="/p${i}?a=1">x</a>`).join('');
+  const { runs } = await runProbe(site(links, async () => {
+    open += 1;
+    most = Math.max(most, open);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    open -= 1;
+    return text('fine');
+  }));
+  assert.equal(most, 3);
+  assert.match(runs['ishastra-active-probe'].detail, /^Probed 9 parameter/);
+});
+
 test('Active probe says when a page has more parameters than it tests', async () => {
   const page = (count) => site(Array.from({ length: count }, (_, i) => `<a href="/p${i}?a=1">x</a>`).join(''), () => text('fine'));
   const run = async (count) => (await runProbe(page(count))).runs['ishastra-active-probe'];

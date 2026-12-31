@@ -2035,6 +2035,7 @@ if (ENTERPRISE) {
 
 registerRegulatoryRoutes(app, {
   requireAuth,
+  rateLimiter: burstRateLimiter,
   workspaceName,
   requirePermission,
   requireMfaIfEnforced,

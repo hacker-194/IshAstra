@@ -40,6 +40,7 @@ export function registerRegulatoryRoutes(app, ctx) {
     commitWorkspaceChanges,
     nowEpoch,
     auditHmacSecret,
+    rateLimiter = (_req, _res, next) => next(),
   } = ctx;
 
   const auditorSecret = auditHmacSecret || crypto.randomBytes(32).toString('hex');
@@ -260,7 +261,8 @@ export function registerRegulatoryRoutes(app, ctx) {
     res.json({ revoked: true, detail: 'All auditor links of this workspace stopped working.' });
   });
 
-  app.get('/api/controls/auditor/:token', async (req, res) => {
+  // Unauthenticated endpoint: rate-limit it so a signed token cannot be brute-forced.
+  app.get('/api/controls/auditor/:token', rateLimiter, async (req, res) => {
     const verified = verifyToken('AUDITOR', req.params.token, auditorSecret);
     if (!verified.valid) return res.status(403).json({ valid: false, detail: verified.reason });
     const { payload } = verified;

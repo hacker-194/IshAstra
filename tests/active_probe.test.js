@@ -11,6 +11,100 @@ function runProbe(fetchFn, target = 'https://example.com/') {
   return runAdapterScan('web-full', target, ['ishastra-active-probe'], ADAPTER_LIST, { dnsLookup: PUBLIC_DNS, fetch: fetchFn });
 }
 
+const site = (links, respond) => async (url, init) => {
+  const u = new URL(url);
+  return u.pathname === '/' ? html(links) : respond(u, init);
+};
+const isAttack = (value) => !/^ishastra[0-9a-f]{6}$/.test(value);
+
+test('Active probe does not count a parameter as tested when its attacks got no answer', async () => {
+  const slowDown = (isLimited) => site('<a href="/a?q=1">a</a><a href="/b?q=1">b</a>', (u) => (isAttack(u.searchParams.get('q')) && isLimited(u)
+    ? new Response('slow down', { status: 429 })
+    : text('fine')));
+  const all = await runProbe(slowDown(() => true));
+  assert.equal(all.runs['ishastra-active-probe'].state, 'unreachable');
+  assert.match(all.runs['ishastra-active-probe'].detail, /HTTP 429/);
+  const one = await runProbe(slowDown((u) => u.pathname === '/a' && u.searchParams.get('q').includes('cn=')));
+  assert.equal(one.runs['ishastra-active-probe'].state, 'incomplete');
+  assert.match(one.runs['ishastra-active-probe'].detail, /1 of 2/);
+});
+
+test('Active probe reads error pages that come with HTTP 500', async () => {
+  const errors = { "'": 'You have an error in your SQL syntax', '(cn=': 'javax.naming.NamingException: bad filter', '<svg': null };
+  const { runs, findings } = await runProbe(site('<a href="/s?q=1">s</a>', (u) => {
+    const q = u.searchParams.get('q');
+    const trigger = Object.keys(errors).find((part) => q.includes(part));
+    return trigger ? new Response(errors[trigger] ?? `cannot show ${q}`, { status: 500, headers: { 'content-type': 'text/html' } }) : text('fine');
+  }));
+  assert.deepEqual(findings.map((f) => f.cwe).sort(), ['CWE-79', 'CWE-89', 'CWE-90']);
+  assert.equal(runs['ishastra-active-probe'].state, 'ok', 'an error page is an answer to an attack');
+});
+
+test('Active probe says when a page has more parameters than it tests', async () => {
+  const page = (count) => site(Array.from({ length: count }, (_, i) => `<a href="/p${i}?a=1">x</a>`).join(''), () => text('fine'));
+  const run = async (count) => (await runProbe(page(count))).runs['ishastra-active-probe'];
+  assert.equal((await run(15)).state, 'ok');
+  const more = await run(17);
+  assert.equal(more.state, 'incomplete');
+  assert.match(more.detail, /Only 15 of 17 parameters were tested/);
+});
+
+test('Active probe does not take text that is always on the page for a leaked system file', async () => {
+  const { findings } = await runProbe(site('<a href="/help?topic=1">help</a>', () => html('<h1>Settings</h1> [fonts] and [extensions]')));
+  assert.deepEqual(findings, []);
+});
+
+test('A scan with a sign-in opens links that sign out or change data without it', async () => {
+  const links = ['/logout', '/sign-out?next=a', '/index.php?action=logoff', '/item/delete?id=5', '/account', '/item/view?id=5'];
+  const signedIn = new Set();
+  const fetchFn = site(links.map((link) => `<a href="${link}">x</a>`).join(''), (u, init) => {
+    if (new Headers(init.headers).has('cookie')) signedIn.add(u.pathname);
+    return html('page');
+  });
+  for (const id of ['ishastra-crawl', 'ishastra-active-probe']) {
+    signedIn.clear();
+    await runAdapterScan('web-full', 'https://example.com/', [id], ADAPTER_LIST, { dnsLookup: PUBLIC_DNS, fetch: fetchFn, headers: { Cookie: 'sid=1' } });
+    // The probe replaces the value "logoff" itself, so that address no longer signs out.
+    assert.deepEqual([...signedIn].sort(), id === 'ishastra-crawl' ? ['/account', '/item/view'] : ['/index.php', '/item/view'], id);
+  }
+});
+
+test('Active probe tests every place of an earlier finding, also more than its limit', async () => {
+  const revisit = Array.from({ length: 17 }, (_, i) => ({ check: 'ishastra-active-probe', url: `https://example.com/old${i}`, param: 'q', status: 200 }));
+  const tested = new Set();
+  const { runs } = await runAdapterScan('web-full', 'https://example.com/', ['ishastra-active-probe'], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS, revisit, fetch: site('<a href="/new?q=1">new</a>', (u) => { tested.add(u.pathname); return text('fine'); }),
+  });
+  assert.equal(tested.size, 17);
+  assert.deepEqual([runs['ishastra-active-probe'].state, runs['ishastra-active-probe'].capped], ['incomplete', true]);
+});
+
+test('Active probe tests the page even when the place of an earlier finding has left the scope', async () => {
+  const tested = new Set();
+  const { runs } = await runAdapterScan('web-full', 'https://example.com/', ['ishastra-active-probe'], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS,
+    scopeDoc: { include: ['example.com'] },
+    revisit: [{ check: 'ishastra-active-probe', url: 'https://old.example.org/a', param: 'q', status: 200 }],
+    fetch: site('<a href="/new?q=1">new</a>', (u) => { tested.add(u.href.split('?')[0]); return text('fine'); }),
+  });
+  assert.deepEqual([...tested], ['https://example.com/new']);
+  assert.equal(runs['ishastra-active-probe'].state, 'incomplete');
+});
+
+test('Active probe reads "&amp;" in a link as "&"', async () => {
+  const names = new Set();
+  await runProbe(site('<a href="/item?id=7&amp;tab=a">x</a>', (u) => { for (const name of u.searchParams.keys()) names.add(name); return text('fine'); }));
+  assert.deepEqual([...names].sort(), ['id', 'tab']);
+});
+
+test('Active probe stores no value of a link that could be a password, and no fragment', async () => {
+  const page = '<a href="/item?q=1&tab=a&pw=hunter2222">x</a><script>go("/doc?q=1#access=k9")</script>';
+  const { findings } = await runProbe(site(page, (u) => html(u.searchParams.get('q'))));
+  assert.equal(findings.length, 2);
+  assert.doesNotMatch(JSON.stringify(findings), /hunter2222|access=k9/);
+  assert.match(findings[0].evidence, /item\?tab=a&pw=value-not-stored /);
+});
+
 test('Active probe finds reflected XSS, error-based SQLi and path traversal in discovered parameters', async () => {
   const seen = [];
   const fetchFn = async (url) => {

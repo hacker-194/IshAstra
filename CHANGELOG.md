@@ -27,6 +27,9 @@
 - Issuing a testing permit in the enterprise edition now requires the second factor when the workspace has MFA set up or `ISHASTRA_REQUIRE_MFA=1` is set, like scope changes and approval decisions.
 - The Docker Compose defaults now require MFA, customer approval and an independent approver. Set them to `0` in `.env` to turn them off.
 - `ISHASTRA_TRUST_PROXY` sets how many reverse proxies IshAstra trusts for the client address (default `1`). Use `0` or `off` only when clients connect directly.
+- The CI gate answers "inconclusive" (exit code 2) when a check gave no full result. Before, it passed as soon as one check had run. Scanners that are not installed do not count.
+- A check that the approval of the customer does not allow, because it sends POST requests, now has the state `skipped` instead of `blocked`.
+- A Stripe test key in a public page is now a medium finding instead of a critical one.
 - An unhandled promise rejection now drains and stops the server with exit code 1, like an uncaught exception.
 - PostgreSQL now stops a statement on the server after 60 s (`SQL_STATEMENT_TIMEOUT_MS`), ends sessions left idle inside a transaction after 60 s, and names its connections `ishastra`. Before, only the client gave up and the query kept running.
 - The server keeps idle connections open 65 s (`ISHASTRA_KEEPALIVE_TIMEOUT_MS`) and the Caddy examples reuse them for at most 30 s. Before, Node closed them after 5 s while Caddy kept them up to 2 minutes, which could answer a request with 502.
@@ -34,6 +37,14 @@
 ### Fixed
 
 - Scheduled scans chose HTTPS for every port whose number ended in `443` (for example 1443). They now choose HTTPS only for port 443.
+- **A problem that was still there could get a signed proof of fix.** This happened when the sign-in had expired and the site showed its login page, when a scan without a sign-in followed one with a sign-in, and when a parameter, script or API endpoint was no longer linked or came after the first 15 parameters. IshAstra now confirms a fix only when the target answers at the same address and with the same kind of sign-in, and it looks at the place of the earlier finding again. **If you ran the code from `main` after 5.0.0, check its proofs of fix again:** start a new assessment of the target, with fresh sign-in headers where you used them. A problem that is still there opens its finding again. For a page that nothing links to any more, call `POST /api/findings/:id/retest`.
+- The Active Injection Probe counted as complete when its attacks got no answer (for example HTTP 429), or when a page had more than 15 parameters. It is now shown as incomplete.
+- The Active Injection Probe missed database, directory and script errors on pages with HTTP 500, and reported a leaked system file when the page always contains a text like `[fonts]`.
+- Sign-in headers were sent to other hosts inside the scope after a redirect, and unencrypted after a redirect from HTTPS to HTTP. They now stay with the target.
+- With sign-in headers, the crawler and the Active Injection Probe opened links such as `/logout` and ended the session, so later checks saw nothing. They open links that look like sign-out or delete without the headers.
+- Built-in checks read `&amp;` in a link as part of a parameter name, so the Active Injection Probe did not test the second and later parameters of such links.
+- The OpenAPI Analyzer hid endpoints that gave no usable answer. It is now shown as incomplete.
+- CI did not notice when a whole group of tests was skipped.
 
 ## 5.0.0 (2026-12-29)
 

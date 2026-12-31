@@ -44,7 +44,9 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 
 - The secret of the second factor is encrypted with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`. Whoever has the database and this key can read it.
 - Only addresses on the public internet can be scanned. Internal systems are out of reach.
-- The rating of a report rests on what the checks saw, from outside. A user may give sign-in headers so that the built-in checks also see pages behind a login. Those headers are stored encrypted with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, follow redirects inside the scope, and are not used by external scanners. The report lists the checks for each target.
+- The rating of a report rests on what the checks saw, from outside. A user may give sign-in headers so that the built-in checks also see pages behind a login. Those headers are stored encrypted with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, are sent only to the host of the target, and are not used by external scanners. The report lists the checks for each target.
+- IshAstra notices an expired sign-in by a redirect, another HTTP status or a password field. A site that shows signed-out visitors the same address and status without a password field looks the same as before, so use fresh sign-in headers before you rely on a proof for a page behind a login.
+- The Active Injection Probe tests at most 15 parameters of a page in one scan, places of earlier findings first. When there are more, the check is shown as incomplete with both numbers.
 - The number of records in one workspace is not limited. All records are held in memory, so very large workspaces need a larger server.
 - A workspace has one second factor for all of its people.
 - Only administrators of the platform can add people to a workspace, and one e-mail address belongs to one workspace only.

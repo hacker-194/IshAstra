@@ -45,7 +45,7 @@ The audit entry is written before the first connection to a target. If it cannot
 
 If a site answers with an anti-bot page (Vercel, Cloudflare, AWS WAF), the header check is reported as `blocked`, the assessment as `partial`, and the headers of that page are not judged.
 
-**Sign-in headers.** An assessment can take `auth_headers`, a JSON object of at most 12 headers (for example `Cookie` or `Authorization`). IshAstra's own checks send them with each request. They follow redirects to hosts inside the scope. IshAstra stores them encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, terms of the workspace, never returns them in a response, and uses them again for a retest. The audit log records only that sign-in headers were used. External scanners do not get them.
+**Sign-in headers.** An assessment can take `auth_headers`, a JSON object of at most 12 headers (for example `Cookie` or `Authorization`). IshAstra's own checks send them with each request. They go only to the host and port of the target, and never from HTTPS to HTTP; redirects to other hosts inside the scope are followed without them, and the assessment then counts as one without a sign-in. Links that look like sign-out or delete are also opened without them. IshAstra stores them encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, terms of the workspace, never returns them in a response, and uses them again for a retest. The audit log records only that sign-in headers were used. External scanners do not get them.
 
 Limits that you should know:
 
@@ -72,7 +72,7 @@ Without a database everything is in memory. This is for trying it out; in produc
 
 **Signatures** of bundles, reports, passports and permits are HMACs with secrets of your installation: your own server, or whoever has the secret, can verify them. A proof of fix has an Ed25519 signature, which anybody can verify with the public key. That key is derived from `ISHASTRA_BUNDLE_SECRET`.
 
-**Proof of fix.** Each finding remembers the check that found it. **Check the fix** runs the same assessment once more; any later assessment counts too. The finding is fixed and has a proof only when that check ran in full (state `ok`), the target answered with the same HTTP status as before, also for a page that does not exist, and the problem was not found. When a later assessment finds the problem again, the finding is open again, and `/verify` says that the proof is no longer current. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
+**Proof of fix.** Each finding remembers the check that found it. **Check the fix** runs the same assessment once more; any later assessment counts too. The finding is fixed and has a proof only when that check ran in full (state `ok`, or `incomplete` only because the page has more parameters than the limit), the target answered at the same address and with the same HTTP status as before, also for a page that does not exist, both assessments had a sign-in or both had none, and the problem was not found. Checks that follow links look at the place of an earlier finding again, even when no link leads there any more. When a later assessment finds the problem again, the finding is open again, and `/verify` says that the proof is no longer current. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
 
 **Retention.** Records are kept until you delete them.
 

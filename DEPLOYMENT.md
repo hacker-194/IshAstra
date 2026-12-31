@@ -230,7 +230,7 @@ exit "$(jq -r .exit_code gate.json)"
 |---|---|
 | 0 | No finding of this severity or higher |
 | 1 | At least one such finding |
-| 2 | No answer: the target was not reached, is out of scope, or the request was wrong |
+| 2 | No answer: the target was not reached or is out of scope, the request was wrong, or a check gave no full result. `reason` names these checks. Scanners that are not installed, and checks that the approval of the customer does not allow, do not count |
 
 `fail_on` is `critical`, `high`, `medium` or `any`. The answer also contains the findings as SARIF. [`.github/workflows/security-gate.yml`](.github/workflows/security-gate.yml) is a complete example.
 

@@ -7,6 +7,7 @@ import {
   buildCiSummary,
   buildSarifReport,
   evaluateAdapterRuns,
+  evaluateCiGate,
   findingsFromProbe,
 } from '../lib/adapters.js';
 
@@ -165,4 +166,20 @@ test('SARIF 2.1.0 builder and CI gate summary align with finding severity levels
   for (const change of [{ state: 'running' }, { state: 'cancelled' }, { coverage: { ok: 0, total: 3 } }]) {
     assert.equal(buildCiSummary({ ...job, findings: [], ...change }).ci_gate, 'inconclusive', JSON.stringify(change));
   }
+});
+
+test('the CI gate passes only when every check that could run gave a full result', () => {
+  const gate = (runs, findings = []) => {
+    const adapters = Object.entries(runs).map(([adapter, run]) => ({ adapter, ...(typeof run === 'string' ? { state: run } : run) }));
+    const ok = adapters.filter((run) => run.state === 'ok').length;
+    return evaluateCiGate({ state: 'partial', findings, coverage: { ok, total: adapters.length, adapters } });
+  };
+  for (const state of ['unreachable', 'incomplete', 'timeout', 'error', 'blocked', 'not_run']) {
+    const { verdict, reason } = gate({ 'ishastra-http': 'ok', 'ishastra-crawl': state });
+    assert.equal(verdict, 'inconclusive', state);
+    assert.match(reason, new RegExp(`ishastra-crawl \\(${state}\\)`), 'the reason names the check');
+  }
+  assert.equal(gate({ 'ishastra-http': 'ok', nikto: 'unavailable', sqlmap: 'skipped' }).verdict, 'pass', 'not installed, or nothing to test');
+  assert.equal(gate({ 'ishastra-http': 'ok', 'ishastra-active-probe': { state: 'incomplete', capped: true } }).verdict, 'pass', 'everything within the limit of the check was tested');
+  assert.equal(gate({ 'ishastra-http': 'ok', 'ishastra-crawl': 'error' }, [{ severity: 'high' }]).verdict, 'fail', 'a finding still fails the gate');
 });

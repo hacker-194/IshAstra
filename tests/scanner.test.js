@@ -9,7 +9,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns, findingsFromProbe } from '../lib/adapters.js';
 import { withScopedNetworkPolicy } from '../lib/network_guard.js';
-import { runAdapterScan } from '../lib/scanner.js';
+import { placesOf, runAdapterScan } from '../lib/scanner.js';
 import { createScanLookup, resolvePublicTarget, runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
 import { freePort, startTarget } from './helpers/server.js';
 
@@ -97,7 +97,7 @@ test('public secret check finds a live payment key in a same-origin script and d
   assert.equal(result.runs['ishastra-secrets'].state, 'ok');
   const finding = result.findings.find((f) => f.category === 'secrets' && f.title.includes('Stripe test secret key'));
   assert.ok(finding);
-  assert.equal(finding.severity, 'critical');
+  assert.equal(finding.severity, 'medium', 'a test key moves no real money');
   assert.equal(finding.cwe, 'CWE-798');
   assert.equal(JSON.stringify(result.findings).includes(secret), false, 'the secret value is never stored');
   assert.ok(!calls.some((url) => url.includes('cdn.other.test')), 'other origins are not fetched');
@@ -147,7 +147,7 @@ test('GraphQL check reports enabled introspection and stays behind a POST approv
 
   const scopeDoc = { include: ['example.com'], exclude: [], allowed_ports: [443], methods: ['GET'] };
   const blocked = await probe(async () => assert.fail('must not send POST'), { scopeDoc });
-  assert.equal(blocked.runs['ishastra-graphql'].state, 'blocked');
+  assert.equal(blocked.runs['ishastra-graphql'].state, 'skipped', 'the customer did not allow it, so it says nothing about the target');
   assert.match(blocked.runs['ishastra-graphql'].detail, /approval covers only GET/);
 });
 
@@ -179,6 +179,71 @@ test('OpenAPI analyzer tests declared secured GET endpoints without the sign-in 
   assert.match(result.runs['ishastra-openapi'].detail, /1 of 1 tested secured GET endpoint/);
   assert.equal(seen.find((c) => c.path === '/users')?.auth, null, 'the access-control probe is anonymous');
   assert.ok(!seen.some((c) => c.path === '/public'), 'an endpoint documented as public is not probed');
+});
+
+test('OpenAPI analyzer says when a secured endpoint gave no usable answer', async () => {
+  const spec = JSON.stringify({ openapi: '3.0.0', security: [{ key: [] }], paths: { '/users': { get: {} } } });
+  const { fetchFn } = mockFetch({ '/': { body: 'home' }, '/openapi.json': { body: spec }, '/users': { status: 503, body: 'down' } });
+  const { runs } = await runAdapterScan('api', 'https://example.com/', ['ishastra-openapi'], ADAPTER_LIST, { dnsLookup: PUBLIC_DNS, fetch: fetchFn });
+  assert.equal(runs['ishastra-openapi'].state, 'incomplete');
+  assert.match(runs['ishastra-openapi'].detail, /HTTP 503/);
+});
+
+test('OpenAPI analyzer finds the address of an endpoint with a space again', async () => {
+  const spec = JSON.stringify({ openapi: '3.0.0', security: [{ key: [] }], paths: { '/user list': { get: {} } } });
+  const { fetchFn } = mockFetch({ '/': { body: 'home' }, '/openapi.json': { body: spec }, '/user%20list': { body: '{"id":1}', headers: { 'content-type': 'application/json' } } });
+  const { findings } = await runAdapterScan('api', 'https://example.com/', ['ishastra-openapi'], ADAPTER_LIST, { dnsLookup: PUBLIC_DNS, fetch: fetchFn });
+  const open = findings.find((f) => f.cwe === 'CWE-306');
+  assert.deepEqual(placesOf(open).map((place) => place.url), ['https://example.com/user%20list']);
+});
+
+test('OpenAPI analyzer accepts an earlier open endpoint once the document calls it public', async () => {
+  const spec = JSON.stringify({ openapi: '3.0.0', security: [{ key: [] }], paths: { '/users/{id}': { get: { security: [] } } } });
+  const { fetchFn } = mockFetch({ '/': { body: 'home' }, '/openapi.json': { body: spec }, '/users/1': { body: '{"id":1}', headers: { 'content-type': 'application/json' } } });
+  const { runs, findings } = await runAdapterScan('api', 'https://example.com/', ['ishastra-openapi'], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS, fetch: fetchFn, revisit: [{ check: 'ishastra-openapi', url: 'https://example.com/users/1' }],
+  });
+  assert.equal(runs['ishastra-openapi'].state, 'ok');
+  assert.deepEqual(findings.filter((f) => f.title.includes('/users')), []);
+});
+
+test('sign-in headers stay with the target: not on another host, port or an unencrypted address', async () => {
+  const visit = async (from, to) => {
+    const sent = {};
+    await guardHttpGet(from, {
+      dnsLookup: PUBLIC_DNS,
+      followRedirects: true,
+      headers: { Cookie: 'sid=1', 'X-Api-Key': 'k' },
+      fetch: async (url, { headers }) => {
+        sent[url] = ['Cookie', 'X-Api-Key'].filter((name) => new Headers(headers).has(name)).length;
+        return url === from ? new Response('', { status: 302, headers: { location: to } }) : new Response('ok');
+      },
+    });
+    assert.equal(sent[from], 2);
+    return sent[to];
+  };
+  assert.equal(await visit('https://example.com/', 'https://example.com/home'), 2, 'same site');
+  assert.equal(await visit('http://example.com/', 'https://example.com/'), 2, 'upgrade to HTTPS');
+  assert.equal(await visit('https://example.com/', 'http://example.com/'), 0, 'downgrade to HTTP');
+  assert.equal(await visit('https://example.com/', 'https://www.example.com/'), 0, 'another host');
+  assert.equal(await visit('https://example.com/', 'https://example.com:8443/'), 0, 'another port');
+  assert.equal(await visit('http://example.com/', 'https://example.com:8443/'), 0, 'upgrade to HTTPS on another port');
+});
+
+test('a check keeps its own test header after a redirect to another host, where the sign-in ends', async () => {
+  const cookies = [];
+  const { findings } = await runAdapterScan('web-deep', 'https://example.com/', ['ishastra-dynamic-validation'], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS,
+    headers: { Cookie: 'sid=1' },
+    fetch: async (url, { headers }) => {
+      const sent = new Headers(headers);
+      if (new URL(url).hostname === 'example.com') return new Response('', { status: 301, headers: { location: 'https://www.example.com/' } });
+      cookies.push(sent.get('cookie'));
+      return new Response('home', { headers: { 'access-control-allow-origin': sent.get('origin') ?? '' } });
+    },
+  });
+  assert.ok(findings.some((f) => f.title === 'Arbitrary CORS Origin Reflection'));
+  assert.deepEqual(cookies.filter(Boolean), []);
 });
 
 test('Safe HTTP GET follows a safe redirect and re-checks every hop against scope', async () => {
@@ -718,7 +783,7 @@ test('what a scanner did not see for certain is never counted as checked', async
 });
 
 test('a public folder is found again when nothing links to it any more', async () => {
-  const listing = 'http://app.test/files/';
+  const listing = { check: 'ishastra-crawl', url: 'http://app.test/files/' };
   const pages = { '/': { body: '<a href="/files/">files</a>' }, '/files/': { body: '<title>Index of /files</title>' } };
   const crawl = (routes, opts) => runWith('ishastra-crawl', 'http://app.test/', { fetch: mockFetch(routes).fetchFn, ...opts });
   const listings = ({ findings }) => findings.filter((f) => f.title === 'Directory Listing Enabled').length;
@@ -729,8 +794,17 @@ test('a public folder is found again when nothing links to it any more', async (
   const closed = await crawl({ '/': { body: 'no link' } }, { revisit: [listing] });
   assert.deepEqual([listings(closed), closed.runs['ishastra-crawl'].state], [0, 'ok']);
   const scopeDoc = { include: ['app.test'], allowed_ports: [80] };
-  const outside = await crawl(unlinked, { revisit: ['http://other.test/files/'], scopeDoc });
+  const outside = await crawl(unlinked, { revisit: [{ ...listing, url: 'http://other.test/files/' }], scopeDoc });
   assert.equal(outside.runs['ishastra-crawl'].state, 'incomplete', 'not allowed to look is not fixed');
+});
+
+test('an earlier script with a secret that may no longer be visited is not counted as checked', async () => {
+  const { runs } = await runWith('ishastra-secrets', 'http://app.test/', {
+    fetch: mockFetch({ '/': { body: 'home' } }).fetchFn,
+    scopeDoc: { include: ['app.test'], allowed_ports: [80] },
+    revisit: [{ check: 'ishastra-secrets', url: 'http://other.test/app.js' }],
+  });
+  assert.equal(runs['ishastra-secrets'].state, 'incomplete');
 });
 
 test('no answer of a target can make a check slow', async () => {

@@ -115,7 +115,7 @@ External scanners run as separate programs and get a filtering proxy that applie
 
 Fifteen built-in checks look at the target from outside. They do not change data on the target.
 
-For grey-box testing, an assessment can carry sign-in headers, for example `Cookie` or `Authorization`. IshAstra's own checks then see pages behind a login. Send them as `auth_headers`, a JSON object, to `POST /api/assess`, or enter them under **New Assessment** in the dashboard. IshAstra stores them encrypted, never shows them again, and uses them again for **Check the fix**. External scanners do not use them.
+For grey-box testing, an assessment can carry sign-in headers, for example `Cookie` or `Authorization`. IshAstra's own checks then see pages behind a login. Send them as `auth_headers`, a JSON object, to `POST /api/assess`, or enter them under **New Assessment** in the dashboard. IshAstra stores them encrypted, never shows them again, and uses them again for **Check the fix**. They go only to the host and port of the target, and never from HTTPS to HTTP: if the target redirects to another host, start the assessment with that address. Links that look like sign-out or delete are opened without them. External scanners do not use them.
 
 | Check | What it looks at |
 |---|---|

@@ -330,7 +330,7 @@ test('Network #5: external tools send only approved methods, also to an HTTPS ho
     assert.deepEqual(seen, [...odd, ...odd].map((address) => `GET app.test:${port} ${address}`));
 
     const readOnly = await scan(['GET', 'HEAD'], send('GET'));
-    assert.equal(readOnly.run.state, 'blocked');
+    assert.equal(readOnly.run.state, 'skipped');
     assert.equal(readOnly.answer, undefined, 'a program that also sends POST does not start');
   }
 });

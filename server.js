@@ -22,7 +22,7 @@ import {
   isOpenFinding,
   recordFinding,
 } from './lib/findings.js';
-import { createScanLookup, readAuthHeaders, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
+import { createScanLookup, mayCarrySignIn, readAuthHeaders, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { accessLogMiddleware, createLogger, installConsoleLogger, logSettings } from './lib/logger.js';
 import { createMetrics, metricsToken } from './lib/metrics.js';
@@ -45,7 +45,7 @@ import { registerApprovalRoutes } from './routes/approvals.js';
 import { registerImportRoutes } from './routes/imports.js';
 import { registerOpsRoutes } from './routes/ops.js';
 import { registerRegulatoryRoutes } from './routes/regulatory_controls.js';
-import { runAdapterScan } from './lib/scanner.js';
+import { placesOf, runAdapterScan } from './lib/scanner.js';
 import { formatBikramSambat } from './public/js/bikram_sambat.js';
 import {
   canonicalJson,
@@ -998,16 +998,24 @@ function buildAssessmentFindings(jobId, tenantId, target, probeResult = null, sc
 
 const PORT_CHECKS = ['ishastra-tcp', 'nmap'];
 
-function findFixed({ tenant_id: tenantId, target, profile, http_probe: probe, coverage, findings: seen, retest_of: retestOf }) {
+const needsDecision = (f, retestOf) => f.fingerprint === retestOf || !(f.fix || ['false_positive', 'risk_accepted'].includes(f.status));
+
+// Session ids and random values in a redirect change with each visit; the page does not.
+function pageOf(url) {
+  const { origin, pathname, searchParams } = new URL(url);
+  return `${origin}${pathname.replace(/;[^/]*/g, '')}?${[...searchParams.keys()].sort()}`;
+}
+
+function findFixed({ tenant_id: tenantId, target, profile, http_probe: probe, coverage, findings: seen, retest_of: retestOf, authenticated }) {
   const stillThere = new Set(seen.map((f) => f.fingerprint));
-  const ranOk = (id) => coverage.adapters.some((run) => run.adapter === id && run.state === 'ok');
+  const ranOk = (id) => coverage.adapters.some((run) => run.adapter === id && (run.state === 'ok' || run.capped));
   return findingsOfTarget(tenantId, target).filter((f) => {
-    if (stillThere.has(f.fingerprint)) return false;
-    const settled = f.fix || ['false_positive', 'risk_accepted'].includes(f.status);
-    if (settled && f.fingerprint !== retestOf) return false;
+    if (stillThere.has(f.fingerprint) || !needsDecision(f, retestOf)) return false;
     const before = jobs.get(f.job_id);
-    const sameAnswer = Number.isInteger(probe?.status_code) && probe.status_code === before?.http_probe?.status_code
-      && [undefined, probe.unknown_page_status].includes(before.http_probe.unknown_page_status);
+    const was = before?.http_probe;
+    const sameAnswer = Number.isInteger(probe?.status_code) && probe.status_code === was?.status_code
+      && ['unknown_page_status', 'login_form'].every((key) => [undefined, probe[key]].includes(was[key]))
+      && pageOf(probe.target) === pageOf(was.target) && Boolean(before.authenticated) === authenticated;
     if (!before || !(sameAnswer || PORT_CHECKS.includes(f.check))) return false;
     return f.check ? ranOk(f.check) : before.profile === profile && coverage.adapters.every((run) => run.state === 'ok');
   });
@@ -1030,10 +1038,11 @@ function recordFixes(job, auditHash) {
 }
 
 function describeRetest({ retest_of: fingerprint, fixed, findings: seen, http_probe: probe }) {
-  const { title, check } = findings.get(fingerprint) ?? {};
+  const { title, check, job_id: foundBy } = findings.get(fingerprint) ?? {};
+  const signInHint = jobs.get(foundBy)?.authenticated ? ' It was found with a sign-in. If that has expired, start a new assessment with fresh sign-in headers.' : '';
   if (fixed.some((f) => f.fingerprint === fingerprint)) return `Fixed: "${title}" was not found again.`;
   if (seen.some((f) => f.fingerprint === fingerprint)) return `Still there: "${title}" was found again.`;
-  return `Not decided: "${title}" was not found, but ${check ?? 'a check'} did not run in full or the target answers differently than before (${probe?.status_code ? `HTTP ${probe.status_code}, and ${probe.unknown_page_status ? `HTTP ${probe.unknown_page_status}` : 'no answer'} for a page that does not exist` : 'no answer'}).`;
+  return `Not decided: "${title}" was not found, but ${check ?? 'a check'} did not run in full or the target answers differently than before (${probe?.status_code ? `HTTP ${probe.status_code} at ${probe.target}, and ${probe.unknown_page_status ? `HTTP ${probe.unknown_page_status}` : 'no answer'} for a page that does not exist` : 'no answer'}).${signInHint}`;
 }
 
 function findAsset(tenantId, target) {
@@ -1214,10 +1223,11 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   let httpProbe = null;
   let scan = { runs: {}, findings: [] };
   const authHeaders = openScanAuth(existing.auth_sealed, tenantId);
-  const authOpts = authHeaders ? { headers: authHeaders } : {};
+  const authOpts = authHeaders ? { headers: authHeaders, signInTarget: targetClean } : {};
   if (!signal.aborted && adapterIds.includes('ishastra-http') && validateExternalUrl(targetClean, { allowLoopback }).valid) {
     httpProbe = await runSafeHeaderProbe(targetClean, {
       timeoutMs: 8000,
+      maxBytes: 65_536,
       allowLoopback,
       scopeDoc,
       followRedirects: true,
@@ -1230,6 +1240,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     const unknown = await runSafeHttpGet(new URL(`/${crypto.randomUUID()}`, httpProbe.target).href, { timeoutMs: 5000, maxBytes: 4096, allowLoopback, scopeDoc, signal, dnsLookup, ...authOpts });
     httpProbe.unknown_page_status = unknown.ok ? unknown.status : null;
   }
+  const signInSent = Boolean(authHeaders) && (!httpProbe || mayCarrySignIn(targetClean, httpProbe.target));
   if (httpProbe?.mode === 'challenge_blocked') {
     for (const adapterId of adapterIds) {
       if (adapterId === 'ishastra-http') continue;
@@ -1240,10 +1251,10 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
       };
     }
   } else if (!signal.aborted) {
+    const isSameSignIn = (f) => Boolean(jobs.get(f.job_id)?.authenticated) === signInSent;
     const revisit = findingsOfTarget(tenantId, targetClean)
-      .filter((f) => f.check === 'ishastra-crawl' && f.cwe === 'CWE-548')
-      .flatMap((f) => f.evidence.match(/https?:\/\/[^\s,]+/g) ?? [])
-      .map((link) => link.replace(/\.$/, ''));
+      .filter((f) => f.check === 'ishastra-crawl' || (needsDecision(f, existing.retest_of) && isSameSignIn(f)))
+      .flatMap(placesOf);
     scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, { scopeDoc, allowLoopback, onBlocked, signal, dnsLookup, revisit, ...authOpts });
   }
 
@@ -1263,6 +1274,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     ...runningJob,
     state: finalState,
     clean: false,
+    authenticated: signInSent,
     verdict: wasCancelled
       ? (signal.reason?.message || latest.verdict)
       : challengeBlocked
@@ -1282,6 +1294,9 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   };
   job.fixed = wasCancelled ? [] : findFixed(job).map(({ fingerprint, title }) => ({ fingerprint, title }));
   if (job.fixed.length) job.verdict += ` ${job.fixed.length} earlier finding(s) fixed.`;
+  if (authHeaders && !signInSent && !wasCancelled) {
+    job.verdict += ` The target redirects to another address, so the sign-in headers were not sent to ${new URL(httpProbe.target).origin}. To check that address with a sign-in, start an assessment for it.`;
+  }
   if (job.retest_of && !wasCancelled) job.verdict = `${describeRetest(job)} ${job.verdict}`;
 
   if (!wasCancelled) {

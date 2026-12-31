@@ -95,5 +95,9 @@ jobs:
           npm run lint
           for script in scripts/*.sh examples/*.sh; do bash -n "$script"; done
           npm run test:coverage | tee test.log
-          grep -Eq '^(#|ℹ) skipped 0$' test.log || { echo "::error::Some tests were skipped. Search the log for SKIP."; exit 1; }
+          # Node counts "skipped 0" when a whole group of tests is skipped, so the log is searched too.
+          if ! grep -Eq '^(#|ℹ) skipped 0$' test.log || grep -Eq '^ *﹣|# SKIP' test.log; then
+            echo "::error::Some tests were skipped. Search the log for SKIP or ﹣."
+            exit 1
+          fi
 

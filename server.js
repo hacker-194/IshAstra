@@ -22,7 +22,8 @@ import {
   isOpenFinding,
   recordFinding,
 } from './lib/findings.js';
-import { createScanLookup, mayCarrySignIn, pauseBudgetMs, readAuthHeaders, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
+import { createScanLookup, mayCarrySignIn, pauseBudgetMs, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
+import { readSignIns } from './lib/request_fields.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { accessLogMiddleware, createLogger, installConsoleLogger, logSettings } from './lib/logger.js';
 import { createMetrics, metricsToken } from './lib/metrics.js';
@@ -58,12 +59,15 @@ import { createRateLimiter } from './lib/rate_limit.js';
 import { createSignIn, isActiveTenant } from './lib/sign_in.js';
 import {
   ADAPTER_LIST,
-  PROFILE_TIME_BUDGETS,
+  DEFAULT_PROFILE,
   PROFILES,
   SLA_DAYS,
   buildSarifReport,
+  checksOf,
+  describeUntested,
   evaluateAdapterRuns,
   findingsFromProbe,
+  timeBudgetOf,
 } from './lib/adapters.js';
 import {
   PERMISSIONS,
@@ -158,7 +162,7 @@ function openScanAuth(sealed, tenantId) {
     return null;
   }
 }
-function redactJob({ auth_sealed: _sealed, ...job }) {
+function redactJob({ auth_sealed: _sealed, second_auth_sealed: _secondSealed, ...job }) {
   return job;
 }
 
@@ -314,7 +318,7 @@ const SCHEDULE_SECONDS = { hourly: 3600, daily: 86400, weekly: 604800 };
 const scheduleSettings = {
   enabled: false,
   frequency: 'daily',
-  profile: 'quick-evidence',
+  profile: DEFAULT_PROFILE,
   last_run_at: null,
   next_run_at: null,
   last_summary: null,
@@ -1095,8 +1099,8 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   const tenantId = existing.tenant_id || DEFAULT_TENANT_ID;
   const targetClean = existing.target;
   const allowLoopback = isLoopbackAllowed(new URL(targetClean).hostname);
-  const profile = existing.profile || 'quick-evidence';
-  const adapterIds = PROFILES[profile] || PROFILES['quick-evidence'];
+  const profile = existing.profile || DEFAULT_PROFILE;
+  const adapterIds = checksOf(profile, existing.second_auth_sealed);
 
   const runningJob = {
     ...existing,
@@ -1122,7 +1126,8 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   let httpProbe = null;
   let scan = { runs: {}, findings: [] };
   const authHeaders = openScanAuth(existing.auth_sealed, tenantId);
-  const authOpts = authHeaders ? { headers: authHeaders, signInTarget: targetClean } : {};
+  const secondHeaders = openScanAuth(existing.second_auth_sealed, tenantId);
+  const authOpts = authHeaders ? { headers: authHeaders, secondHeaders, signInTarget: targetClean } : {};
   let httpRequests = 0;
   const onRequest = () => { httpRequests += 1; };
   if (!signal.aborted && adapterIds.includes('ishastra-http') && validateExternalUrl(targetClean, { allowLoopback }).valid) {
@@ -1200,7 +1205,7 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   if (authHeaders && !signInSent && !wasCancelled) {
     job.verdict += ` The target redirects to another address, so the sign-in headers were not sent to ${new URL(httpProbe.target).origin}. To check that address with a sign-in, start an assessment for it.`;
   }
-  if (job.retest_of && !wasCancelled) job.verdict = `${describeRetest(job)} ${job.verdict}`;
+  if (!wasCancelled) job.verdict = job.retest_of ? `${describeRetest(job)} ${job.verdict}` : `${job.verdict}${describeUntested(profile)}`;
 
   if (!wasCancelled) {
     const existing = findAsset(tenantId, targetClean);
@@ -1265,13 +1270,14 @@ function runAssessmentInBackground(options) {
 
 async function executeAssessmentCore({
   target,
-  profile = 'quick-evidence',
+  profile = DEFAULT_PROFILE,
   tenant,
   policyId = null,
   trigger = 'manual',
   asyncMode = false,
   retestOf = null,
-  authHeaders: rawAuthHeaders = null,
+  authHeaders: rawAuthHeaders,
+  secondAuthHeaders: rawSecondHeaders,
   isPlatformAdmin = false,
 }) {
   const tenantId = tenant?.tenant_id || DEFAULT_TENANT_ID;
@@ -1289,14 +1295,10 @@ async function executeAssessmentCore({
     await commitWorkspaceChanges();
     throw httpError(403, auth.reason, auth.code);
   }
-  let authHeaders = null;
-  if (rawAuthHeaders !== null && rawAuthHeaders !== undefined) {
-    const parsed = readAuthHeaders(rawAuthHeaders);
-    if (parsed?.error) throw httpError(400, parsed.error);
-    authHeaders = parsed?.headers ?? null;
-  } else if (retestOf) {
+  let { authHeaders, secondHeaders } = readSignIns(rawAuthHeaders, rawSecondHeaders);
+  if (retestOf && !authHeaders) {
     const original = jobs.get(findings.get(retestOf)?.job_id);
-    authHeaders = openScanAuth(original?.auth_sealed, original?.tenant_id || tenantId);
+    [authHeaders, secondHeaders] = [original?.auth_sealed, original?.second_auth_sealed].map((sealed) => openScanAuth(sealed, original?.tenant_id || tenantId));
   }
 
   const isOwn = (scan) => scan.tenantId === tenantId;
@@ -1325,7 +1327,7 @@ async function executeAssessmentCore({
 
   const policyName = policyId || getTenantScope({ tenant: { tenant_id: tenantId } }).source;
   const id = `job_${crypto.randomBytes(6).toString('hex')}`;
-  const adapterIds = PROFILES[profile];
+  const adapterIds = checksOf(profile, secondHeaders);
 
   const reserved = { tenantId, target: targetClean };
   startingScans.add(reserved);
@@ -1339,6 +1341,7 @@ async function executeAssessmentCore({
       policy: policyName,
       trigger,
       authenticated: Boolean(authHeaders),
+      two_accounts: Boolean(secondHeaders),
       actor: tenantId,
       tenant_id: tenantId,
     });
@@ -1354,7 +1357,7 @@ async function executeAssessmentCore({
     tenant_id: tenantId,
     target: targetClean,
     profile,
-    time_budget_s: (PROFILE_TIME_BUDGETS[profile] || 30) + adapterIds.length * pauseBudgetMs() / 1000,
+    time_budget_s: timeBudgetOf(adapterIds) + adapterIds.length * pauseBudgetMs() / 1000,
     policy: policyName,
     policy_id: policyId || null,
     state: 'queued',
@@ -1365,6 +1368,7 @@ async function executeAssessmentCore({
     retest_of: retestOf,
     authenticated: Boolean(authHeaders),
     auth_sealed: authHeaders ? sealScanAuth(authHeaders, tenantId) : null,
+    second_auth_sealed: secondHeaders ? sealScanAuth(secondHeaders, tenantId) : null,
     scope_snapshot: auth.scopeDoc,
     verdict: 'Waiting to start.',
     http_probe: null,
@@ -1494,7 +1498,7 @@ async function scanScheduledTargets() {
     try {
       const { job } = await executeAssessmentCore({
         target,
-        profile: scheduleSettings.profile || 'quick-evidence',
+        profile: scheduleSettings.profile || DEFAULT_PROFILE,
         tenant: adminTenant,
         trigger: 'scheduled',
       });

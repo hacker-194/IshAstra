@@ -37,7 +37,7 @@ export const TOOL_REQUESTS = {
     path: '/api/assess',
     body: {
       target: required(args.target, 'target'),
-      profile: args.profile || 'quick-evidence',
+      ...(args.profile ? { profile: args.profile } : {}),
       ...(args.policy_id ? { policy_id: args.policy_id } : {}),
       async: args.async === true,
     },

@@ -997,13 +997,14 @@
         <div class="form-group">
           <label for="assess-profile" class="form-label">Profile and time limit</label>
           <select class="select" id="assess-profile">
-            <option value="quick-evidence">Quick evidence: headers, exposed files (up to 40 s)</option>
+            <option value="full">Full: all web and API checks of IshAstra (up to 410 s)</option>
+            <option value="quick-evidence">Quick look: only headers and exposed files, no XSS, SQL or access tests (up to 40 s)</option>
             <option value="web-crawl">Web with crawl (up to 120 s)</option>
             <option value="web-deep">Web deep, external tools (up to 1140 s)</option>
             <option value="web-full">Web full, all external tools (up to 1260 s)</option>
             <option value="api">API (up to 70 s)</option>
-            <option value="api-deep">API deep (up to 345 s)</option>
-            <option value="api-full">API full, all external tools (up to 1365 s)</option>
+            <option value="api-deep">API deep (up to 380 s)</option>
+            <option value="api-full">API full, all external tools (up to 1400 s)</option>
             <option value="mobile">Mobile: security headers, app link files, OpenAPI (up to 60 s)</option>
             <option value="cloud-config">Cloud: security headers, exposed configuration (up to 90 s)</option>
             <option value="ports">TCP ports (up to 70 s)</option>
@@ -1014,6 +1015,11 @@
           <label for="assess-auth-headers" class="form-label">Sign-in headers (optional)</label>
           <textarea class="textarea textarea-mono" id="assess-auth-headers" rows="2" placeholder='{"Cookie": "session=..."}' aria-describedby="assess-auth-headers-hint"></textarea>
           <p id="assess-auth-headers-hint" class="form-hint">A JSON object, for pages behind a login. Sent with IshAstra's own checks. Stored encrypted and not shown again.</p>
+        </div>
+        <div class="form-group">
+          <label for="assess-second-auth-headers" class="form-label">Sign-in headers of a second account (optional)</label>
+          <textarea class="textarea textarea-mono" id="assess-second-auth-headers" rows="2" placeholder='{"Cookie": "session=..."}' aria-describedby="assess-second-auth-headers-hint"></textarea>
+          <p id="assess-second-auth-headers-hint" class="form-hint">IshAstra then checks whether this account can read records of the first one. Use two ordinary test accounts that must not see each other's data. The first one needs some data of its own.</p>
         </div>
         <p class="form-error" role="alert"></p>
       </div>
@@ -1302,7 +1308,8 @@
           <div class="form-group">
             <label for="sched-profile" class="form-label">Profile and time limit per target</label>
             <select class="select" id="sched-profile">
-              <option value="quick-evidence">Quick evidence (up to 40 s)</option>
+              <option value="full">Full: all web and API checks (up to 410 s)</option>
+              <option value="quick-evidence">Quick look: only headers and exposed files (up to 40 s)</option>
               <option value="web-crawl">Web with crawl (up to 120 s)</option>
               <option value="web-deep">Web deep (up to 1140 s)</option>
               <option value="api">API (up to 70 s)</option>

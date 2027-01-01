@@ -120,6 +120,40 @@ test('Authz differential checks anonymous access even when sign-in headers are s
   assert.ok(seen.filter((c) => c.path !== '/').every((c) => !c.hasAuth), 'access-control probes carry no sign-in header');
 });
 
+test('The access check also tries addresses from pages, scripts and the OpenAPI document', async () => {
+  const json = { 'content-type': 'application/json' };
+  const spec = { openapi: '3.0.0', paths: { '/v2/customers': { get: {} }, '/v2/users': { get: { security: [] } } } };
+  const site = {
+    '/': ['<a href="/shop/admin/export">x</a><a href="/shop/admin/users/5/delete">x</a><script src="/app.js"></script>', { 'content-type': 'text/html' }],
+    '/app.js': ['fetch("/backoffice/orders"); fetch("/locales/account.json"); fetch("/shop/news")', { 'content-type': 'text/javascript' }],
+    '/openapi.json': [JSON.stringify(spec), json],
+  };
+  const open = ['/api/admin/users', '/shop/admin/export', '/backoffice/orders', '/v2/customers', '/v2/users', '/locales/account.json', '/shop/news', '/shop/admin/users/5/delete'];
+  for (const [i, path] of open.entries()) site[path] = [`{"rows":[${i}]}`, json];
+  const scan = async (ids, { site: pages = site, revisit = [] } = {}) => {
+    const calls = [];
+    const { findings, runs } = await runAdapterScan('full', 'https://example.com/', ids, ADAPTER_LIST, {
+      dnsLookup: PUBLIC_DNS,
+      revisit,
+      fetch: async (url) => {
+        const { pathname } = new URL(url);
+        calls.push(pathname);
+        const [body, headers] = pages[pathname] ?? [null, {}];
+        return new Response(body ?? 'not found', { status: body === null ? 404 : 200, headers });
+      },
+    });
+    return { calls, run: runs['ishastra-authz'], findings: findings.filter((f) => f.check === 'ishastra-authz') };
+  };
+  const all = await scan(['ishastra-crawl', 'ishastra-openapi', 'ishastra-authz']);
+  const found = all.findings.map((f) => f.title.match(/\((.*)\)/)[1]).sort();
+  assert.deepEqual(found, ['/api/admin/users', '/backoffice/orders', '/shop/admin/export', '/v2/customers'], 'not files, pages without a telling name, or what the document declares as public');
+  assert.deepEqual((await scan(['ishastra-authz'])).findings.map((f) => f.title.match(/\((.*)\)/)[1]), ['/api/admin/users'], 'without the other checks only the usual places');
+
+  const unlinked = { ...site, '/app.js': ['', {}] };
+  const revisit = all.findings.flatMap(placesOf);
+  assert.ok((await scan(['ishastra-crawl', 'ishastra-authz'], { site: unlinked, revisit })).findings.some((f) => f.title.includes('/backoffice/orders')), 'a later scan looks again although no link leads there any more');
+});
+
 test('GraphQL check reports enabled introspection and stays behind a POST approval', async () => {
   const makeFetch = (introspection) => async (url, init = {}) => {
     const path = new URL(url).pathname;
@@ -629,6 +663,7 @@ test('Harmless answers are not reported', async () => {
     'metrics-like text for every path': ['ishastra-cloud-config', () => [200, '# HELP nothing\n']],
     'a single page app': ['ishastra-mobile', () => [200, '<!doctype html><title>App</title>', html]],
     'the same JSON for every path': ['ishastra-authz', () => [200, '{"status":"running"}', json]],
+    'the same JSON for every address of an API': ['ishastra-authz', ({ pathname }) => (pathname.startsWith('/api/') ? [200, '{"status":"running"}', json] : [404])],
     'JSON that asks for a login': ['ishastra-authz', ({ pathname }) => (pathname === '/api/admin' ? [200, '{"error":"authentication required"}', json] : [404])],
     'a home page that links to /admin': ['ishastra-authz', ({ pathname }) => (pathname === '/admin' ? [403] : pathname === '/' ? [200, '<a href="/admin">', html] : [404])],
     'a redirect to the own login page': ['ishastra-ssrf-oob', ({ searchParams }) => (searchParams.has('next') ? [302, '', { location: `/login?next=${encodeURIComponent(searchParams.get('next'))}` }] : [200, 'home', html])],
@@ -664,6 +699,24 @@ test('Real problems are still reported', async () => {
   assert.deepEqual(crawl.titles, ['Directory Listing Enabled'], 'one finding for the whole target, and none that another check reports already');
   const listingFinding = crawl.findings.find((f) => f.title === 'Directory Listing Enabled');
   assert.match(listingFinding.evidence, /example\.com\/, .*\/a\/, .*\/b\//);
+});
+
+test('Redirect parameters of links are tested, and looked at again after the link is gone', async () => {
+  const site = (link) => ({ pathname, searchParams }) => (pathname === '/go'
+    ? [302, '', { location: searchParams.get('url') ?? '/' }] : [200, link, { 'content-type': 'text/html' }]);
+  const { findings } = await check('ishastra-ssrf-oob', site('<a href="/go?url=/a&amp;token=0123456789abcdef">a</a><a href="/remove?url=/a">b</a>'));
+  const redirect = findings.find((f) => f.title === 'Unvalidated Open Redirect via "url" Parameter');
+  assert.ok(redirect && !redirect.evidence.includes('0123456789abcdef'));
+
+  const again = async (app, evidence) => runAdapterScan('full', 'https://example.com/', ['ishastra-ssrf-oob'], ADAPTER_LIST, {
+    dnsLookup: PUBLIC_DNS,
+    revisit: placesOf({ check: 'ishastra-ssrf-oob', evidence }),
+    fetch: async (url) => { const [status, body, headers] = app(new URL(url)); return new Response(body, { status, headers }); },
+  });
+  const hidden = await again(site('no links'), redirect.evidence);
+  assert.equal(hidden.runs['ishastra-ssrf-oob'].state, 'incomplete', 'the address had a secret that is not stored, so nothing is decided');
+  const known = await again(site('no links'), redirect.evidence.replace(/\?token=\S+/, ''));
+  assert.ok(known.findings.some((f) => f.title.includes('"url"')));
 });
 
 test('External scanners: a result is only what the program really found', async () => {

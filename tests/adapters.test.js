@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ADAPTER_LIST,
+  DEFAULT_PROFILE,
   PROFILE_TIME_BUDGETS,
   PROFILES,
   buildCiSummary,
   buildSarifReport,
+  checksOf,
+  describeUntested,
   evaluateAdapterRuns,
   evaluateCiGate,
   findingsFromProbe,
@@ -20,6 +23,22 @@ test('Every declared profile maps strictly to registered adapters with explicit 
       assert.ok(registered.has(adapterId), `Profile ${profile} references unknown adapter ${adapterId}`);
     }
   }
+});
+
+test('The default profile runs every built-in web and API check, and a smaller one says what it leaves out', () => {
+  const builtIn = ADAPTER_LIST.filter((a) => a.kind === 'builtin').map((a) => a.id);
+  const onlyElsewhere = ['ishastra-mobile', 'ishastra-tcp', 'ishastra-account-access'];
+  assert.deepEqual(PROFILES[DEFAULT_PROFILE].toSorted(), builtIn.filter((id) => !onlyElsewhere.includes(id)).sort());
+  for (const id of ['ishastra-authz', 'ishastra-account-access']) {
+    const order = checksOf(DEFAULT_PROFILE, true);
+    assert.ok(order.indexOf(id) > order.indexOf('ishastra-crawl') && order.indexOf(id) > order.indexOf('ishastra-openapi'), `${id} uses the addresses that both find`);
+  }
+  assert.ok(['api-deep', 'api-full'].every((profile) => PROFILES[profile].includes('ishastra-secrets')));
+
+  assert.equal(describeUntested(DEFAULT_PROFILE), '');
+  assert.match(describeUntested('quick-evidence'), /Not tested .*XSS and SQL injection.*access control/);
+  const passed = { state: 'completed', findings: [], coverage: { ok: 2, total: 2, adapters: [] }, profile: 'quick-evidence' };
+  assert.match(evaluateCiGate(passed).reason, /Not tested .*injection/);
 });
 
 test('evaluateAdapterRuns reports unavailable adapters honestly and never fakes clean runs or timings', () => {

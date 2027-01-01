@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.."
 export ISHASTRA_IMAGE="${1:?Usage: scripts/test-image.sh <image>}"
 export COMPOSE_PROJECT_NAME=ishastra-image-test
 export ISHASTRA_ALLOWED_DOMAINS=example.com ISHASTRA_EXTERNAL_SCANNERS=1 ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE=1
+# The defaults need a person with a second factor and a customer approval, which this test does not have.
+export ISHASTRA_REQUIRE_MFA=0 ISHASTRA_REQUIRE_APPROVAL=0
 for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHASTRA_PASSPORT_SECRET SQL_PASSWORD; do
   export "$name=$(openssl rand -hex 32)"
 done

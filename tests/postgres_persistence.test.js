@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,11 +18,25 @@ const run = (args, env) => new Promise((resolve) => {
   execFile(process.execPath, args, { env: { ...process.env, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '', ...env } }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, output: stdout + stderr }));
 });
 
+// Never spawnSync for a program that uses the database: it also stops the other test, and PostgreSQL
+// does not drop a database while a connection of that test is half open.
+const scripts = (folder, env) => (name, ...args) => new Promise((resolve) => {
+  execFile('bash', [path.join(folder, 'scripts', name), ...args], { env }, (error, stdout, stderr) => resolve({ status: error?.code ?? 0, stdout, stderr }));
+});
+
 async function createScratchDatabase(t, { migrated = true, roles = [] } = {}) {
   const url = new URL(databaseUrl);
   const name = `ishastra_test_${crypto.randomBytes(4).toString('hex')}`;
   const admin = new Client({ connectionString: databaseUrl });
   await admin.connect();
+  url.pathname = `/${name}`;
+  const db = new Client({ connectionString: url.href });
+  t.after(async () => {
+    await db.end();
+    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    for (const role of [`app_${name}`, ...roles]) await admin.query(`DROP ROLE IF EXISTS ${role}`);
+    await admin.end();
+  });
   await admin.query(`CREATE DATABASE ${name}`);
   for (const role of roles) await admin.query(`CREATE ROLE ${role}`);
   const env = {
@@ -32,16 +46,11 @@ async function createScratchDatabase(t, { migrated = true, roles = [] } = {}) {
     SQL_USER: decodeURIComponent(url.username),
     SQL_PASSWORD: decodeURIComponent(url.password),
   };
-  if (migrated) execFileSync(process.execPath, ['scripts/migrate.mjs'], { env: { ...process.env, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '', ...env } });
-  url.pathname = `/${name}`;
-  const db = new Client({ connectionString: url.href });
+  if (migrated) {
+    const { code, output } = await run(['scripts/migrate.mjs'], env);
+    assert.equal(code, 0, output);
+  }
   await db.connect();
-  t.after(async () => {
-    await db.end();
-    await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
-    for (const role of [`app_${name}`, ...roles]) await admin.query(`DROP ROLE IF EXISTS ${role}`);
-    await admin.end();
-  });
   return { env, db };
 }
 
@@ -163,7 +172,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     cpSync('scripts', path.join(project, 'scripts'), { recursive: true });
     writeFileSync(path.join(project, '.env'), Object.entries({ ...env, SQL_PASSWORD: `'${env.SQL_PASSWORD}'`, BACKUP_RETENTION_DAYS: '14 # days' }).map(([k, v]) => `${k}=${v}\n`).join(''));
     const { PATH } = process.env;
-    const script = (name, ...args) => spawnSync('bash', [path.join(project, 'scripts', name), ...args], { env: { PATH }, encoding: 'utf8' });
+    const script = scripts(project, { PATH });
 
     const dir = path.join(project, 'backups');
     const names = { old: 'ishastra-backup-20200101T000000Z.dump', olderName: 'ishastra-20200101T000000Z.dump', mine: 'ishastra-before-upgrade.dump', today: 'ishastra-backup-20991231T000000Z.dump' };
@@ -173,25 +182,25 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
       utimesSync(path.join(dir, name), new Date(0), new Date(0));
     }
     const file = path.join(dir, names.today);
-    const backup = script('backup-db.sh', file);
+    const backup = await script('backup-db.sh', file);
     assert.equal(backup.status, 0, backup.stderr);
     assert.deepEqual(readdirSync(dir).sort(), [names.today, `${names.today}.sha256`, names.mine].sort(), 'old automatic backups go, everything else stays');
     assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.ok(!backup.stdout.includes(env.SQL_PASSWORD));
 
-    assert.equal(script('restore-db.sh', '--verify', file).status, 0);
-    assert.equal(script('restore-db.sh', file).status, 2, 'a restore needs --confirm');
+    assert.equal((await script('restore-db.sh', '--verify', file)).status, 0);
+    assert.equal((await script('restore-db.sh', file)).status, 2, 'a restore needs --confirm');
     await db.query("UPDATE workspace_records SET data = '{}'");
-    const restore = script('restore-db.sh', file, '--confirm');
+    const restore = await script('restore-db.sh', file, '--confirm');
     assert.equal(restore.status, 0, restore.stderr);
     assert.deepEqual((await db.query('SELECT data FROM workspace_records')).rows, [{ data: { note: 'नेपाल' } }]);
-    assert.match(script('test-backup-restore.sh', '--restore-temp').stdout, /Restore verification passed/);
+    assert.match((await script('test-backup-restore.sh', '--restore-temp')).stdout, /Restore verification passed/);
 
     const whole = readFileSync(file);
     writeFileSync(file, whole.subarray(0, whole.length - 200));
-    assert.notEqual(script('restore-db.sh', '--verify', file).status, 0, 'the checksum does not match');
+    assert.notEqual((await script('restore-db.sh', '--verify', file)).status, 0, 'the checksum does not match');
     rmSync(`${file}.sha256`);
-    assert.notEqual(script('restore-db.sh', '--verify', file).status, 0, 'the archive is cut off');
+    assert.notEqual((await script('restore-db.sh', '--verify', file)).status, 0, 'the archive is cut off');
   });
 
   it('the roles that Supabase opens to the internet cannot reach the tables, also after a restore', async (t) => {
@@ -220,13 +229,13 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     cpSync('scripts', path.join(dir, 'scripts'), { recursive: true });
     const file = path.join(dir, 'a.dump');
-    const script = (name, ...args) => spawnSync('bash', [path.join(dir, 'scripts', name), ...args], { env: { ...process.env, ...env }, encoding: 'utf8' });
-    const backup = script('backup-db.sh', file);
+    const script = scripts(dir, { ...process.env, ...env });
+    const backup = await script('backup-db.sh', file);
     assert.equal(backup.status, 0, backup.stderr);
     const listed = spawnSync('pg_restore', ['--list', file], { encoding: 'utf8' }).stdout.matchAll(/ TABLE public (\w+)/g);
     assert.deepEqual([...listed].map((m) => m[1]).sort(), (await tables()).filter((name) => name !== 'another_app'));
     await db.query('INSERT INTO another_app VALUES (1)');
-    const restore = script('restore-db.sh', file, '--confirm');
+    const restore = await script('restore-db.sh', file, '--confirm');
     assert.equal(restore.status, 0, restore.stderr);
     assert.deepEqual(await reachable(), ['another_app']);
     assert.equal((await db.query('SELECT * FROM another_app')).rowCount, 1, 'a restore leaves the tables of others alone');

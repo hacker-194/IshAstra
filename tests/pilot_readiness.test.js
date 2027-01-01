@@ -2,49 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { freePort, startLocalServer } from './helpers/server.js';
+import { bootServer, startLocalServer } from './helpers/server.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function bootServer(extraEnv = {}) {
-  const port = await freePort();
-  const apiKey = 'ishastra_pilot_ready_key_2026_!@#$';
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const child = spawn('./node_modules/.bin/tsx', ['server.js'], {
-    env: {
-      ...process.env,
-      PORT: port,
-      ISHASTRA_API_KEY: apiKey,
-      ISHASTRA_BUNDLE_SECRET: 'pilot-bundle-signing-secret-32bytes!',
-      ISHASTRA_RATE_LIMIT_DISABLED: '1',
-      SQL_HOST: '',
-      SQL_DB_NAME: '',
-      SQL_USER: '',
-      SQL_PASSWORD: '',
-      ...extraEnv,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  let healthy = false;
-  for (let i = 0; i < 200; i++) {
-    try {
-      const res = await fetch(`${baseUrl}/api/health`);
-      if (res.ok) {
-        healthy = true;
-        break;
-      }
-    } catch {
-    }
-    await sleep(150);
-  }
-  assert.equal(healthy, true, 'Server must start and become healthy');
-  return { child, baseUrl, apiKey };
-}
-
 test('Pilot #1: Dockerfile copies firebase-config.json required by src/lib/firebase-admin.ts', () => {
   const dockerfile = fs.readFileSync(path.join(ROOT_DIR, 'Dockerfile'), 'utf8');
   const dockerignore = fs.readFileSync(path.join(ROOT_DIR, '.dockerignore'), 'utf8');
@@ -59,7 +20,7 @@ test('Pilot #2/#5/#8: Admin schedule run succeeds, /api/scope honors expires_at,
     res.writeHead(200, { 'Content-Type': 'text/plain', 'Strict-Transport-Security': 'max-age=31536000' });
     res.end('ok');
   });
-  const { child, baseUrl, apiKey } = await bootServer({ ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+  const { apiKey, baseUrl, stop } = await bootServer({ ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
   const adminHeaders = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 
   try {
@@ -122,8 +83,7 @@ test('Pilot #2/#5/#8: Admin schedule run succeeds, /api/scope honors expires_at,
     const tamperedBody = await tamperedRes.json();
     assert.equal(tamperedBody.valid, false);
   } finally {
-    child.kill('SIGTERM');
+    await stop();
     localSrv.server.close();
-    await sleep(100);
   }
 });

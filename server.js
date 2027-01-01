@@ -22,7 +22,7 @@ import {
   isOpenFinding,
   recordFinding,
 } from './lib/findings.js';
-import { createScanLookup, mayCarrySignIn, readAuthHeaders, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
+import { createScanLookup, mayCarrySignIn, pauseBudgetMs, readAuthHeaders, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { accessLogMiddleware, createLogger, installConsoleLogger, logSettings } from './lib/logger.js';
 import { createMetrics, metricsToken } from './lib/metrics.js';
@@ -55,6 +55,7 @@ import {
   verifyAuditChainEntries,
 } from './lib/audit_chain.js';
 import { createRateLimiter } from './lib/rate_limit.js';
+import { createSignIn, isActiveTenant } from './lib/sign_in.js';
 import {
   ADAPTER_LIST,
   PROFILE_TIME_BUDGETS,
@@ -98,8 +99,8 @@ import {
 } from './src/db/store.ts';
 import { adminAuth, publicFirebaseConfig } from './src/lib/firebase-admin.ts';
 import { envInt, trustProxySetting, validateProductionConfig } from './lib/config.js';
-import { isEmailAllowedByPolicy, parseCsvList } from './lib/auth_guard.js';
-import { findRecoverableJobs, loadLocalQueueSnapshot, resolveQueueFilePath, saveLocalQueueSnapshot } from './lib/job_queue.js';
+import { parseCsvList } from './lib/auth_guard.js';
+import { findOldAssessments, findRecoverableJobs, loadLocalQueueSnapshot, resolveQueueFilePath, saveLocalQueueSnapshot } from './lib/job_queue.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -680,15 +681,6 @@ if (!dbActive) {
   appendAudit({ event: 'server_started', target: 'ishastra', version: APP_VERSION });
 }
 
-const isActiveTenant = (tenant) => Boolean(tenant?.active) && tenant.status === 'active';
-
-function accessRefusal(tenant, email = tenant?.owner_email) {
-  if (email && !ADMIN_FIREBASE_EMAILS.has(email) && !isEmailAllowedByPolicy(email, process.env).allowed) {
-    return `${email} has no access to this server. Ask its administrator for access.`;
-  }
-  return !tenant || isActiveTenant(tenant) ? null : 'This workspace is suspended. Ask the platform administrator.';
-}
-
 const lastRefusals = new Map();
 function recordRefusedSignIn(who, reason) {
   if (nowEpoch() - (lastRefusals.get(who) ?? 0) < 3600) return;
@@ -697,133 +689,26 @@ function recordRefusedSignIn(who, reason) {
   appendAudit({ event: 'sign_in_refused', target: who, reason, actor: who });
 }
 
-// A key that a person made works only as long as that person may manage the keys of the workspace.
-function isMakerStillTrusted({ created_by: maker }, tenant) {
-  if (!maker?.includes('@') || maker === tenant.owner_email) return true;
-  return Object.hasOwn(tenant.members ?? {}, maker) && hasPermission(tenant.members[maker], PERMISSIONS.API_KEY_MANAGE);
-}
-
-const workspaceOfMember = (email) => [...tenants.values()].find((tenant) => Object.hasOwn(tenant.members ?? {}, email));
-
-function isFromThisComputer(req) {
-  const host = req.get('host') || '';
-  const origin = req.get('origin');
-  return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) && (!origin || [`http://${host}`, `https://${host}`].includes(origin));
-}
-
-async function resolveTenantAsync(req) {
-  const authHeader = req.get('authorization') || '';
-  if (authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice(7).trim();
-    if (!token) return null;
-    if (CONFIGURED_API_KEY && safeEqual(token, CONFIGURED_API_KEY)) {
-      return {
-        tenant: tenants.get(DEFAULT_TENANT_ID),
-        method: 'api_key',
-        role: 'admin',
-        permissions: getPermissionsForRole('admin'),
-        apiKeyId: 'master-key',
-        user: null,
-      };
-    }
-    const tokenHash = sha256Hex(token);
-    for (const rec of apiKeys.values()) {
-      const hashMatch = Boolean(rec.secret_hash) && safeEqual(rec.secret_hash, tokenHash);
-      const legacyMatch = !rec.secret_hash && Boolean(rec.secret) && safeEqual(rec.secret, token);
-      if (!rec.active || (!hashMatch && !legacyMatch)) continue;
-      const tenant = tenants.get(rec.tenant_id);
-      if (!tenant) return null;
-      const refused = accessRefusal(tenant)
-        ?? (isMakerStillTrusted(rec, tenant) ? null : 'The person who made this API key may no longer manage keys here. Ask for a new key.');
-      if (refused) return { refused, who: rec.id };
-      if (legacyMatch) {
-        rec.secret_hash = tokenHash;
-        delete rec.secret;
-      }
-      const keyRole = normalizeKeyRole(rec.role, 'operator');
-      if (legacyMatch || nowEpoch() - (rec.last_used || 0) >= 60) {
-        rec.last_used = nowEpoch();
-        // Only this field: the whole record could undo a revocation that another server process has just written.
-        if (legacyMatch) apiKeys.set(rec.id, rec);
-        else if (dbActive) trackDbWrite(recordKeyUse(rec.id, rec.last_used));
-      }
-      return {
-        tenant,
-        method: 'api_key',
-        role: keyRole,
-        permissions: getPermissionsForRole(keyRole),
-        apiKeyId: rec.id,
-        person: rec.created_by,
-        user: null,
-      };
-    }
-    let decoded;
-    try {
-      decoded = await adminAuth.verifyIdToken(token);
-    } catch (err) {
-      if (/fetching public keys/i.test(err?.message)) throw err;
-      return null;
-    }
-    if (decoded.firebase?.sign_in_provider !== 'google.com') return { refused: 'Only Google accounts can sign in.', who: decoded.uid };
-    const email = decoded.email_verified === true ? String(decoded.email || '').trim().toLowerCase() : '';
-    if (!email) return { refused: 'Your account has no verified e-mail address.', who: decoded.uid };
-    const team = ADMIN_FIREBASE_EMAILS.has(email) ? undefined : workspaceOfMember(email);
-    const tid = ADMIN_FIREBASE_EMAILS.has(email) ? DEFAULT_TENANT_ID : team?.tenant_id ?? `user_${sha256Hex(email).slice(0, 12)}`;
-    let tenant = tenants.get(tid);
-    const refused = team ? accessRefusal(team, null) : accessRefusal(tenant, email);
-    if (refused) return { refused, who: email };
-    if (!team && tenant?.owner_email && tenant.owner_email !== email) return { refused: 'This workspace belongs to another account. Ask the platform administrator for access.', who: email };
-    if (deletedTenants.has(tid)) return { refused: 'Your workspace was deleted. Ask the platform administrator for access.', who: email };
-    if (!tenant) {
-      tenant = {
-        tenant_id: tid,
-        name: decoded.name || email,
-        email,
-        owner_email: email,
-        tier: 'free',
-        status: 'active',
-        active: true,
-        admin: false,
-        scope: 'write',
-        residency_region: platformSettings.residency_region,
-        created_at: nowEpoch(),
-      };
-      tenants.set(tid, tenant);
-    }
-    if (dbActive) {
-      await upsertUser(decoded.uid, decoded.email || '', decoded.name || '');
-    }
-    const fbRole = tenant.admin ? 'admin' : team?.members[email] ?? 'approver';
-    return {
-      tenant,
-      method: 'firebase',
-      role: fbRole,
-      permissions: getPermissionsForRole(fbRole),
-      person: email,
-      user: {
-        uid: decoded.uid,
-        email: decoded.email || '',
-        name: decoded.name || decoded.email || 'User',
-        picture: decoded.picture || '',
-      },
-    };
-  }
-  if (CONFIGURED_API_KEY || dbActive) return null;
-  if (!isFromThisComputer(req)) {
-    return { refused: 'Without an API key this server answers only its own page on localhost. Set ISHASTRA_API_KEY to use it under another address.', who: 'another website' };
-  }
-  return {
-    tenant: tenants.get(DEFAULT_TENANT_ID),
-    method: 'local',
-    role: 'admin',
-    permissions: getPermissionsForRole('admin'),
-    user: null,
-  };
-}
+const { resolveTenant, workspaceOfMember } = createSignIn({
+  adminAuth,
+  ADMIN_FIREBASE_EMAILS,
+  apiKeys,
+  CONFIGURED_API_KEY,
+  DEFAULT_TENANT_ID,
+  dbActive,
+  deletedTenants,
+  nowEpoch,
+  platformSettings,
+  recordKeyUse,
+  sha256Hex,
+  tenants,
+  trackDbWrite,
+  upsertUser,
+});
 
 async function requireAuth(req, res, next) {
   try {
-    const resolved = await resolveTenantAsync(req);
+    const resolved = await resolveTenant(req);
     if (resolved?.refused) {
       recordRefusedSignIn(resolved.who, resolved.refused);
       return res.status(403).json({ detail: resolved.refused });
@@ -1469,7 +1354,7 @@ async function executeAssessmentCore({
     tenant_id: tenantId,
     target: targetClean,
     profile,
-    time_budget_s: PROFILE_TIME_BUDGETS[profile] || 30,
+    time_budget_s: (PROFILE_TIME_BUDGETS[profile] || 30) + adapterIds.length * pauseBudgetMs() / 1000,
     policy: policyName,
     policy_id: policyId || null,
     state: 'queued',
@@ -1515,6 +1400,23 @@ async function resumeDurableJobsOnStartup() {
   }
   await commitWorkspaceChanges();
   await resumeAbandonedJobs({ atStartup: true });
+  await removeOldAssessments();
+}
+
+const KEEP_ASSESSMENTS_DAYS = envInt('ISHASTRA_KEEP_ASSESSMENTS_DAYS', 0, 0, 3650);
+
+async function removeOldAssessments() {
+  if (!KEEP_ASSESSMENTS_DAYS) return;
+  await withSchedulerLock(async () => {
+    await ensureDbHydrated({ checkRevision: true });
+    // At most 1000 at a time, so that the first run on a large server does not hold up other changes.
+    const old = findOldAssessments({ jobs, findings, evidenceBundles, before: nowEpoch() - KEEP_ASSESSMENTS_DAYS * 86400 }).slice(0, 1000);
+    for (const [tenantId, own] of Map.groupBy(old, (job) => job.tenant_id || DEFAULT_TENANT_ID)) {
+      await appendAuditStrict({ event: 'assessments_removed', target: tenantId, count: own.length, older_than_days: KEEP_ASSESSMENTS_DAYS, actor: 'system_retention', tenant_id: tenantId });
+      for (const { id } of own) jobs.delete(id);
+    }
+    await commitWorkspaceChanges();
+  });
 }
 
 let missingServers = new Set();
@@ -1643,6 +1545,9 @@ if (!process.env.ISHASTRA_NO_LISTEN) {
       await resumeAbandonedJobs();
     }).catch((err) => console.error('[JobQueue] Looking for abandoned jobs failed:', err.message));
   }, 60000);
+  setInterval(() => {
+    if (!isShuttingDown) ownDbWrites.run([], removeOldAssessments).catch((err) => console.error('[Retention] Removing old assessments failed:', err.message));
+  }, 3600_000);
   setInterval(() => {
     if (runningJobs.size) ensureDbHydrated({ checkRevision: true }).catch((err) => console.error('[DB] Authorization check failed:', err.message));
   }, 1000);

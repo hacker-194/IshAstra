@@ -4,6 +4,7 @@
 
 ### Added
 
+- `ISHASTRA_KEEP_ASSESSMENTS_DAYS` removes finished assessments after a number of days, so that the memory of the server does not fill up. It is off by default. Assessments that a finding, a proof of a fix or an evidence bundle refers to stay, and so does the newest one of each target and profile.
 - A new built-in **Public Secret Leak Check** (`ishastra-secrets`) looks at the page and up to 12 linked same-origin scripts for live Stripe payment keys, private keys, AWS keys and GitHub and Slack tokens. It reports the type and place and never stores the value. It is in `web-crawl`, `web-deep`, `web-full` and `cloud-config`.
 - Access-control checks now always send requests without sign-in headers, so the word "unauthenticated" stays true when a scan uses sign-in headers. They also probe three common payment API paths: `/api/v1/accounts`, `/api/v1/payments` and `/api/v1/transactions`.
 - Two Nepal government frameworks in the compliance mapping: the **National Cyber Security Policy 2080 (2023)** (Action Plan 11.9–11.41) and the **NCSC Cyber Security Advisory for Government Systems** (2081/10/08). Controls that need evidence outside IshAstra, such as the report to the NCSC, say so.
@@ -22,6 +23,8 @@
 
 ### Changed
 
+- `GET /api/assess` returns the list only as `items`, like the other lists. Before, it sent the same list a second time as `jobs`. Scripts that read `jobs` must read `items`.
+- With a pause between requests (`ISHASTRA_SCAN_MIN_INTERVAL_MS`), each built-in check gets more time, so that large checks can finish.
 - `server.js` is split: the API routes for the platform, scope, audit log, assessments, schedules, reports, assets, findings, policies and workspaces now live in their own modules in `routes/`. The API and its answers are unchanged.
 - An incident without an explicit `routing` value now uses `immediate` routing for critical and high severity, and `monthly` routing for low and medium severity.
 - Issuing a testing permit in the enterprise edition now requires the second factor when the workspace has MFA set up or `ISHASTRA_REQUIRE_MFA=1` is set, like scope changes and approval decisions.
@@ -42,6 +45,7 @@
 
 ### Fixed
 
+- The number of requests in the coverage of an assessment left out what `nuclei`, `nikto` and `sqlmap` sent. They are counted now. `nmap` and the port check show no number, because they do not send HTTP requests through IshAstra.
 - Scheduled scans chose HTTPS for every port whose number ended in `443` (for example 1443). They now choose HTTPS only for port 443.
 - **A problem that was still there could get a signed proof of fix.** This happened when the sign-in had expired and the site showed its login page, when a scan without a sign-in followed one with a sign-in, and when a parameter, script or API endpoint was no longer linked or came after the first 15 parameters. IshAstra now confirms a fix only when the target answers at the same address and with the same kind of sign-in, and it looks at the place of the earlier finding again. **If you ran the code from `main` after 5.0.0, check its proofs of fix again:** start a new assessment of the target, with fresh sign-in headers where you used them. A problem that is still there opens its finding again. For a page that nothing links to any more, call `POST /api/findings/:id/retest`.
 - The Active Injection Probe counted as complete when its attacks got no answer (for example HTTP 429), or when a page had more than 15 parameters. It is now shown as incomplete.

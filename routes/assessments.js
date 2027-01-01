@@ -34,7 +34,6 @@ export function registerAssessmentRoutes(app, ctx) {
     }
     const paged = paginate(list, req.query.page, req.query.page_size || 50);
     res.json({
-      jobs: paged.items,
       items: paged.items,
       total: paged.total,
       page: paged.page,

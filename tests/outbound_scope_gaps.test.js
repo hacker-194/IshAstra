@@ -1,48 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { checkScopeGate } from '../lib/scope_gate.js';
 import { validateWebhookDestination } from '../lib/ssrf_guard.js';
 import { ADAPTER_LIST } from '../lib/adapters.js';
 import { runAdapterScan } from '../lib/scanner.js';
-import { freePort, startLocalServer } from './helpers/server.js';
+import { bootServer, startLocalServer } from './helpers/server.js';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PUBLIC_DNS = async () => [{ address: '93.184.216.34', family: 4 }];
-
-async function bootTestServer(extraEnv = {}) {
-  const port = await freePort();
-  const apiKey = 'ishastra_gap_test_admin_key_2026_!#';
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const child = spawn('./node_modules/.bin/tsx', ['server.js'], {
-    env: {
-      ...process.env,
-      PORT: port,
-      ISHASTRA_API_KEY: apiKey,
-      ISHASTRA_RATE_LIMIT_DISABLED: '1',
-      SQL_HOST: '',
-      SQL_DB_NAME: '',
-      SQL_USER: '',
-      SQL_PASSWORD: '',
-      ...extraEnv,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let healthy = false;
-  for (let i = 0; i < 200; i++) {
-    try {
-      const res = await fetch(`${baseUrl}/api/health`);
-      if (res.ok) {
-        healthy = true;
-        break;
-      }
-    } catch {
-    }
-    await sleep(150);
-  }
-  assert.equal(healthy, true, 'Test server must become healthy');
-  return { child, baseUrl, apiKey };
-}
 
 test('Gap 1: Scope Gate must reject expired scope documents (expires_at in the past)', () => {
   const expiredScope = {
@@ -91,7 +55,7 @@ test('Gap 3: API bypasses — passport probe, revoked policy, non-admin schedule
     res.end('secret-forbidden');
   });
 
-  const { child, baseUrl, apiKey } = await bootTestServer({
+  const { apiKey, baseUrl, stop } = await bootServer({
     ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1',
   });
   const adminHeaders = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
@@ -182,10 +146,9 @@ test('Gap 3: API bypasses — passport probe, revoked policy, non-admin schedule
     assert.ok(allowedHits.length >= 1, 'Allowed local target must receive live probe');
     assert.equal(forbiddenHits.length, 0, 'Forbidden local target must receive zero hits');
   } finally {
-    child.kill('SIGTERM');
+    await stop();
     allowedSrv.server.close();
     forbiddenSrv.server.close();
-    await sleep(100);
   }
 });
 

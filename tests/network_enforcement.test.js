@@ -195,6 +195,7 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
     );
 
     assert.equal(extRes.runs.nmap.state, 'ok');
+    assert.equal(extRes.runs.nmap.requests, undefined, 'nmap does not use the proxy, so nobody can count what it sends');
     const nmapCall = calls.find((c) => c.binary === 'nmap');
     assert.ok(nmapCall.args.includes('-n'), 'nmap must pass -n to disable independent DNS resolution');
     assert.equal(nmapCall.args[nmapCall.args.length - 1], '127.0.0.1');
@@ -223,11 +224,13 @@ test('Network #3b/#4: runAdapterScan enforces runtime network guard on rogue plu
 test('An external scanner that lost the site has no result, so its silence cannot confirm a repair', async (t) => {
   const outside = new AsyncResource('a program of its own');
   let answer;
-  const { server, port } = await startLocalServer((req, res) => answer(req, res));
+  let received = 0;
+  const { server, port } = await startLocalServer((req, res) => { received += 1; return answer(req, res); });
   t.after(() => server.close());
   const page = (req, res) => res.writeHead(200, { Connection: 'close' }).end('home');
   const scan = async (id, during) => {
     let started = false;
+    received = 0;
     const { runs } = await runAdapterScan('web-full', `http://127.0.0.1:${port}/?id=1`, [id], ADAPTER_LIST, {
       scopeDoc: { include: ['127.0.0.1'], exclude: [], allowed_ports: [port] },
       allowLoopback: true,
@@ -260,6 +263,8 @@ test('An external scanner that lost the site has no result, so its silence canno
     const gaps = await scan(id, async (get) => { for (const path of ['/a', '/b', '/lost', '/lost', '/c']) await get(path); });
     assert.equal(gaps.state, 'incomplete', `${id}: the site was away for a while`);
     assert.match(gaps.detail, /2 of 5 requests/);
+    assert.ok(received >= 7, '5 of the scanner, and a look at the site before and after');
+    assert.equal(gaps.requests, received, `${id}: the report says how many requests the site got`);
   }
 });
 

@@ -1,43 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { freePort } from './helpers/server.js';
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { bootServer } from './helpers/server.js';
 
 test('Tenant isolation, hashed API keys, and admin-only platform routes', async () => {
-  const port = await freePort();
-  const adminKey = 'ishastra_test_admin_key_2026';
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const child = spawn('./node_modules/.bin/tsx', ['server.js'], {
-    env: {
-      ...process.env,
-      PORT: port,
-      ISHASTRA_API_KEY: adminKey,
-      ISHASTRA_RATE_LIMIT_DISABLED: '1',
-      SQL_HOST: '',
-      SQL_DB_NAME: '',
-      SQL_USER: '',
-      SQL_PASSWORD: '',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const { apiKey: adminKey, baseUrl, stop } = await bootServer();
 
   try {
-    let healthy = false;
-    for (let i = 0; i < 200; i++) {
-      try {
-        const res = await fetch(`${baseUrl}/api/health`);
-        if (res.ok) {
-          healthy = true;
-          break;
-        }
-      } catch {
-      }
-      await sleep(150);
-    }
-    assert.equal(healthy, true, 'Test server should become healthy');
-
     const adminHeaders = { Authorization: `Bearer ${adminKey}`, 'Content-Type': 'application/json' };
     const jsonHeaders = (key) => ({ Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' });
 
@@ -181,7 +149,6 @@ test('Tenant isolation, hashed API keys, and admin-only platform routes', async 
     assert.equal((await fetch(`${baseUrl}/api/permits`, { headers: headersFree })).status, 402);
     assert.equal((await fetch(`${baseUrl}/api/ptaas/reviews`, { headers: headersFree })).status, 402);
   } finally {
-    child.kill('SIGTERM');
-    await sleep(100);
+    await stop();
   }
 });

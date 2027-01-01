@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { freePort } from './helpers/server.js';
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { bootServer } from './helpers/server.js';
 
 function base32Decode(secret) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -39,40 +36,9 @@ function totp(secret, stepsAhead = 0) {
 }
 
 test('MFA-required mode blocks privileged actions until enrollment and accepts a valid TOTP code', async () => {
-  const port = await freePort();
-  const apiKey = 'ishastra_test_mfa_gate_key_2026';
-  const baseUrl = `http://127.0.0.1:${port}`;
-
-  const child = spawn('./node_modules/.bin/tsx', ['server.js'], {
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      PORT: port,
-      ISHASTRA_API_KEY: apiKey,
-      ISHASTRA_RATE_LIMIT_DISABLED: '1',
-      ISHASTRA_REQUIRE_MFA: '1',
-      SQL_HOST: '',
-      SQL_DB_NAME: '',
-      SQL_USER: '',
-      SQL_PASSWORD: '',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const { apiKey, baseUrl, stop } = await bootServer({ ISHASTRA_REQUIRE_MFA: '1' });
 
   try {
-    let healthy = false;
-    for (let i = 0; i < 200; i += 1) {
-      try {
-        if ((await fetch(`${baseUrl}/api/health`)).ok) {
-          healthy = true;
-          break;
-        }
-      } catch {
-      }
-      await sleep(150);
-    }
-    assert.equal(healthy, true, 'Test server should become healthy');
-
     const headers = {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
@@ -125,7 +91,6 @@ test('MFA-required mode blocks privileged actions until enrollment and accepts a
     const created = await allowed.json();
     assert.ok(created.key?.startsWith('ishastra_'));
   } finally {
-    child.kill('SIGTERM');
-    await sleep(100);
+    await stop();
   }
 });

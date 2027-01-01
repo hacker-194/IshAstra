@@ -117,6 +117,7 @@ export async function bootServer(extraEnv = {}) {
 
   return {
     api,
+    apiKey,
     baseUrl,
     getOutput: () => output,
     async createKey(role) {
@@ -127,11 +128,11 @@ export async function bootServer(extraEnv = {}) {
     exited,
     kill() {
       child.kill('SIGKILL');
-      return this.exited;
+      return exited;
     },
     stop() {
       child.kill('SIGTERM');
-      return this.exited;
+      return exited;
     },
   };
 }

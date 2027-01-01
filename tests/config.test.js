@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { REQUIRED_SECRETS, REQUIRED_SQL_VARS, envInt, sqlSslOptions, trustProxySetting, validateProductionConfig } from '../lib/config.js';
-import { boot, bootServer, freePort, startTarget } from './helpers/server.js';
+import { boot, bootServer, startTarget } from './helpers/server.js';
 
 function strongEnv() {
   const env = {
@@ -125,39 +125,8 @@ test('Server says why it stops when its port is in use', async (t) => {
 });
 
 test('Server refuses to start in production when required config is missing', async () => {
-  const port = await freePort();
-  const child = spawn('./node_modules/.bin/tsx', ['server.js'], {
-    env: {
-      ...process.env,
-      NODE_ENV: 'production',
-      PORT: port,
-      ISHASTRA_API_KEY: '',
-      ISHASTRA_AUDIT_HMAC_KEY: '',
-      ISHASTRA_BUNDLE_SECRET: '',
-      ISHASTRA_PASSPORT_SECRET: '',
-      SQL_HOST: '',
-      SQL_DB_NAME: '',
-      SQL_USER: '',
-      SQL_PASSWORD: '',
-      ISHASTRA_NO_LISTEN: '1',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let stderr = '';
-  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
-  const result = await new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      resolve({ code: 'timeout' });
-    }, 10000);
-    child.on('exit', (code) => {
-      clearTimeout(timer);
-      resolve({ code });
-    });
-  });
-  assert.notEqual(result.code, 0);
-  assert.notEqual(result.code, 'timeout', 'server should fail fast, not hang');
-  assert.match(stderr, /Refusing to start in production/);
+  const missing = { ISHASTRA_API_KEY: '', ISHASTRA_AUDIT_HMAC_KEY: '', ISHASTRA_BUNDLE_SECRET: '', ISHASTRA_PASSPORT_SECRET: '' };
+  await assert.rejects(bootServer({ NODE_ENV: 'production', ...missing }), /Refusing to start in production/);
 });
 
 test('TLS to the database is on unless it is switched off', () => {

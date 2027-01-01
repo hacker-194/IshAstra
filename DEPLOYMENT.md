@@ -58,6 +58,7 @@ IshAstra runs on a modest laptop: one Node process plus one small Postgres. You 
   - `ISHASTRA_MAX_SCANS` (default 12) — total scans running at once.
   - `ISHASTRA_MAX_SCANS_PER_WORKSPACE` (default 4) — per workspace; never more than `ISHASTRA_MAX_SCANS`.
   - `ISHASTRA_MAX_WAITING_PER_WORKSPACE` (default 100) — queued scans per workspace before new requests are refused.
+- **Old assessments** stay in memory. 20,000 of them took about 340 MB in a test, so the 1 GB container is full at very roughly 80,000. Set `ISHASTRA_KEEP_ASSESSMENTS_DAYS` (for example `365`) to remove older ones. This cannot be undone without a backup.
 
 Each value is clamped to a safe range, so a mistaken setting can never remove the limit.
 

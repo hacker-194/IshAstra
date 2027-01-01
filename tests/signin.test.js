@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { validateProductionConfig } from '../lib/config.js';
+import { createSignIn } from '../lib/sign_in.js';
 import { boot, startSignIn, startTarget } from './helpers/server.js';
 
 const read = async (api, as) => (await api('GET', '/api/overview', undefined, as)).status;
@@ -180,4 +181,43 @@ test('a person whose own workspace was deleted does not get back in by signing i
   assert.equal(await read(api, carl), 403);
   await change({ members: { 'carl@corp.test': 'viewer' } });
   assert.equal((await api('GET', '/api/overview', undefined, carl)).json.tenant_id, 'bank', 'an administrator can let them into another one');
+});
+
+test('the sign-in rules decide alone who enters which workspace', async () => {
+  const sha256Hex = (text) => `hash of ${text}`;
+  const key = (id, more) => [id, { id, active: true, secret_hash: sha256Hex(id), tenant_id: 'team', role: 'viewer', last_used: Infinity, ...more }];
+  const tenants = new Map([
+    ['admin', { tenant_id: 'admin', active: true, status: 'active', admin: true }],
+    ['team', { tenant_id: 'team', active: true, status: 'active', owner_email: 'owner@a.test', members: { 'viewer@a.test': 'viewer', 'approver@a.test': 'approver' } }],
+    ['closed', { tenant_id: 'closed', active: false, status: 'suspended', owner_email: 'closed@a.test' }],
+  ]);
+  const people = { owner: 'owner@a.test', viewer: 'viewer@a.test', stranger: 'x@elsewhere.test', admin: 'boss@elsewhere.test' };
+  const { resolveTenant } = createSignIn({
+    adminAuth: { verifyIdToken: async (token) => {
+      if (token === 'google is away') throw new Error('Error fetching public keys');
+      if (!people[token]) throw new Error('bad token');
+      return { uid: token, email: people[token], email_verified: true, firebase: { sign_in_provider: 'google.com' } };
+    } },
+    ADMIN_FIREBASE_EMAILS: new Set([people.admin]),
+    apiKeys: new Map([key('viewer key'), key('revoked', { active: false }), key('of a viewer', { created_by: 'viewer@a.test' }), key('of the owner', { created_by: 'owner@a.test' }), key('suspended', { tenant_id: 'closed' }), key('orphan', { tenant_id: 'gone' })]),
+    CONFIGURED_API_KEY: 'master',
+    DEFAULT_TENANT_ID: 'admin',
+    dbActive: false,
+    deletedTenants: new Map(),
+    env: { ISHASTRA_ALLOWED_DOMAINS: 'a.test' },
+    nowEpoch: () => 1000,
+    platformSettings: {},
+    sha256Hex,
+    tenants,
+  });
+  const enter = async (token) => {
+    const result = await resolveTenant({ get: (name) => (name === 'authorization' && token ? `Bearer ${token}` : undefined) });
+    return result && (result.refused ? 'refused' : `${result.tenant.tenant_id} as ${result.role}`);
+  };
+  const expected = {
+    master: 'admin as admin', 'viewer key': 'team as viewer', revoked: null, 'of a viewer': 'refused', 'of the owner': 'team as viewer',
+    suspended: 'refused', orphan: null, viewer: 'team as viewer', stranger: 'refused', admin: 'admin as admin', nonsense: null, '': null,
+  };
+  for (const [token, result] of Object.entries(expected)) assert.equal(await enter(token), result, token || 'without a token');
+  await assert.rejects(enter('google is away'), /public keys/, 'an outage must not look like a wrong password');
 });

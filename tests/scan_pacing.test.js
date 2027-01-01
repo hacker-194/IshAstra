@@ -10,7 +10,7 @@ const HTTP_CHECKS = [
   'ishastra-active-probe', 'ishastra-graphql', 'ishastra-secrets', 'ishastra-git-exposure', 'ishastra-security-txt',
 ];
 
-async function scan(t, adapters, intervalMs, opts = {}) {
+async function scan(t, adapters, intervalMs, opts = {}, adapterList = ADAPTER_LIST) {
   process.env.ISHASTRA_SCAN_MIN_INTERVAL_MS = String(intervalMs);
   t.after(() => { delete process.env.ISHASTRA_SCAN_MIN_INTERVAL_MS; });
   const arrivals = [];
@@ -19,7 +19,7 @@ async function scan(t, adapters, intervalMs, opts = {}) {
     res.setHeader('content-type', 'text/html');
     res.end('<a href="/a?q=1">a</a><a href="/b?q=1">b</a><a href="/c?q=1">c</a>');
   });
-  const { runs } = await runAdapterScan('api-deep', url, adapters, ADAPTER_LIST, {
+  const { runs } = await runAdapterScan('api-deep', url, adapters, adapterList, {
     allowLoopback: true, scopeDoc: { include: ['127.0.0.1'], exclude: [], allowed_ports: [port] }, ...opts,
   });
   return { runs, arrivals };
@@ -33,9 +33,11 @@ test('A scan keeps the configured time between requests and counts every request
   assert.equal(Object.values(runs).reduce((sum, run) => sum + run.requests, 0), arrivals.length);
 });
 
-test('A scan has no pause between requests by default', async (t) => {
-  const { arrivals } = await scan(t, ['ishastra-active-probe'], '');
-  assert.ok(arrivals.at(-1) - arrivals[0] < arrivals.length * 20);
+test('A check gets more time when it must wait between its requests', async (t) => {
+  const id = 'ishastra-active-probe';
+  const { runs, arrivals } = await scan(t, [id], 20, {}, [{ id, kind: 'builtin', time_budget_s: 0.1 }]);
+  assert.ok(arrivals.at(-1) - arrivals[0] > 200, 'the waiting alone takes longer than the time limit without a pause');
+  assert.equal(runs[id].state, 'ok', runs[id].detail);
 });
 
 test('External scanners do not run when a request interval is set, because they would ignore it', async (t) => {

@@ -1,14 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import {
   buildExecutiveReportData,
   computeExecutiveScore,
   renderExecutiveReportHtml,
 } from '../lib/executive_report.js';
-import { freePort } from './helpers/server.js';
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { bootServer } from './helpers/server.js';
 
 test('Executive report scoring and HTML XSS escaping', () => {
   const findingsList = [
@@ -47,41 +44,9 @@ test('Executive report scoring and HTML XSS escaping', () => {
 });
 
 test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', async () => {
-  const port = await freePort();
-  const apiKey = 'ishastra_ci_gate_test_key_32bytes_min!';
-  const baseUrl = `http://127.0.0.1:${port}`;
-
-  const child = spawn('./node_modules/.bin/tsx', ['server.js'], {
-    env: {
-      ...process.env,
-      PORT: port,
-      ISHASTRA_API_KEY: apiKey,
-      ISHASTRA_RATE_LIMIT_DISABLED: '1',
-      ISHASTRA_SCOPE_FILE: '',
-      ISHASTRA_JOB_QUEUE_FILE: 'off',
-      SQL_HOST: '',
-      SQL_DB_NAME: '',
-      SQL_USER: '',
-      SQL_PASSWORD: '',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const { apiKey, baseUrl, stop } = await bootServer();
 
   try {
-    let healthy = false;
-    for (let i = 0; i < 200; i++) {
-      try {
-        const res = await fetch(`${baseUrl}/api/health`);
-        if (res.ok) {
-          healthy = true;
-          break;
-        }
-      } catch {
-      }
-      await sleep(150);
-    }
-    assert.equal(healthy, true, 'Server must start and become healthy');
-
     const authHeaders = {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
@@ -175,6 +140,6 @@ test('Continuous Schedules, CI/CD Gate, and Executive Audit Report Endpoints', a
     const favRes = await fetch(`${baseUrl}/favicon.ico`);
     assert.equal(favRes.status, 200);
   } finally {
-    child.kill('SIGTERM');
+    await stop();
   }
 });

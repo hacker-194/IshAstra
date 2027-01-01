@@ -1,45 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { freePort } from './helpers/server.js';
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function bootServer() {
-  const port = await freePort();
-  const apiKey = 'ishastra_audit_failclosed_key_2026!';
-  const baseUrl = `http://127.0.0.1:${port}`;
-  const child = spawn('./node_modules/.bin/tsx', ['server.js'], {
-    env: {
-      ...process.env,
-      PORT: port,
-      ISHASTRA_API_KEY: apiKey,
-      ISHASTRA_RATE_LIMIT_DISABLED: '1',
-      SQL_HOST: '',
-      SQL_DB_NAME: '',
-      SQL_USER: '',
-      SQL_PASSWORD: '',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let healthy = false;
-  for (let i = 0; i < 200; i++) {
-    try {
-      const res = await fetch(`${baseUrl}/api/health`);
-      if (res.ok) {
-        healthy = true;
-        break;
-      }
-    } catch {
-    }
-    await sleep(150);
-  }
-  assert.equal(healthy, true, 'Server must start');
-  return { child, baseUrl, apiKey };
-}
+import { bootServer } from './helpers/server.js';
 
 test('Tenant isolation: overview audit_events, audit verify count, compliance pack audit tenant, and reviews', async () => {
-  const { child, baseUrl, apiKey } = await bootServer();
+  const { apiKey, baseUrl, stop } = await bootServer();
   const adminHeaders = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 
   try {
@@ -85,7 +49,6 @@ test('Tenant isolation: overview audit_events, audit verify count, compliance pa
     const reviewsOf = async (headers) => (await (await fetch(`${baseUrl}/api/ptaas/reviews`, { headers })).json()).total;
     assert.deepEqual([await reviewsOf(hA), await reviewsOf(hB)], [1, 0]);
   } finally {
-    child.kill('SIGTERM');
-    await sleep(100);
+    await stop();
   }
 });

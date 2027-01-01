@@ -11,7 +11,7 @@ Whoever runs an IshAstra server decides which data it holds and is responsible f
 - Domain verification challenges: the domain name and the DNS record value that IshAstra generates.
 - Scan targets, findings, evidence and reports. Findings can contain excerpts of what a target answered.
 
-Records stay until they are deleted. An administrator can delete a workspace with all its records and the accounts of its people on the **Tenants** page. The audit log cannot be shortened without breaking its chain, so it keeps who did what, with e-mail addresses. Backups keep deleted records until they expire (`BACKUP_RETENTION_DAYS`, 14 days, and your own copies).
+Records stay until they are deleted. With `ISHASTRA_KEEP_ASSESSMENTS_DAYS`, the operator can have finished assessments removed after a number of days; findings stay. An administrator can delete a workspace with all its records and the accounts of its people on the **Tenants** page. The audit log cannot be shortened without breaking its chain, so it keeps who did what, with e-mail addresses. Backups keep deleted records until they expire (`BACKUP_RETENTION_DAYS`, 14 days, and your own copies).
 
 ## Connections to others
 

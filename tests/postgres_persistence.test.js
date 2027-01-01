@@ -666,6 +666,31 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.ok(entries.every((entry) => entry.event !== 'noise'));
   });
 
+  it('old assessments are removed only when a number of days is set, and never one that is still needed', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const settings = { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' };
+    const first = await boot(t, settings);
+    const target = await startTarget(t);
+    await first.api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+    const ids = [];
+    for (const path of ['', '', 'other']) ids.push((await first.api('POST', '/api/assess', { target: target.url + path })).json.id);
+    await first.stop();
+    await db.query(`UPDATE workspace_records SET data = data || '{"finished_at": 1700000000}' WHERE collection = 'jobs'`);
+
+    const assessments = async ({ api }) => (await api('GET', '/api/assess')).json.items.map((job) => job.id).sort();
+    const removals = async ({ api }) => (await api('GET', '/api/audit?event=assessments_removed')).json.audit_logs;
+    const unset = await boot(t, settings);
+    assert.deepEqual(await assessments(unset), [...ids].sort());
+    await unset.stop();
+
+    const limited = await boot(t, { ...settings, ISHASTRA_KEEP_ASSESSMENTS_DAYS: '30' });
+    for (let i = 0; i < 40 && !(await removals(limited)).length; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(await assessments(limited), ids.slice(1).sort(), 'the newest of each target stays, however old it is');
+    assert.deepEqual((await removals(limited)).map((entry) => [entry.count, entry.older_than_days]), [[1, 30]]);
+    const { rows } = await db.query("SELECT record_id FROM workspace_records WHERE collection = 'jobs' ORDER BY 1");
+    assert.deepEqual(rows.map((row) => row.record_id), ids.slice(1).sort());
+  });
+
   it('withdrawing the scope on one instance stops the scan another instance runs', async (t) => {
     const { env } = await createScratchDatabase(t);
     const [scanning, other] = [await boot(t, { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' }), await boot(t, env)];
@@ -774,7 +799,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
       CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by test'; END $$;
       CREATE TRIGGER refuse BEFORE INSERT ON audit_entries FOR EACH ROW WHEN (NEW.event = 'assessment_job') EXECUTE FUNCTION refuse();`);
     assert.equal((await api('POST', '/api/assess', { target: target.url })).status, 503);
-    assert.deepEqual((await api('GET', '/api/assess')).json.jobs.map((job) => job.state), ['failed']);
+    assert.deepEqual((await api('GET', '/api/assess')).json.items.map((job) => job.state), ['failed']);
   });
 
   it('readiness does not read the whole audit log on every poll', async (t) => {

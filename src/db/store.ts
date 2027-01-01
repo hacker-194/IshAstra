@@ -182,7 +182,7 @@ export async function recordKeyUse(keyId: string, lastUsed: number): Promise<voi
       .set({ data: sql`jsonb_set(${workspaceRecords.data}, '{last_used}', to_jsonb(${lastUsed}::bigint))` })
       .where(and(eq(workspaceRecords.collection, 'api_keys'), eq(workspaceRecords.recordId, keyId)));
   } catch (error) {
-    throw sanitizeDbError(`recordKeyUse(${keyId})`, error);
+    throw sanitizeDbError('recordKeyUse', error);
   }
 }
 

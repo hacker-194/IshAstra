@@ -174,4 +174,3 @@ test('Gap 4: Webhook destinations enforce DNS SSRF check and ISHASTRA_WEBHOOK_AL
   assert.equal(allowedHook.ok, true);
   assert.deepEqual(allowedHook.ips, ['93.184.216.34']);
 });
-

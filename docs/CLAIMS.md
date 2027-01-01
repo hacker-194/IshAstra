@@ -20,7 +20,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 | Area | Status |
 |---|---|
 | Scope gate, approvals, policies, permits | Working, covered by automated tests |
-| Fifteen built-in checks | Working, covered by automated tests against local targets. Fourteen are passive; the Active Injection Probe sends benign, non-destructive probes to discovered parameters and is scope-gated like the rest. |
+| Fifteen built-in checks | Working, covered by automated tests against local targets. Fourteen only read; the Active Injection Probe sends benign, non-destructive probes to discovered parameters and is scope-gated like the rest. |
 | Proof of fix | Working, covered by automated tests with the built-in checks. Imported findings cannot get a proof: IshAstra did not find them itself. |
 | `nmap`, `nuclei`, `nikto`, `sqlmap` | Optional. The versions in `scripts/install-scanners.sh` were run in the container against a local test server and stayed inside the scope. Other versions are not tested. |
 | Ghidra binary review | Manual. IshAstra imports the findings as JSON. It does not run Ghidra. |

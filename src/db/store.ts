@@ -581,5 +581,3 @@ export async function verifyAuditChainFromDb(
     client.release(failed);
   }
 }
-
-

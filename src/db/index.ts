@@ -85,4 +85,3 @@ export async function closePool(): Promise<void> {
     global._postgresPool = undefined;
   }
 }
-

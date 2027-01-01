@@ -100,4 +100,3 @@ jobs:
             echo "::error::Some tests were skipped. Search the log for SKIP or ﹣."
             exit 1
           fi
-

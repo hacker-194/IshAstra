@@ -342,4 +342,3 @@ test('Signed audit checkpoints detect tampering and wrong HMAC keys', async () =
   const tamperedRes = verifyAuditChainEntries(tail, key, { checkpoint: tamperedCp });
   assert.equal(tamperedRes.valid, false, 'Tampered checkpoint metadata must fail verification');
 });
-

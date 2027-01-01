@@ -11,7 +11,8 @@ IshAstra itself is licensed under the **GNU Affero General Public License 3.0** 
 | `pg` | PostgreSQL client & connection pool | MIT |
 | `firebase-admin` | Server-side Firebase ID token verification | Apache-2.0 |
 | `tsx` | Node.js TypeScript/ESM execution runtime | MIT |
-| `@types/pg` | TypeScript definitions for `pg` | MIT |
+| `@modelcontextprotocol/sdk` | MCP server | MIT |
+| `zod` | Input checks of the MCP server | MIT |
 
 CI (`.github/workflows/security.yml`) blocks pull requests that add listed copyleft licenses and warns about others outside a permissive list.
 

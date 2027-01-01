@@ -24,14 +24,19 @@ The audit entry is written before the first connection to a target. If it cannot
 | `lib/request_fields.js`, `lib/http_error.js` | Checks of request fields shared by several route modules, and the error type that the API returns as a 4xx answer |
 | `scripts/` | Setup (`setup.sh`), database migrations, preflight checks, backups and restores, image test, load test, offline bundle check |
 | `ee/` | The enterprise edition: permits, independent reviews, evidence packs, creating workspaces. `server.js` loads it when `ISHASTRA_ENTERPRISE=1`. |
-| `lib/scope_gate.js`, `lib/approvals.js` | Decides whether a target may be scanned |
+| `bin/`, `mcp/` | The command-line tool, and the MCP server for AI assistants |
+| `lib/config.js`, `lib/env.js` | Reading and checking the settings |
+| `lib/scope_gate.js`, `lib/approvals.js`, `lib/domain_verify.js` | Decides whether a target may be scanned; customer approvals and proof of domain ownership |
 | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, `lib/network_guard.js` | Every outgoing connection: address checks, filtering proxy for external scanners, guard inside the process |
 | `lib/scanner.js`, `lib/adapters.js` | The checks, profiles, time limits, SARIF and the CI gate |
-| `lib/findings.js`, `lib/importers.js` | Deduplication, import of Nuclei, ZAP and SARIF |
+| `lib/job_queue.js` | Continuing scans after a restart, and removing old assessments |
+| `lib/findings.js`, `lib/importers.js`, `lib/cvss.js` | Deduplication, import of Nuclei, ZAP, SARIF, Nmap and Ghidra results, CVSS scores |
 | `lib/audit_chain.js`, `lib/control_bundle.js`, `lib/fix_proof.js`, `lib/executive_report.js` | Audit log, signatures, proof of fix, reports |
-| `lib/compliance.js`, `lib/regulatory_controls.js`, `compliance_packs/` | Frameworks, clauses with their sources, and the evidence they need. The wording of every clause is in `lib/compliance.js`. |
+| `lib/compliance.js`, `lib/compliance_packs.js`, `lib/regulatory_controls.js`, `compliance_packs/` | Frameworks, clauses with their sources, and the evidence they need. The wording of every clause is in `lib/compliance.js`. |
 | `lib/trust_network.js` | Trust Passports |
-| `lib/permissions.js`, `lib/auth_guard.js`, `lib/mfa.js` | Roles, plans, allowlist, second factor |
+| `lib/sign_in.js`, `src/lib/firebase-admin.ts`, `lib/permissions.js`, `lib/auth_guard.js`, `lib/mfa.js` | Sign-in with Google or an API key, roles, plans, allowlist, second factor |
+| `lib/rate_limit.js` | Limits for requests from one address |
+| `lib/logger.js`, `lib/metrics.js`, `lib/error_monitor.js` | Logs, Prometheus metrics, error reports |
 | `src/db/`, `drizzle/`, `scripts/migrate.mjs` | Tables, storage and migrations |
 | `public/` | The dashboard: plain HTML, CSS and JavaScript modules, no build step |
 
@@ -45,7 +50,7 @@ The audit entry is written before the first connection to a target. If it cannot
 
 If a site answers with an anti-bot page (Vercel, Cloudflare, AWS WAF), the header check is reported as `blocked`, the assessment as `partial`, and the headers of that page are not judged.
 
-**Sign-in headers.** An assessment can take `auth_headers`, a JSON object of at most 12 headers (for example `Cookie` or `Authorization`). IshAstra's own checks send them with each request. They go only to the host and port of the target, and never from HTTPS to HTTP; redirects to other hosts inside the scope are followed without them, and the assessment then counts as one without a sign-in. Links that look like sign-out or delete are also opened without them. IshAstra stores them encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, terms of the workspace, never returns them in a response, and uses them again for a retest. The audit log records only that sign-in headers were used. External scanners do not get them.
+**Sign-in headers.** An assessment can take `auth_headers`, a JSON object of at most 12 headers (for example `Cookie` or `Authorization`). IshAstra's own checks send them with each request. They go only to the host and port of the target, and never from HTTPS to HTTP; redirects to other hosts inside the scope are followed without them, and the assessment then counts as one without a sign-in. Links that look like sign-out or delete are also opened without them. IshAstra stores them encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, bound to the workspace, never returns them in a response, and uses them again for a retest. The audit log records only that sign-in headers were used. External scanners do not get them.
 
 Limits that you should know:
 

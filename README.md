@@ -28,7 +28,7 @@ IshAstra is an authorized security assessment platform. It records the written s
 - Every check states how to fix the problem. The Findings page shows the advice and exports a **Remediation brief** in Markdown with owners, due dates and the authorization reference of the scope.
 - Findings are deduplicated, tracked until they are fixed and exported as SARIF. Results of Nuclei, ZAP, SARIF and Nmap tools can be imported on the **Findings** page.
 - Evidence bundles and reports are signed. In the audit log every entry seals the one before it.
-- The compliance mapping shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and ten other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate. The **Regulatory Controls** page creates read-only auditor links, and the **Incidents** page saves signed incident report drafts for a regulator.
+- The compliance mapping shows which evidence you have for clauses of the NRB Cyber Resilience Guidelines 2023, the NTA Byelaw 2077 and twelve other regulations and standards, each with a link to its source. This is information for your compliance officer, not a certificate. The **Regulatory Controls** page creates read-only auditor links, and the **Incidents** page saves signed incident report drafts for a regulator.
 - Vendors can hand out a signed summary of their security practice (Trust Passport).
 
 ## Design principles

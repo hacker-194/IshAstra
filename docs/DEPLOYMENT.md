@@ -1,6 +1,7 @@
 # Deployment
 
 - [Settings](#settings)
+- [Running on a small machine](#running-on-a-small-machine)
 - [Docker Compose](#docker-compose)
 - [Public server](#public-server)
 - [Without Docker](#without-docker)
@@ -50,7 +51,7 @@ npm run preflight                                # without Docker
 
 ## Running on a small machine
 
-IshAstra runs on a modest laptop: one Node process plus one small Postgres. You do **not** need Kubernetes or the local Supabase stack — those are development tools, not the product.
+IshAstra runs on a modest laptop: one Node.js process plus one small PostgreSQL. You do not need Kubernetes or Supabase.
 
 - **Trial / tiny:** leave the `SQL_*` variables unset to use in-memory storage (no database). Good for a demo, not for real data.
 - **Small organization:** run one small self-hosted Postgres so data stays on your own machine (data residency), or use a managed Postgres — see [Supabase as the database](#supabase-as-the-database) — if sending data off-site is acceptable for you.
@@ -74,7 +75,7 @@ Each value is clamped to a safe range, so a mistaken setting can never remove th
 
 ### Published image
 
-`ghcr.io/hacker-194/ishastra-server` saves you the build. The Release workflow publishes it after it has started the image, scanned with it and found no critical weakness that has a fix. The version `edge` is for trying out the newest code. Releases after 4.0.2 have their number, for example `:5.0.0`; use a number on a real server.
+`ghcr.io/hacker-194/ishastra-server` saves you the build. The Release workflow publishes it after it has started the image, scanned with it and found no critical weakness that has a fix. The version `edge` is for trying out the newest code. Each release has its number, for example `:5.0.0`; use a number on a real server. If the download is refused, no image is published for that version: build it yourself with `docker compose up -d --build`.
 
 It contains `nuclei`, but not `nmap`, `nikto` and `sqlmap`: their licenses limit passing them on. To use those, [build the image yourself](#external-scanners).
 

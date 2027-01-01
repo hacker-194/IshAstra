@@ -1,6 +1,36 @@
 # Changelog
 
-## Unreleased
+## 5.0.0 (2027-01-01)
+
+### Before you upgrade from 4.0.2
+
+- If you use testing permits, independent reviews, evidence packs for a complete framework, or create workspaces for others, set `ISHASTRA_ENTERPRISE=1`. Without it they are hidden; your records stay in the database. See **Editions** below.
+- Make a backup and copy it to another host. One migration removes stored integration tokens and settings that nothing used. Another marks open findings that earlier versions recorded without having observed anything as false positives. This cannot be undone without the backup.
+- Docker Compose 2.24.4 or newer is needed. The container now applies migrations itself at every start.
+- Run `npm run preflight`, or `docker compose exec ishastra node scripts/preflight.mjs` with Docker: the image no longer contains `npm`. It checks settings that earlier versions accepted silently, such as an expired scope file.
+- `docker-compose.production.yml` now starts a daily backup by itself. If you already have one in cron, remove one of the two. The files stay in the volume of that server, so keep copying them to another host.
+- Review the API keys under **Settings**. Keys never expired, and earlier versions did not say so.
+- Scripts that change a scope (`POST /api/scope`) or decide an approval must send the header `X-MFA-Code` when the workspace has a second factor. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until it has one.
+- The first start encrypts the secrets of the second factor. 4.0.2 cannot read them any more, so update all servers of one database together, and go back only with the backup.
+- `ISHASTRA_AUDIT_HMAC_KEY` must stay the same. With another key the server refuses to work on an existing audit log.
+- The audit log now has a signed end. It protects the entries from the first one that the new version writes. If you follow the steps for a lost audit key, use the current ones in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#lost-audit-key): they have one more line.
+- Control bundles signed before still verify, with a note that the wording of the controls has changed since. Trust Passports keep the old tier name in their token until they are refreshed.
+- The score of the executive report can drop. A problem that somebody only marked as resolved counts as open until a new check confirms the fix. Select **Check the fix** for these findings.
+- Auditor links can only be issued by somebody who may manage API keys (approver or administrator), with the second factor where it is required.
+- A scope with a private address (`10.x`, `192.168.x`, `localhost`, `*.internal`) is refused when it is saved. IshAstra never scanned them. Remove them from the scope before you save it again.
+- Findings imported from Nuclei, ZAP or SARIF files get a more precise identity. The first import of the same file creates new entries once.
+- Scripts that send `outcome: "verified_fixed"` to `/api/findings/:id/retest` must send no outcome, so that IshAstra checks, or `reported_fixed`.
+- The Docker Compose defaults now require a second factor, a recorded customer approval and an independent approver. Set up the second factor first, or set `ISHASTRA_REQUIRE_MFA`, `ISHASTRA_REQUIRE_APPROVAL` and `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER` to `0` in `.env`.
+- Scripts that read the list of `GET /api/assess` from `jobs` must read `items`.
+
+### Editions
+
+- IshAstra is now licensed under the GNU Affero General Public License 3.0 instead of the Apache License 2.0. It stays open source. New: whoever changes it and lets others use it over a network must offer them the changed source code. Versions published before keep the Apache License.
+- Testing permits, independent reviews, evidence packs for a complete framework and creating workspaces for other organizations are now in the folder `ee/` under the [PolyForm Small Business License](ee/LICENSE): free for companies with fewer than 100 people and less than 1 million USD revenue a year, paid for larger ones.
+- `scripts/setup.sh` installs everything with one command.
+- The dashboard and the page `/verify` link to the source code.
+- The published image contains `nuclei`, but no longer `nmap`, `nikto` and `sqlmap`, because their licenses limit passing them on. An image that you build yourself can still have all four.
+- Firebase accounts that do not come from Google can no longer sign in.
 
 ### Added
 
@@ -11,8 +41,8 @@
 - A new built-in **GraphQL Introspection** check probes common GraphQL paths with a read-only schema query and reports enabled introspection. It is part of the `api-deep` and `api-full` profiles and needs a POST approval when approvals are required.
 - `POST /api/assess/batch` and a target-list field in **New Assessment** start one assessment per target, up to 50 at once. Each target passes the scope and approval checks. A refused target is reported and the others continue.
 - The **OpenAPI Analyzer** now tests the GET endpoints that the OpenAPI document marks as secured. If one answers HTTP 200 JSON without sign-in, IshAstra reports it. It sends no sign-in headers for this test.
-- The **Incidents** page in the dashboard saves a signed incident report draft for a regulator and downloads it as HTML. Before, incident drafts were available only through the API.
-- The **Findings** page has an **Import results** dialog for Nuclei, ZAP, SARIF, Nmap and Ghidra output. Before, import was available only through the API.
+- The **Incidents** page in the dashboard saves a signed incident report draft for a regulator and downloads it as HTML.
+- The **Findings** page has an **Import results** dialog for Nuclei, ZAP, SARIF, Nmap and Ghidra output.
 - Findings from a Ghidra binary review can be imported as JSON with `format: "ghidra"`. IshAstra does not run Ghidra itself.
 - The **Regulatory Controls** page creates a read-only auditor link with an expiry and revokes all links of the workspace.
 - Assessments can carry sign-in headers (`auth_headers`, a JSON object) so that the built-in checks see pages behind a login. The dashboard has an optional field in **New Assessment**. The headers are stored encrypted, are never returned, and are reused by **Check the fix**.
@@ -20,6 +50,38 @@
 - **Structured logs.** With `ISHASTRA_LOG_FORMAT=json` (the Docker Compose default) every log line is one JSON object with level, component and message, and each request gets an access line with method, route, status, duration and request id. Query strings and secrets are left out. `ISHASTRA_LOG_LEVEL` and `ISHASTRA_ACCESS_LOG` tune it. Outside Docker the plain text logs stay the default.
 - **Prometheus metrics** at `GET /metrics`: requests and answer times per route, requests in flight, running scans, recorded errors, the PostgreSQL pool, memory and event loop delay. It is off unless `ISHASTRA_METRICS_TOKEN` is set and answers only that bearer token. The Caddy examples answer 404 for it from outside. Production start-up refuses a short metrics token or one that equals another secret.
 - `npm run test:coverage` reports line and branch coverage of `lib/`, `routes/`, `src/` and `server.js`, and CI now runs it: the build fails below 85 % of lines or 70 % of branches.
+- Remediation brief: the Findings page and `GET /api/remediation-brief` export the open findings, worst first, with owners, due dates, fix guidance and the authorization details of the scope. Findings show their fix advice in the dashboard, the SARIF report carries it in `rules[].help` and the executive report lists it with the scope authorization reference.
+- The remediation brief groups findings into **Patterns** — by weakness (CWE), by asset and by recurrence across runs — so a systemic cause stands out.
+- Findings that carry a CVSS v3.1 vector (for example from Nuclei) get a computed base score and severity, shown in the remediation brief.
+- Anybody who was given an executive report can check it on the page `/verify`, like a proof of fix.
+- `DELETE /api/controls/auditor/links` revokes all auditor links of a workspace.
+- At most 4 scans of one workspace and 12 of one server run at the same time. The others wait for their turn, and when 100 of a workspace wait, new ones are refused with HTTP 429. These limits are now tunable per host with `ISHASTRA_MAX_SCANS`, `ISHASTRA_MAX_SCANS_PER_WORKSPACE` and `ISHASTRA_MAX_WAITING_PER_WORKSPACE`; lower them on a small machine.
+- The dashboard shows what is missing before a scan is possible: second factor, written permission, approval. **New Assessment** leads there as long as every scan would be refused.
+- The page **Customer Approvals**: request, give, refuse and revoke an approval, and prove with a DNS record who controls a domain.
+- Supabase can be the database: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#supabase-as-the-database). Migrations and restores close the tables to its public API.
+- `scripts/load-test.mjs` measures how fast an installation answers when many people work at once.
+- The MCP server (`npm run mcp`) adds read-only tools so an AI assistant can read the scope (`get_scope`), check a target before a scan (`check_scope`) and list policies (`list_policies`, `get_policy`), and caps each session's calls and repeats (`ISHASTRA_MCP_MAX_CALLS`, `ISHASTRA_MCP_MAX_REPEAT`) so a runaway agent cannot loop.
+- Proof of fix: IshAstra repeats the check that found a problem and signs the result. Anybody can check the proof on `/verify` or offline with the public key.
+- A logo: a shield for the written scope, an arrowhead (*astra*) inside it, and a check mark for the proven fix. It is on the dashboard, the page `/verify` and the report. The files are in `docs/brand/`.
+- NRB CRG 2023 §§140 and 143 (validation after a fix) as a regulatory control.
+- An image with `nmap`, `nuclei`, `nikto` and `sqlmap` in fixed versions, built with `ISHASTRA_EXTERNAL_SCANNERS=1`.
+- An image to download instead of building one: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#published-image). With Docker, `firebase-config.json` is now read from the project folder, so a change needs no new image.
+- Built-in checks that run inside the scope, including JSON Web Tokens and a security.txt disclosure contact (RFC 9116).
+- A scope entry can authorize a public IP range in CIDR form (`203.0.113.0/24`); a range that overlaps a private range, or that is broader than `/16`, is refused.
+- Assessments in the background that survive a restart and can be cancelled.
+- Import of Nuclei, ZAP and SARIF results.
+- Regulatory controls for NRB CRG 2023 and NTA Byelaw 2077 with signed bundles, a time-limited link for auditors, drift alerts and incident report drafts.
+- A signed executive report.
+- The command line tool `ishastra` and `npm run preflight`.
+- Dialog for the second factor. A workspace that has set it up is asked for a code, also when the platform does not require it.
+- `PATCH /api/tenants/:id` to change the plan of a workspace or suspend it.
+- Several people can share a workspace, each with their own role: **Tenants → People**, or `members` in `PATCH /api/tenants/:id`. Before, everybody who signed in with Google got a separate workspace, so two people of one customer could not approve each other's requests without API keys.
+- `DELETE /api/tenants/:id` and **Delete** on the **Tenants** page remove a suspended workspace with all its records and people. The audit log stays.
+- `docker-compose.production.yml` makes a backup every day and reports as unhealthy when the newest is too old.
+- Customer approvals tied to the exact scope, and an independent approver, enforced when switched on.
+- `ishastra verify-bundle` checks a proof of fix, an evidence bundle and a control bundle offline.
+- `SQL_SSL` for databases on another host, and separate database users for migrations and for the application.
+- A CI gate result `inconclusive` (exit code 2) when the target could not be checked.
 
 ### Changed
 
@@ -43,95 +105,6 @@
 - A removed trust passport, or one replaced by a newer version, no longer verifies.
 - New limits: 1000 entries in an include or exclude list, and 100 characters in the name of an API key. `detected_at` of an incident must be a date.
 - Evidence generated with `compliance_pack_id` is checked against the framework of that pack. Before, it was checked against `nta-2077` unless the request also named the framework.
-
-### Fixed
-
-- The number of requests in the coverage of an assessment left out what `nuclei`, `nikto` and `sqlmap` sent. They are counted now. `nmap` and the port check show no number, because they do not send HTTP requests through IshAstra.
-- Scheduled scans chose HTTPS for every port whose number ended in `443` (for example 1443). They now choose HTTPS only for port 443.
-- **A problem that was still there could get a signed proof of fix.** This happened when the sign-in had expired and the site showed its login page, when a scan without a sign-in followed one with a sign-in, and when a parameter, script or API endpoint was no longer linked or came after the first 15 parameters. IshAstra now confirms a fix only when the target answers at the same address and with the same kind of sign-in, and it looks at the place of the earlier finding again. **If you ran the code from `main` after 5.0.0, check its proofs of fix again:** start a new assessment of the target, with fresh sign-in headers where you used them. A problem that is still there opens its finding again. For a page that nothing links to any more, call `POST /api/findings/:id/retest`.
-- The Active Injection Probe counted as complete when its attacks got no answer (for example HTTP 429), or when a page had more than 15 parameters. It is now shown as incomplete.
-- The Active Injection Probe missed database, directory and script errors on pages with HTTP 500, and reported a leaked system file when the page always contains a text like `[fonts]`.
-- Sign-in headers were sent to other hosts inside the scope after a redirect, and unencrypted after a redirect from HTTPS to HTTP. They now stay with the target.
-- With sign-in headers, the crawler and the Active Injection Probe opened links such as `/logout` and ended the session, so later checks saw nothing. They open links that look like sign-out or delete without the headers.
-- Built-in checks read `&amp;` in a link as part of a parameter name, so the Active Injection Probe did not test the second and later parameters of such links.
-- The OpenAPI Analyzer hid endpoints that gave no usable answer. It is now shown as incomplete.
-- CI did not notice when a whole group of tests was skipped.
-- Hostile input can no longer keep the server busy for seconds or fill its memory: deeply nested JSON, pages of a scanned site, OpenAPI documents, evidence bundles and imports with one very long value. Requests over the rate limit are refused before their content is read.
-- A scan with a sign-in no longer signs itself out through a redirect, a script address or a link with an encoded character.
-- `POST /api/reports/executive/verify` checks the report that was sent, not a second one hidden inside it.
-- Text from an imported finding can no longer add headings, links or HTML to the remediation brief.
-- Using an API key can no longer undo its revocation by another server process.
-- A key without the administrator role can no longer start a scan with the policy of another workspace.
-- The health check of the Caddy container always failed, so `docker compose up --wait` never finished. Compose now also passes on `ISHASTRA_MAX_SCANS`, `ISHASTRA_MAX_SCANS_PER_WORKSPACE` and `ISHASTRA_MAX_WAITING_PER_WORKSPACE`.
-- The light theme has readable contrast for the borders of fields and for "low" and gold text in a highlighted row.
-
-## 5.0.0 (2026-12-29)
-
-### Before you upgrade from 4.0.2
-
-- If you use testing permits, independent reviews, evidence packs for a complete framework, or create workspaces for others, set `ISHASTRA_ENTERPRISE=1`. Without it they are hidden; your records stay in the database. See **Editions** below.
-- Make a backup and copy it to another host. One migration removes stored integration tokens and settings that nothing used. Another marks open findings that earlier versions recorded without having observed anything as false positives. This cannot be undone without the backup.
-- Docker Compose 2.24.4 or newer is needed. The container now applies migrations itself at every start.
-- Run `npm run preflight`, or `docker compose exec ishastra node scripts/preflight.mjs` with Docker: the image no longer contains `npm`. It checks settings that earlier versions accepted silently, such as an expired scope file.
-- `docker-compose.production.yml` now starts a daily backup by itself. If you already have one in cron, remove one of the two. The files stay in the volume of that server, so keep copying them to another host.
-- Review the API keys under **Settings**. Keys never expired, and earlier versions did not say so.
-- Scripts that change a scope (`POST /api/scope`) or decide an approval must send the header `X-MFA-Code` when the workspace has a second factor. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until it has one.
-- The first start encrypts the secrets of the second factor. 4.0.2 cannot read them any more, so update all servers of one database together, and go back only with the backup.
-- `ISHASTRA_AUDIT_HMAC_KEY` must stay the same. With another key the server refuses to work on an existing audit log.
-- The audit log now has a signed end. It protects the entries from the first one that the new version writes. If you follow the steps for a lost audit key, use the current ones in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#lost-audit-key): they have one more line.
-- Control bundles signed before still verify, with a note that the wording of the controls has changed since. Trust Passports keep the old tier name in their token until they are refreshed.
-- The score of the executive report can drop. A problem that somebody only marked as resolved counts as open until a new check confirms the fix. Select **Check the fix** for these findings.
-- Auditor links can only be issued by somebody who may manage API keys (approver or administrator), with the second factor where it is required.
-- A scope with a private address (`10.x`, `192.168.x`, `localhost`, `*.internal`) is refused when it is saved. IshAstra never scanned them. Remove them from the scope before you save it again.
-- Findings imported from Nuclei, ZAP or SARIF files get a more precise identity. The first import of the same file creates new entries once.
-- Scripts that send `outcome: "verified_fixed"` to `/api/findings/:id/retest` must send no outcome, so that IshAstra checks, or `reported_fixed`.
-
-### Editions
-
-- IshAstra is now licensed under the GNU Affero General Public License 3.0 instead of the Apache License 2.0. It stays open source. New: whoever changes it and lets others use it over a network must offer them the changed source code. Versions published before keep the Apache License.
-- Testing permits, independent reviews, evidence packs for a complete framework and creating workspaces for other organizations are now in the folder `ee/` under the [PolyForm Small Business License](ee/LICENSE): free for companies with fewer than 100 people and less than 1 million USD revenue a year, paid for larger ones.
-- `scripts/setup.sh` installs everything with one command.
-- The dashboard and the page `/verify` link to the source code.
-- The published image contains `nuclei`, but no longer `nmap`, `nikto` and `sqlmap`, because their licenses limit passing them on. An image that you build yourself can still have all four.
-- Firebase accounts that do not come from Google can no longer sign in.
-
-### Added
-
-- Remediation brief: the Findings page and `GET /api/remediation-brief` export the open findings, worst first, with owners, due dates, fix guidance and the authorization details of the scope. Findings show their fix advice in the dashboard, the SARIF report carries it in `rules[].help` and the executive report lists it with the scope authorization reference.
-- The remediation brief groups findings into **Patterns** — by weakness (CWE), by asset and by recurrence across runs — so a systemic cause stands out.
-- Findings that carry a CVSS v3.1 vector (for example from Nuclei) get a computed base score and severity, shown in the remediation brief.
-- Anybody who was given an executive report can check it on the page `/verify`, like a proof of fix.
-- `DELETE /api/controls/auditor/links` revokes all auditor links of a workspace.
-- At most 4 scans of one workspace and 12 of one server run at the same time. The others wait for their turn, and when 100 of a workspace wait, new ones are refused with HTTP 429. These limits are now tunable per host with `ISHASTRA_MAX_SCANS`, `ISHASTRA_MAX_SCANS_PER_WORKSPACE` and `ISHASTRA_MAX_WAITING_PER_WORKSPACE`; lower them on a small machine.
-- The dashboard shows what is missing before a scan is possible: second factor, written permission, approval. **New Assessment** leads there as long as every scan would be refused.
-- The page **Customer Approvals**: request, give, refuse and revoke an approval, and prove with a DNS record who controls a domain.
-- Supabase can be the database: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#supabase-as-the-database). Migrations and restores close the tables to its public API.
-- `scripts/load-test.mjs` measures how fast an installation answers when many people work at once.
-- The MCP server (`npm run mcp`) adds read-only tools so an AI assistant can read the scope (`get_scope`), check a target before a scan (`check_scope`) and list policies (`list_policies`, `get_policy`), and caps each session's calls and repeats (`ISHASTRA_MCP_MAX_CALLS`, `ISHASTRA_MCP_MAX_REPEAT`) so a runaway agent cannot loop.
-- Proof of fix: IshAstra repeats the check that found a problem and signs the result. Anybody can check the proof on `/verify` or offline with the public key.
-- A logo: a shield for the written scope, an arrowhead (*astra*) inside it, and a check mark for the proven fix. It is on the dashboard, the page `/verify` and the report. The files are in `docs/brand/`.
-- NRB CRG 2023 §§140 and 143 (validation after a fix) as a regulatory control.
-- An image with `nmap`, `nuclei`, `nikto` and `sqlmap` in fixed versions, built with `ISHASTRA_EXTERNAL_SCANNERS=1`.
-- An image to download instead of building one: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#published-image). With Docker, `firebase-config.json` is now read from the project folder, so a change needs no new image.
-- Twelve built-in checks that run inside the scope, including JSON Web Tokens and a security.txt disclosure contact (RFC 9116).
-- A scope entry can authorize a public IP range in CIDR form (`203.0.113.0/24`); a range that overlaps a private range, or that is broader than `/16`, is refused.
-- Assessments in the background that survive a restart and can be cancelled.
-- Import of Nuclei, ZAP and SARIF results.
-- Regulatory controls for NRB CRG 2023 and NTA Byelaw 2077 with signed bundles, a time-limited link for auditors, drift alerts and incident report drafts.
-- A signed executive report.
-- The command line tool `ishastra` and `npm run preflight`.
-- Dialog for the second factor. A workspace that has set it up is asked for a code, also when the platform does not require it.
-- `PATCH /api/tenants/:id` to change the plan of a workspace or suspend it.
-- Several people can share a workspace, each with their own role: **Tenants → People**, or `members` in `PATCH /api/tenants/:id`. Before, everybody who signed in with Google got a separate workspace, so two people of one customer could not approve each other's requests without API keys.
-- `DELETE /api/tenants/:id` and **Delete** on the **Tenants** page remove a suspended workspace with all its records and people. The audit log stays.
-- `docker-compose.production.yml` makes a backup every day and reports as unhealthy when the newest is too old.
-- Customer approvals tied to the exact scope, and an independent approver, enforced when switched on.
-- `ishastra verify-bundle` checks a proof of fix, an evidence bundle and a control bundle offline.
-- `SQL_SSL` for databases on another host, and separate database users for migrations and for the application.
-- A CI gate result `inconclusive` (exit code 2) when the target could not be checked.
-
-### Changed
-
 - The documentation was checked against the code: CIDR scope entries, the scripts under `scripts/`, the public API routes and the new checks are now described everywhere.
 - Unused bitmap copies of the logo and comments in the source code were removed. Setup and security notes stay in the README and the documents.
 - The executive report shows for each target which checks ran in full and when. It gives a rating only when the security headers and the exposed files of at least one target were checked, and lists separately what a check confirmed as fixed, what was only reported as fixed and what a person closed.
@@ -160,7 +133,7 @@
 ### Removed
 
 - `ISHASTRA_AUDIT_FAILURE_MODE`, a test switch that made the audit log fail. The test now uses a database that really refuses the entry.
-- The mappings to the Nepali cyber security policy, Vietnamese law and India's DPDP rules, and the sandbox pack: their clauses were not taken from an original text. Also the rating word in `/api/posture`.
+- The old mappings to the Nepali cyber security policy (a new one is listed under **Added**), Vietnamese law and India's DPDP rules, and the sandbox pack: their clauses were not taken from an original text. Also the rating word in `/api/posture`.
 - Organizations and teams, the Integrations page, retest credits, and the routes `/api/assessments`, `/remediation`, `/api/evidence/verify/offline` and `/auth/logout`.
 - `scripts/egress-firewall.sh`. If you had applied it, remove its rules:
   `iptables -D OUTPUT -m owner --uid-owner 1000 -j ISHASTRA_EGRESS; iptables -F ISHASTRA_EGRESS; iptables -X ISHASTRA_EGRESS`
@@ -170,6 +143,24 @@
 
 ### Fixed
 
+- The number of requests in the coverage of an assessment left out what `nuclei`, `nikto` and `sqlmap` sent. They are counted now. `nmap` and the port check show no number, because they do not send HTTP requests through IshAstra.
+- Scheduled scans chose HTTPS for every port whose number ended in `443` (for example 1443). They now choose HTTPS only for port 443.
+- **A problem that was still there could get a signed proof of fix.** This happened when the sign-in had expired and the site showed its login page, when a scan without a sign-in followed one with a sign-in, and when a parameter, script or API endpoint was no longer linked or came after the first 15 parameters. IshAstra now confirms a fix only when the target answers at the same address and with the same kind of sign-in, and it looks at the place of the earlier finding again. **If you ran the code from `main` before this release, check its proofs of fix again:** start a new assessment of the target, with fresh sign-in headers where you used them. A problem that is still there opens its finding again. For a page that nothing links to any more, call `POST /api/findings/:id/retest`.
+- The Active Injection Probe counted as complete when its attacks got no answer (for example HTTP 429), or when a page had more than 15 parameters. It is now shown as incomplete.
+- The Active Injection Probe missed database, directory and script errors on pages with HTTP 500, and reported a leaked system file when the page always contains a text like `[fonts]`.
+- Sign-in headers were sent to other hosts inside the scope after a redirect, and unencrypted after a redirect from HTTPS to HTTP. They now stay with the target.
+- With sign-in headers, the crawler and the Active Injection Probe opened links such as `/logout` and ended the session, so later checks saw nothing. They open links that look like sign-out or delete without the headers.
+- Built-in checks read `&amp;` in a link as part of a parameter name, so the Active Injection Probe did not test the second and later parameters of such links.
+- The OpenAPI Analyzer hid endpoints that gave no usable answer. It is now shown as incomplete.
+- CI did not notice when a whole group of tests was skipped.
+- Hostile input can no longer keep the server busy for seconds or fill its memory: deeply nested JSON, pages of a scanned site, OpenAPI documents, evidence bundles and imports with one very long value. Requests over the rate limit are refused before their content is read.
+- A scan with a sign-in no longer signs itself out through a redirect, a script address or a link with an encoded character.
+- `POST /api/reports/executive/verify` checks the report that was sent, not a second one hidden inside it.
+- Text from an imported finding can no longer add headings, links or HTML to the remediation brief.
+- Using an API key can no longer undo its revocation by another server process.
+- A key without the administrator role can no longer start a scan with the policy of another workspace.
+- The health check of the Caddy container always failed, so `docker compose up --wait` never finished. Compose now also passes on `ISHASTRA_MAX_SCANS`, `ISHASTRA_MAX_SCANS_PER_WORKSPACE` and `ISHASTRA_MAX_WAITING_PER_WORKSPACE`.
+- The light theme has readable contrast for the borders of fields and for "low" and gold text in a highlighted row.
 - With several servers on one database, an assessment in the background was lost when its server crashed before another one had noticed it. The other server now takes it over.
 - Removing the newest entries of the audit log was not noticed. Their number and hash are now signed, and `/api/audit/verify`, `/api/ready` and the reports show when entries are missing.
 - When an administrator opened the report of a single assessment of another workspace, it was signed with the name, scope and targets of the administrator's workspace.

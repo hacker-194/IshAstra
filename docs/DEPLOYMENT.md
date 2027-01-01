@@ -28,9 +28,10 @@ All settings are in `.env` in the project folder. [`.env.example`](../.env.examp
 ```bash
 cp .env.example .env
 chmod 600 .env
-for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHASTRA_PASSPORT_SECRET SQL_PASSWORD; do
+for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHASTRA_PASSPORT_SECRET SQL_PASSWORD SQL_ADMIN_PASSWORD; do
   sed -i "s/^$name=.*/$name=$(openssl rand -hex 32)/" .env
 done
+sed -i "s/^SQL_ADMIN_USER=.*/SQL_ADMIN_USER=ishastra_owner/" .env
 ```
 
 Then set `ISHASTRA_ALLOWED_DOMAINS` or `ISHASTRA_ALLOWED_EMAILS`: who may sign in with Google.
@@ -69,7 +70,7 @@ Each value is clamped to a safe range, so a mistaken setting can never remove th
 
 - You need Compose 2.24.4 or newer.
 - The application listens on `127.0.0.1:3000`, the proxy on `127.0.0.1:443`. PostgreSQL is reachable only inside the Compose network.
-- The container applies database migrations at every start.
+- The container `migrate` applies database migrations at every `docker compose up` and then ends. `docker compose ps -a` shows it as exited.
 - It runs as an ordinary user with a read-only file system. `./secrets` is available as `/app/secrets`, for example for a scope file or the certificate of a private authority.
 - To use your own PostgreSQL (15 or newer), set `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER` and `SQL_PASSWORD`. Set `SQL_SSL=1` when it is on another host. The server certificate is checked; for a private authority set `NODE_EXTRA_CA_CERTS=/app/secrets/ca.pem`, or without Docker the path of the file on this computer.
 
@@ -157,7 +158,18 @@ npm start
 
 Run `npm start` under a service manager that restarts it. After an unexpected error the server stops with exit code 1 instead of continuing in an unknown state.
 
-**Two database users.** The application's user does not need the right to change tables. Set `SQL_ADMIN_USER` and `SQL_ADMIN_PASSWORD` for the migrations: they then run as the administrator, who gives `SQL_USER` the rights the application needs.
+**Two database users.** `SQL_ADMIN_USER` owns the tables. Only migrations and backups use it. The application connects as `SQL_USER`, which can read and write records, but cannot change tables and can only add entries to the audit log. The migration creates this user if it is missing. `scripts/setup.sh` sets up both.
+
+An installation from before has one user for everything, and `preflight` warns about it. With Docker, change `.env` and run `docker compose up -d`:
+
+```ini
+SQL_ADMIN_USER=ishastra_app
+SQL_ADMIN_PASSWORD=<the value that SQL_PASSWORD had until now>
+SQL_USER=ishastra_server
+SQL_PASSWORD=<a new password, for example from: openssl rand -hex 32>
+```
+
+Without Docker, give `SQL_ADMIN_PASSWORD` only to `npm run db:migrate` and the backup, not to the server.
 
 **Private networks.** Private, loopback and cloud metadata addresses are always refused as targets.
 
@@ -209,7 +221,7 @@ A scope file is optional. Copy [`scope.example.json`](../scope.example.json), re
 - A policy can only narrow the scope.
 - A permit can only name hosts of the scope and ends with it at the latest. Permits that were already issued stay valid until you revoke them.
 
-**Customer approval.** With `ISHASTRA_REQUIRE_APPROVAL=1` a scan needs an approval of exactly the current scope. Request, give and revoke it on the page **Customer Approvals**, or with `POST /api/approvals` (`approver_email`, optionally `methods` and `expires_at`) and `POST /api/approvals/<id>/decide` (`{"decision": "approve"}`). IshAstra sends no e-mail: tell the approver yourself. Every change of the hosts, ports or end date of the scope ends its approvals. With `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1` another person or key must decide. An approval without the method `POST` also stops `nuclei`, `nikto` and `sqlmap`.
+**Customer approval.** With `ISHASTRA_REQUIRE_APPROVAL=1` a scan needs an approval of exactly the current scope. Request, give and revoke it on the page **Customer Approvals**, or with `POST /api/approvals` (`approver_email`, optionally `methods` and `expires_at`) and `POST /api/approvals/<id>/decide` (`{"decision": "approve"}`). IshAstra sends no e-mail: tell the approver yourself. Every change of the hosts, ports or end date of the scope ends its approvals. With `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1` another person or key must decide. The same setting applies when a finding is marked as false positive or accepted risk: it stays open until an approver who is somebody else chooses the same status. An approval without the method `POST` also stops `nuclei`, `nikto` and `sqlmap`.
 
 **Domain ownership.** On the same page you get a DNS `TXT` record for a domain. When IshAstra finds it, whoever asked controls the domain. This supports the written approval and does not replace it.
 
@@ -366,8 +378,9 @@ Stop the application, switch the second factor of that workspace off, start the 
 
 ```bash
 docker compose stop ishastra
-docker compose exec postgres psql -U ishastra_app -d ishastra -c \
-  "UPDATE workspace_records SET data = jsonb_set(data, '{enabled}', 'false') WHERE collection = 'mfa_states' AND record_id = 'admin'"
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+UPDATE workspace_records SET data = jsonb_set(data, '{enabled}', 'false') WHERE collection = 'mfa_states' AND record_id = 'admin';
+SQL
 docker compose up -d
 ```
 

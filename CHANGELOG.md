@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Before you upgrade from 5.0.0
+
+- The default profile is now `full` instead of `quick-evidence`. It sends about 150 requests instead of about 15 and tests parameters for injection with harmless values. Scripts that should stay as they were must send `"profile": "quick-evidence"`. A saved schedule keeps its profile.
+- With `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1`, the default of Docker Compose, marking a finding as false positive or accepted risk needs a second person. Scripts that read `updated` from `POST /api/findings/bulk` find the others in `waiting`.
+- Give the application a database user of its own. Without it everything works as before, and `preflight` warns. See **Two database users** in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#without-docker).
+
+### Added
+
+- The profile `full` runs every built-in web and API check.
+- **Two-Account Access Check**: with the sign-ins of two accounts (`auth_headers` and `second_auth_headers`, or two fields under **New Assessment**) a scan finds records that one account can read although they belong to the other.
+- When a profile does not test for injection or access control, the result of the assessment and of the CI gate says so. The report shows how many targets were tested for each.
+- `api-deep` and `api-full` also look for public secrets.
+
+### Changed
+
+- The check for open admin pages and APIs knows more addresses and also tries those that it finds in pages, scripts and the OpenAPI document. It ignores an API that gives every address the same answer.
+- The redirect check tests the parameters of links on the page, not only the start page.
+- One person proposes to close a finding without a fix, and an approver who is somebody else confirms it. This also applies to expert reviews.
+- With Docker Compose, a separate container applies the migrations. The application no longer needs the password of the database owner, and its own user cannot change or delete entries of the audit log.
+- The images of PostgreSQL and Caddy are fixed by their digest, and Dependabot proposes updates.
+
 ## 5.0.0 (2027-01-01)
 
 ### Before you upgrade from 4.0.2

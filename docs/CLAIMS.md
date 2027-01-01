@@ -20,7 +20,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 | Area | Status |
 |---|---|
 | Scope gate, approvals, policies, permits | Working, covered by automated tests |
-| Fifteen built-in checks | Working, covered by automated tests against local targets. Fourteen only read; the Active Injection Probe sends benign, non-destructive probes to discovered parameters and is scope-gated like the rest. |
+| Sixteen built-in checks | Working, covered by automated tests against local targets. Not yet measured against a public collection of known weaknesses. Fifteen only read; the Active Injection Probe sends benign, non-destructive probes to discovered parameters and is scope-gated like the rest. |
 | Proof of fix | Working, covered by automated tests with the built-in checks. Imported findings cannot get a proof: IshAstra did not find them itself. |
 | `nmap`, `nuclei`, `nikto`, `sqlmap` | Optional. The versions in `scripts/install-scanners.sh` were run in the container against a local test server and stayed inside the scope. Other versions are not tested. |
 | Ghidra binary review | Manual. IshAstra imports the findings as JSON. It does not run Ghidra. |
@@ -46,6 +46,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 - Only addresses on the public internet can be scanned. Internal systems are out of reach.
 - The rating of a report rests on what the checks saw, from outside. A user may give sign-in headers so that the built-in checks also see pages behind a login. Those headers are stored encrypted with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, are sent only to the host of the target, and are not used by external scanners. The report lists the checks for each target.
 - IshAstra notices an expired sign-in by a redirect, another HTTP status or a password field. A site that shows signed-out visitors the same address and status without a password field looks the same as before, so use fresh sign-in headers before you rely on a proof for a page behind a login.
+- The Two-Account Access Check sees only records whose address is in a link or in a JSON list of the first account, and only reading, not changing. It cannot know whether two accounts may share a record, so a person must check each finding. Without a finding, access control can still be broken elsewhere.
 - The Active Injection Probe tests at most 15 parameters of a page in one scan, places of earlier findings first. When there are more, the check is shown as incomplete with both numbers.
 - The number of records in one workspace is not limited. All records are held in memory, so very large workspaces need a larger server. Old assessments are removed only when `ISHASTRA_KEEP_ASSESSMENTS_DAYS` is set.
 - A workspace has one second factor for all of its people.

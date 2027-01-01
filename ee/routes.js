@@ -4,6 +4,7 @@ import { PERMISSIONS, TIER_ORDER, meetsPlanTier } from '../lib/permissions.js';
 import { isHostAllowedInScope, readHostPatterns } from '../lib/scope_gate.js';
 import { formatBikramSambat } from '../public/js/bikram_sambat.js';
 import { issueTestingPermit, verifyPermitToken } from './permits.js';
+import { CLOSED_WITHOUT_FIX, setFindingStatus } from '../lib/findings.js';
 
 const VALID_REVIEW_STATUSES = new Set(['pending_review', 'verified', 'false_positive', 'risk_accepted', 'retest_requested']);
 const SIGNED_OFF = new Set(['verified', 'false_positive', 'risk_accepted']);
@@ -222,16 +223,9 @@ export function registerEnterpriseRoutes(app, ctx) {
     if (review.finding_fingerprint) {
       const f = getVisibleRecord(findings, req, review.finding_fingerprint);
       if (f) {
-        const closedByReview = String(f.verification || '').startsWith('human_') && ['false_positive', 'risk_accepted'].includes(f.status);
-        if (signedOff) {
-          f.verification = `human_${review.status}`;
-          if (review.status === 'false_positive') f.status = 'false_positive';
-          else if (review.status === 'risk_accepted') f.status = 'risk_accepted';
-          else if (closedByReview) f.status = 'open';
-        } else if (closedByReview) {
-          f.status = 'open';
-          f.verification = `human_${review.status}`;
-        }
+        const closedByReview = String(f.verification || '').startsWith('human_') && CLOSED_WITHOUT_FIX.includes(f.status);
+        const next = CLOSED_WITHOUT_FIX.includes(review.status) ? review.status : closedByReview ? 'open' : f.status;
+        if (setFindingStatus(f, next, req) && (signedOff || closedByReview)) f.verification = `human_${review.status}`;
         findings.set(f.fingerprint, f);
       }
     }

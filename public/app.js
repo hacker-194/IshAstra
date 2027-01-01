@@ -711,6 +711,7 @@ let findings = new Map();
 const isFixConfirmed = (f) => f.status === 'resolved' && Boolean(f.fix);
 
 function fixNote(f) {
+  if (f.closing) return html`<div class="cell-note">${f.closing.requested_by} proposes "${text(f.closing.status)}". An approver who is somebody else confirms it by choosing the same status.</div>`;
   if (isFixConfirmed(f)) return html`<div class="cell-note">Confirmed by a new check on ${formatDate(f.fix.verified_at)}</div>`;
   return f.status === 'resolved' ? html`<div class="cell-note">Reported by a person, not checked</div>` : '';
 }
@@ -726,7 +727,8 @@ function showSelection() {
 on('findings-rows', 'change', showSelection);
 
 onSubmit('bulk-form', async () => {
-  await send('POST', '/api/findings/bulk', { fingerprints: selectedFindings(), status: fieldValue('bulk-status') });
+  const { updated, waiting } = await send('POST', '/api/findings/bulk', { fingerprints: selectedFindings(), status: fieldValue('bulk-status') });
+  showToast(waiting ? `${waiting} finding(s) wait for a second person, ${updated} changed` : `${updated} finding(s) changed`, 'success');
   await loadView();
 });
 

@@ -6,22 +6,32 @@ x-logging: &logging
     max-size: 10m
     max-file: "5"
 
+x-database: &database
+  SQL_HOST: ${SQL_HOST:-postgres}
+  SQL_PORT: ${SQL_PORT:-5432}
+  SQL_DB_NAME: ${SQL_DB_NAME:-ishastra}
+  SQL_USER: ${SQL_USER:-ishastra_app}
+  SQL_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set in .env}
+  SQL_SSL: ${SQL_SSL:-}
+  SQL_SSL_REJECT_UNAUTHORIZED: ${SQL_SSL_REJECT_UNAUTHORIZED:-}
+  NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     container_name: ishastra-postgres
     restart: unless-stopped
     logging: *logging
     environment:
       POSTGRES_DB: ${SQL_DB_NAME:-ishastra}
-      POSTGRES_USER: ${SQL_USER:-ishastra_app}
-      POSTGRES_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set in .env}
+      POSTGRES_USER: ${SQL_ADMIN_USER:-${SQL_USER:-ishastra_app}}
+      POSTGRES_PASSWORD: ${SQL_ADMIN_PASSWORD:-${SQL_PASSWORD:?SQL_PASSWORD must be set in .env}}
     volumes:
       - ishastra-pgdata:/var/lib/postgresql/data
     networks:
       - ishastra-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${SQL_USER:-ishastra_app} -d ${SQL_DB_NAME:-ishastra}"]
+      test: ["CMD-SHELL", "pg_isready -U ${SQL_ADMIN_USER:-${SQL_USER:-ishastra_app}} -d ${SQL_DB_NAME:-ishastra}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -34,20 +44,48 @@ services:
           cpus: "0.50"
           memory: 512M
 
-  ishastra:
-    build:
+  # Only this container and the backup get the password of the database owner.
+  migrate:
+    build: &build
       context: .
       args:
         ISHASTRA_EXTERNAL_SCANNERS: ${ISHASTRA_EXTERNAL_SCANNERS:-0}
-    container_name: ishastra-app
     image: ${ISHASTRA_IMAGE:-ishastra}
+    command: ["node", "scripts/migrate.mjs"]
     logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
+    environment:
+      <<: *database
+      SQL_ADMIN_USER: ${SQL_ADMIN_USER:-}
+      SQL_ADMIN_PASSWORD: ${SQL_ADMIN_PASSWORD:-}
+    volumes:
+      - ./secrets:/app/secrets:ro
+    networks:
+      - ishastra-net
+    restart: "no"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      disable: true
+
+  ishastra:
+    build: *build
+    container_name: ishastra-app
+    image: ${ISHASTRA_IMAGE:-ishastra}
+    command: ["node", "--import", "tsx/esm", "server.js"]
+    logging: *logging
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:3000:3000"
     environment:
+      <<: *database
       NODE_ENV: production
       PORT: "3000"
       ISHASTRA_API_KEY: ${ISHASTRA_API_KEY:?ISHASTRA_API_KEY must be set in .env}
@@ -81,16 +119,8 @@ services:
       ISHASTRA_METRICS_TOKEN: ${ISHASTRA_METRICS_TOKEN:-}
       ISHASTRA_KEEPALIVE_TIMEOUT_MS: ${ISHASTRA_KEEPALIVE_TIMEOUT_MS:-}
       ISHASTRA_REQUEST_TIMEOUT_MS: ${ISHASTRA_REQUEST_TIMEOUT_MS:-}
-      SQL_HOST: ${SQL_HOST:-postgres}
-      SQL_PORT: ${SQL_PORT:-5432}
-      SQL_DB_NAME: ${SQL_DB_NAME:-ishastra}
-      SQL_USER: ${SQL_USER:-ishastra_app}
-      SQL_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set in .env}
       SQL_POOL_MAX: ${SQL_POOL_MAX:-}
       SQL_STATEMENT_TIMEOUT_MS: ${SQL_STATEMENT_TIMEOUT_MS:-}
-      SQL_SSL: ${SQL_SSL:-}
-      SQL_SSL_REJECT_UNAUTHORIZED: ${SQL_SSL_REJECT_UNAUTHORIZED:-}
-      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
     volumes:
       - ./secrets:/app/secrets:ro
       - ./firebase-config.json:/app/firebase-config.json:ro
@@ -119,7 +149,7 @@ services:
       start_period: 15s
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     container_name: ishastra-caddy
     logging: *logging
     depends_on:
@@ -151,20 +181,16 @@ services:
       start_period: 10s
 
   backup:
-    image: postgres:${BACKUP_POSTGRES_VERSION:-16}-alpine
+    # Dependabot cannot update this line: use the digest of the service postgres.
+    image: postgres:${BACKUP_POSTGRES_VERSION:-16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93}${BACKUP_POSTGRES_VERSION:+-alpine}
     profiles: ["backup"]
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      SQL_HOST: ${SQL_HOST:-postgres}
-      SQL_PORT: ${SQL_PORT:-5432}
-      SQL_DB_NAME: ${SQL_DB_NAME:-ishastra}
-      SQL_USER: ${SQL_USER:-ishastra_app}
-      SQL_PASSWORD: ${SQL_PASSWORD:?SQL_PASSWORD must be set in .env}
-      SQL_SSL: ${SQL_SSL:-}
-      SQL_SSL_REJECT_UNAUTHORIZED: ${SQL_SSL_REJECT_UNAUTHORIZED:-}
-      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+      <<: *database
+      SQL_ADMIN_USER: ${SQL_ADMIN_USER:-}
+      SQL_ADMIN_PASSWORD: ${SQL_ADMIN_PASSWORD:-}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
     volumes:
       - ./scripts:/scripts:ro

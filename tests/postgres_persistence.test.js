@@ -131,18 +131,25 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.equal(await tables(), 0);
 
     const appUser = `app_${env.SQL_DB_NAME}`;
-    await db.query(`CREATE ROLE ${appUser} LOGIN PASSWORD 'app-user-password'`);
     const split = { ...env, SQL_ADMIN_USER: env.SQL_USER, SQL_ADMIN_PASSWORD: env.SQL_PASSWORD, SQL_USER: appUser, SQL_PASSWORD: 'app-user-password' };
     const starts = await Promise.all([1, 2, 3].map(() => run(['scripts/migrate.mjs'], split)));
     assert.deepEqual(starts.map((r) => r.code), [0, 0, 0], starts.map((r) => r.output).join());
     const { api } = await boot(t, { ...split, SQL_ADMIN_USER: '', SQL_ADMIN_PASSWORD: '' });
     assert.equal((await api('GET', '/api/ready')).status, 200);
     assert.equal((await api('POST', '/api/policies', { name: 'P', include: ['a.example.test'] })).status, 201);
+    const asApp = new Client({ host: split.SQL_HOST, port: Number(split.SQL_PORT), database: split.SQL_DB_NAME, user: appUser, password: split.SQL_PASSWORD });
+    await asApp.connect();
+    for (const forbidden of ["UPDATE audit_entries SET event = 'x'", 'DELETE FROM audit_entries', 'TRUNCATE audit_entries', 'DROP TABLE users', 'CREATE TABLE mine (id int)', 'DELETE FROM schema_migrations', 'CREATE ROLE other']) {
+      await assert.rejects(asApp.query(forbidden), /permission denied|must be owner/, forbidden);
+    }
+    await asApp.end();
 
     const preflight = async () => (await run(['scripts/preflight.mjs', '--allow-insecure'], { ...split, ISHASTRA_BASE_URL: '', ISHASTRA_SCOPE_FILE: '' })).output;
     assert.match(await preflight(), /\[warn\] ISHASTRA_SCOPE_FILE is not set and no scope is recorded/);
     assert.equal((await api('POST', '/api/scope', { program: 'Preflight', include: ['a.example.test'], allowed_ports: [443] })).status, 200);
     assert.match(await preflight(), /\[ok\] workspace scope recorded \(Preflight, 1 include pattern\(s\)\)/);
+    assert.doesNotMatch(await preflight(), /may change the audit log/);
+    assert.match((await run(['scripts/preflight.mjs', '--allow-insecure'], { ...env, ISHASTRA_BASE_URL: '', ISHASTRA_SCOPE_FILE: '' })).output, /\[warn\] .*may change the audit log/);
 
     await db.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${appUser}`);
     assert.match(await preflight(), /\[FAIL\] .*may not read and write/);

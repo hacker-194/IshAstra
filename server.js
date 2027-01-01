@@ -931,6 +931,7 @@ function recordFixes(job, auditHash) {
     return {
       ...f,
       status: 'resolved',
+      closing: null,
       verification: 'retest_verified_fixed',
       fix: { check, job_id: job.id, verified_at: now, audit_hash: auditHash },
       retest_history: [...(f.retest_history ?? []), { outcome: 'verified_fixed', check, job_id: job.id, retested_at: now }],

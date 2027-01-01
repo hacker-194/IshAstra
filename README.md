@@ -73,7 +73,7 @@ npm run dev
 Open <http://127.0.0.1:3000>.
 
 1. **Scope**: enter a public website that you own or may test. Private addresses such as `192.168.1.10` are refused. [`scope.example.json`](scope.example.json) is a template.
-2. **Assessments**: start one. It takes a few seconds.
+2. **Assessments**: start one. The full check sends about 150 requests one after another, so a slow website takes some minutes.
 3. **Findings**: fix one of the problems on your website, then select **Check the fix**. When it is gone, download the proof.
 4. Open <http://127.0.0.1:3000/verify> and check the file.
 
@@ -90,7 +90,7 @@ These programs are made for practice. Run one on your own computer, and start Is
 | [DVWA](https://github.com/digininja/DVWA) | A classic PHP application |
 | [OWASP WebGoat](https://github.com/WebGoat/WebGoat) | An application behind a sign-in |
 
-IshAstra looks at what is reachable without signing in, so it finds only a part of their weaknesses. On real websites test only what you own, or a public bug bounty program whose rules allow automated scanning.
+Without sign-in headers IshAstra sees only what is reachable without an account, and it finds only a part of their weaknesses in any case. On real websites test only what you own, or a public bug bounty program whose rules allow automated scanning.
 
 ## Architecture
 
@@ -113,9 +113,11 @@ External scanners run as separate programs and get a filtering proxy that applie
 
 ## Checks
 
-Fifteen built-in checks look at the target from outside. They do not change data on the target.
+Sixteen built-in checks look at the target from outside. They do not change data on the target. The profile `full` is the default and runs every web and API check. The smaller profiles are faster, and their result says when injection or access control was not tested.
 
 For grey-box testing, an assessment can carry sign-in headers, for example `Cookie` or `Authorization`. IshAstra's own checks then see pages behind a login. Send them as `auth_headers`, a JSON object, to `POST /api/assess`, or enter them under **New Assessment** in the dashboard. IshAstra stores them encrypted, never shows them again, and uses them again for **Check the fix**. They go only to the host and port of the target, and never from HTTPS to HTTP: if the target redirects to another host, start the assessment with that address. Links that look like sign-out or delete are opened without them. External scanners do not use them.
+
+Add the sign-in of a second account as `second_auth_headers`, and IshAstra also checks whether that account can read records of the first one. Use two ordinary test accounts that must not see each other's data. It only reads, and it never stores the content of the records.
 
 | Check | What it looks at |
 |---|---|
@@ -125,8 +127,9 @@ For grey-box testing, an assessment can carry sign-in headers, for example `Cook
 | OpenAPI Analyzer | OpenAPI/Swagger discovery, security schemes, and tests declared secured GET endpoints without sign-in |
 | JWT Weakness Review | Decode-only review of tokens in responses (no secret testing) |
 | Security.txt Disclosure Check | RFC 9116 vulnerability-disclosure contact |
-| Authz Differential | Unauthenticated admin/API exposure, header overrides |
-| SSRF & Redirect Surface Check | Open redirects and risky URL parameters (no out-of-band callback) |
+| Authz Differential | Admin and API addresses that answer without a sign-in: usual ones and those found in pages, scripts and the OpenAPI document; header overrides |
+| Two-Account Access Check | Whether a second account can read records of the first one (needs two sign-ins) |
+| SSRF & Redirect Surface Check | Open redirects, also in links of the page, and risky URL parameters (no out-of-band callback) |
 | Dynamic Validation | CORS reflection, cookie flags, canary encoding hygiene |
 | Mobile App Deep-Link & Config Review | `assetlinks.json` and `apple-app-site-association` |
 | Public Secret Leak Check | Page and linked same-origin scripts for live payment keys (Stripe), private keys and cloud tokens (values are not stored) |

@@ -51,7 +51,7 @@ ISHASTRA_API_KEY=<your-least-privilege-key> \
 
 | Tool | IshAstra endpoint | Notes |
 |------|-------------------|-------|
-| `run_assessment` | `POST /api/assess` | `target` required; `profile` defaults to `quick-evidence`; scope-gated server-side |
+| `run_assessment` | `POST /api/assess` | `target` required; `profile` defaults to `full`; scope-gated server-side |
 | `get_assessment` | `GET /api/assess/:job_id` | one job |
 | `get_assessment_sarif` | `GET /api/assess/:job_id/sarif` | findings as SARIF |
 | `get_assessment_report` | `GET /api/assess/:job_id/report` | actionable remediation report (signed) |

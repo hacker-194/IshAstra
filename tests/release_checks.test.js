@@ -162,6 +162,15 @@ test('Authz adapter ignores HTML SPA fallback responses for privileged paths', a
   }
 });
 
+test('Docker Compose uses fixed images, and the application never gets the password of the database owner', () => {
+  const services = fs.readFileSync('docker-compose.yml', 'utf8').split(/^volumes:/m)[0].split(/^ {2}(?=\w[\w-]*:$)/m).slice(1);
+  const of = (name) => services.find((text) => text.startsWith(`${name}:`));
+  const digest = (name) => /image: .*@(sha256:[0-9a-f]{64})/.exec(of(name))?.[1];
+  assert.ok(digest('postgres') && digest('caddy'));
+  assert.equal(digest('backup'), digest('postgres'));
+  assert.deepEqual(services.filter((text) => text.includes('SQL_ADMIN_PASSWORD')).map((text) => text.split(':')[0]), ['postgres', 'migrate', 'backup']);
+});
+
 test('CI security gate workflow removes third-party URLs and uses safe jq payload construction', () => {
   const workflow = fs.readFileSync('.github/workflows/security-gate.yml', 'utf8');
   assert.ok(!workflow.includes('prashannaghimire'), 'Must not hardcode third-party URL');

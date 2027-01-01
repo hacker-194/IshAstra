@@ -586,22 +586,21 @@ async function newAssessment() {
 on('btn-new-assessment', 'click', newAssessment);
 
 onSubmit('assessment-form', async () => {
-  const rawAuth = fieldValue('assess-auth-headers');
-  let authHeaders;
-  if (rawAuth) {
+  const [authHeaders, secondAuthHeaders] = ['assess-auth-headers', 'assess-second-auth-headers'].map((id, i) => {
+    const raw = fieldValue(id);
     try {
-      authHeaders = JSON.parse(rawAuth);
+      return raw ? JSON.parse(raw) : undefined;
     } catch {
-      throw new Error('Sign-in headers must be a JSON object, for example {"Cookie": "session=..."}.');
+      throw new Error(`The sign-in headers${i ? ' of the second account' : ''} must be a JSON object, for example {"Cookie": "session=..."}.`);
     }
-  }
+  });
   const profile = fieldValue('assess-profile');
   const policyId = fieldValue('assess-policy') || undefined;
   const targets = fieldValue('assess-targets-list').split(/\r?\n/).map((line) => line.trim())
     .filter((line) => line && !line.startsWith('#'));
   if (targets.length) {
     const batch = await send('POST', '/api/assess/batch', {
-      targets, profile, policy_id: policyId, auth_headers: authHeaders, async: true,
+      targets, profile, policy_id: policyId, auth_headers: authHeaders, second_auth_headers: secondAuthHeaders, async: true,
     });
     for (const result of batch.results) if (result.job_id) activeJobs.add(result.job_id);
     if (batch.failed) showToast(`${batch.failed} target(s) were refused. Check the scope and approval of each target.`, 'warning');
@@ -609,11 +608,12 @@ onSubmit('assessment-form', async () => {
     const target = fieldValue('assess-target');
     if (!target) throw new Error('Enter a target URL or a target list.');
     const job = await send('POST', '/api/assess', {
-      target, profile, policy_id: policyId, auth_headers: authHeaders, async: true,
+      target, profile, policy_id: policyId, auth_headers: authHeaders, second_auth_headers: secondAuthHeaders, async: true,
     });
     activeJobs.add(job.id);
   }
   byId('assess-auth-headers').value = '';
+  byId('assess-second-auth-headers').value = '';
   closeModal('modal-assessment');
   await openView('assessments');
 });
@@ -711,6 +711,7 @@ let findings = new Map();
 const isFixConfirmed = (f) => f.status === 'resolved' && Boolean(f.fix);
 
 function fixNote(f) {
+  if (f.closing) return html`<div class="cell-note">${f.closing.requested_by} proposes "${text(f.closing.status)}". An approver who is somebody else confirms it by choosing the same status.</div>`;
   if (isFixConfirmed(f)) return html`<div class="cell-note">Confirmed by a new check on ${formatDate(f.fix.verified_at)}</div>`;
   return f.status === 'resolved' ? html`<div class="cell-note">Reported by a person, not checked</div>` : '';
 }
@@ -726,7 +727,8 @@ function showSelection() {
 on('findings-rows', 'change', showSelection);
 
 onSubmit('bulk-form', async () => {
-  await send('POST', '/api/findings/bulk', { fingerprints: selectedFindings(), status: fieldValue('bulk-status') });
+  const { updated, waiting } = await send('POST', '/api/findings/bulk', { fingerprints: selectedFindings(), status: fieldValue('bulk-status') });
+  showToast(waiting ? `${waiting} finding(s) wait for a second person, ${updated} changed` : `${updated} finding(s) changed`, 'success');
   await loadView();
 });
 

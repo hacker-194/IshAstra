@@ -1,5 +1,5 @@
 import { computeScopeApprovalHash } from '../lib/approvals.js';
-import { recordFinding } from '../lib/findings.js';
+import { recordFinding, setFindingStatus } from '../lib/findings.js';
 import { isGenuineProof, PUBLIC_KEY, signProof } from '../lib/fix_proof.js';
 import { importScannerResults } from '../lib/importers.js';
 
@@ -100,8 +100,8 @@ export function registerImportRoutes(app, ctx) {
     };
     f.retest_history = Array.isArray(f.retest_history) ? f.retest_history : [];
     f.retest_history.push(entry);
-    [f.status, f.verification] = STATEMENTS[outcome];
-    f.fix = null;
+    const [status, verification] = STATEMENTS[outcome];
+    if (setFindingStatus(f, status, req)) Object.assign(f, { verification, fix: null });
     f.updated_at = nowEpoch();
     findings.set(f.fingerprint, f);
 
@@ -109,6 +109,7 @@ export function registerImportRoutes(app, ctx) {
       event: 'finding_retested',
       target: f.fingerprint,
       outcome,
+      waiting: f.closing?.status ?? null,
       evidence_hash: entry.evidence_hash,
       tenant_id: f.tenant_id,
       actor: req.tenant.tenant_id,

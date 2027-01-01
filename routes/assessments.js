@@ -1,5 +1,5 @@
-import { readAuthHeaders } from '../lib/ssrf_guard.js';
-import { CI_THRESHOLDS, PROFILES, buildCiSummary, evaluateCiGate } from '../lib/adapters.js';
+import { readSignIns } from '../lib/request_fields.js';
+import { CI_THRESHOLDS, DEFAULT_PROFILE, PROFILES, buildCiSummary, evaluateCiGate } from '../lib/adapters.js';
 import { PERMISSIONS } from '../lib/permissions.js';
 import { httpError } from '../lib/http_error.js';
 
@@ -46,13 +46,14 @@ export function registerAssessmentRoutes(app, ctx) {
     const asyncMode = req.body?.async === true || String(req.query.async || '') === '1';
     const result = await executeAssessmentCore({
       target: req.body?.target,
-      profile: String(req.body?.profile || 'quick-evidence'),
+      profile: String(req.body?.profile || DEFAULT_PROFILE),
       tenant: req.tenant,
       policyId: req.body?.policy_id,
       isPlatformAdmin: isAdmin(req),
       trigger: 'manual',
       asyncMode,
       authHeaders: req.body?.auth_headers,
+      secondAuthHeaders: req.body?.second_auth_headers,
     });
     if (asyncMode) {
       return res.status(202).json({
@@ -67,7 +68,7 @@ export function registerAssessmentRoutes(app, ctx) {
 
   app.post('/api/ci/gate', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), async (req, res) => {
     const target = String(req.body?.target || '').trim();
-    const profile = String(req.body?.profile || 'quick-evidence').trim();
+    const profile = String(req.body?.profile || DEFAULT_PROFILE).trim();
     const failOn = String(req.body?.fail_on || 'high').toLowerCase();
 
     try {
@@ -82,6 +83,7 @@ export function registerAssessmentRoutes(app, ctx) {
         isPlatformAdmin: isAdmin(req),
         trigger: 'ci_gate',
         authHeaders: req.body?.auth_headers,
+        secondAuthHeaders: req.body?.second_auth_headers,
       });
 
       const { verdict, reason, counts } = evaluateCiGate(job, failOn);
@@ -133,7 +135,7 @@ export function registerAssessmentRoutes(app, ctx) {
   const MAX_BATCH_TARGETS = 50;
   app.post('/api/assess/batch', requireAuth, requirePermission(PERMISSIONS.ASSESS_RUN), async (req, res) => {
     const b = req.body || {};
-    const profile = String(b.profile || 'quick-evidence').trim();
+    const profile = String(b.profile || DEFAULT_PROFILE).trim();
     if (!Object.hasOwn(PROFILES, profile)) {
       throw httpError(400, `Unknown profile '${profile}'; choose from ${Object.keys(PROFILES).sort().join(', ')}`);
     }
@@ -141,8 +143,7 @@ export function registerAssessmentRoutes(app, ctx) {
     const targets = [...new Set(rawTargets.map((item) => String(item ?? '').trim()).filter((item) => item && !item.startsWith('#')))];
     if (!targets.length) throw httpError(400, 'targets must name at least one target URL');
     if (targets.length > MAX_BATCH_TARGETS) throw httpError(400, `At most ${MAX_BATCH_TARGETS} targets are allowed in one batch`);
-    const authCheck = readAuthHeaders(b.auth_headers);
-    if (authCheck?.error) throw httpError(400, authCheck.error);
+    readSignIns(b.auth_headers, b.second_auth_headers);
     const asyncMode = b.async === true || String(req.query.async || '') === '1';
     const results = [];
     for (const target of targets) {
@@ -156,6 +157,7 @@ export function registerAssessmentRoutes(app, ctx) {
           trigger: 'manual',
           asyncMode,
           authHeaders: b.auth_headers,
+          secondAuthHeaders: b.second_auth_headers,
         });
         results.push({ target, job_id: job.id, state: job.state });
       } catch (err) {

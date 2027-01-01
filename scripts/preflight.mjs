@@ -92,12 +92,13 @@ async function main() {
       const tables = ['users', 'workspace_state', 'workspace_records', 'audit_entries', 'revoked_permit_ids'];
       const { rows } = await client.query(`
         SELECT name, to_regclass(name) IS NOT NULL AS found, (
-          SELECT bool_and(has_table_privilege(to_regclass(name), right_name)) FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) AS right_name
-        ) AS usable FROM unnest($1::text[]) AS name`, [tables]);
+          SELECT bool_and(has_table_privilege(to_regclass(name), right_name)) FROM unnest(ARRAY['SELECT', 'INSERT'] || CASE WHEN name = 'audit_entries' THEN '{}' ELSE ARRAY['UPDATE', 'DELETE'] END) AS right_name
+        ) AS usable, has_table_privilege(to_regclass(name), 'UPDATE, DELETE') AS changeable FROM unnest($1::text[]) AS name`, [tables]);
       const missing = rows.filter((r) => !r.found).map((r) => r.name);
       const locked = rows.filter((r) => r.found && !r.usable).map((r) => r.name);
       if (missing.length) fail(`database is missing tables: ${missing.join(', ')} (run npm run db:migrate)`);
       if (locked.length) fail(`${process.env.SQL_USER} may not read and write: ${locked.join(', ')} (set SQL_ADMIN_USER and run npm run db:migrate, which grants the rights)`);
+      if (rows.find((r) => r.name === 'audit_entries').changeable) warn(`${process.env.SQL_USER} may change the audit log. Give the application a database user of its own, see "Two database users" in docs/DEPLOYMENT.md`);
       if (!missing.length && !locked.length) ok(`database tables present and writable (${tables.length})`);
       if (!scopeChecked) {
         const { rows: scopeRows } = await client.query("SELECT value FROM workspace_state WHERE key = 'active_scope'");

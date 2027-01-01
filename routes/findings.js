@@ -1,4 +1,4 @@
-import { buildRemediationBrief, renderRemediationBriefMarkdown } from '../lib/findings.js';
+import { buildRemediationBrief, renderRemediationBriefMarkdown, setFindingStatus } from '../lib/findings.js';
 import { SEVERITIES } from '../lib/executive_report.js';
 import { MAX_OWNER_LENGTH } from '../lib/request_fields.js';
 
@@ -69,13 +69,6 @@ export function registerFindingRoutes(app, ctx) {
     res.json(paginate(list, req.query.page, req.query.page_size || 100));
   });
 
-  function setFindingStatus(finding, status) {
-    if (status === finding.status) return;
-    finding.status = status;
-    finding.fix = null;
-    if (finding.verification === 'retest_verified_fixed') finding.verification = 'live_scanner';
-  }
-
   app.post('/api/findings/bulk', requireAuth, async (req, res) => {
     const ids = Array.isArray(req.body?.fingerprints) ? req.body.fingerprints.filter((fp) => typeof fp === 'string') : [];
     if (ids.length > 1000) return res.status(400).json({ detail: 'At most 1000 findings can be changed at once' });
@@ -83,19 +76,16 @@ export function registerFindingRoutes(app, ctx) {
     if (!VALID_FINDING_STATUSES.has(status)) {
       return res.status(400).json({ detail: `Invalid status '${status}'` });
     }
-    const changed = [];
+    const [changed, waiting] = [[], []];
     for (const fp of new Set(ids)) {
       const f = getVisibleRecord(findings, req, fp);
-      if (f) {
-        setFindingStatus(f, status);
-        changed.push([fp, f]);
-      }
+      if (f) (setFindingStatus(f, status, req) ? changed : waiting).push([fp, f]);
     }
-    findings.setMany(changed);
+    findings.setMany([...changed, ...waiting]);
     const updated = changed.length;
-    await appendAudit({ event: 'findings_bulk_updated', target: `${updated}_items`, fingerprints: changed.map(([fp]) => fp), status, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'findings_bulk_updated', target: `${updated}_items`, fingerprints: changed.map(([fp]) => fp), waiting: waiting.map(([fp]) => fp), status, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
     await commitWorkspaceChanges();
-    res.json({ updated, status });
+    res.json({ updated, waiting: waiting.length, status });
   });
 
   app.get('/api/findings/:fingerprint', requireAuth, (req, res) => {
@@ -115,11 +105,11 @@ export function registerFindingRoutes(app, ctx) {
     if (dueAt !== undefined && dueAt !== null && (!Number.isInteger(dueAt) || dueAt < 0 || dueAt > 32503680000)) {
       return res.status(400).json({ detail: 'due_at must be a time in seconds since 1970' });
     }
-    if (status !== undefined) setFindingStatus(f, status);
+    if (status !== undefined) setFindingStatus(f, status, req);
     if (typeof owner === 'string') f.owner = owner.trim();
     if (Number.isInteger(dueAt)) f.due_at = dueAt;
     findings.set(f.fingerprint, f);
-    await appendAudit({ event: 'finding_updated', target: f.fingerprint, status: f.status, tenant_id: f.tenant_id, actor: req.tenant.tenant_id });
+    await appendAudit({ event: 'finding_updated', target: f.fingerprint, status: f.status, waiting: f.closing?.status ?? null, tenant_id: f.tenant_id, actor: req.tenant.tenant_id });
     await commitWorkspaceChanges();
     res.json(f);
   });

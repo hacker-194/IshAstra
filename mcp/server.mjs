@@ -25,7 +25,7 @@ server.registerTool(
   'run_assessment',
   {
     description:
-      'Run an authorized, non-destructive, scope-gated IshAstra assessment of a target. Authorization, scope and approval are enforced by the IshAstra server; out-of-scope or unpermitted requests are rejected. profile defaults to "quick-evidence".',
+      'Run an authorized, non-destructive, scope-gated IshAstra assessment of a target. Authorization, scope and approval are enforced by the IshAstra server; out-of-scope or unpermitted requests are rejected. profile defaults to "full", all web and API checks of IshAstra; "quick-evidence" looks only at headers and exposed files.',
     inputSchema: {
       target: z.string(),
       profile: z.string().optional(),

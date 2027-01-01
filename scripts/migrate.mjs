@@ -8,7 +8,8 @@ import { sqlSslOptions } from '../lib/config.js';
 const USAGE = `Usage: node scripts/migrate.mjs [--dry-run]
 
 Connects as SQL_ADMIN_USER, or as SQL_USER if no administrator is set. If the two
-differ, SQL_USER is given the rights the application needs on all tables.`;
+differ, SQL_USER is created if it is missing and gets only the rights the application
+needs. It can add entries to the audit log, but not change or delete them.`;
 
 const MIGRATIONS_DIR = new URL('../drizzle/', import.meta.url);
 const MIGRATION_LOCK = 4_741_002;
@@ -61,12 +62,18 @@ async function applyMigrations(client, dryRun) {
   console.log(dryRun ? `Dry run complete: ${count} migration(s) to apply.` : `Migrations complete (${count} applied, ${files.length} total).`);
 }
 
-async function grantRights(client, appUser) {
+async function grantRights(client, appUser, password) {
   const role = client.escapeIdentifier(appUser);
+  const { rowCount } = await client.query('SELECT FROM pg_roles WHERE rolname = $1', [appUser]);
+  if (!rowCount) {
+    if (!password) throw new Error(`${appUser} does not exist, and SQL_PASSWORD is needed to create it`);
+    await client.query(`CREATE ROLE ${role} LOGIN PASSWORD ${client.escapeLiteral(password)}`);
+  }
   await client.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
   await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`);
+  await client.query(`REVOKE UPDATE, DELETE ON audit_entries, schema_migrations FROM ${role}`);
   await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
-  console.log(`The application user ${appUser} may read and write all tables.`);
+  console.log(`The application user ${appUser} may read and write the tables, and only add to the audit log.`);
 }
 
 async function main() {
@@ -92,7 +99,7 @@ async function main() {
   try {
     await applyMigrations(client, options['dry-run']);
     if (!options['dry-run']) await client.query(fs.readFileSync(new URL('close-data-api.sql', import.meta.url), 'utf8'));
-    if (!options['dry-run'] && env('SQL_USER') && env('SQL_USER') !== user) await grantRights(client, env('SQL_USER'));
+    if (!options['dry-run'] && env('SQL_USER') && env('SQL_USER') !== user) await grantRights(client, env('SQL_USER'), env('SQL_PASSWORD'));
   } finally {
     await client.end().catch(() => {});
   }

@@ -10,7 +10,7 @@ test('run_assessment builds POST /api/assess with target + default profile', () 
   assert.equal(r.method, 'POST');
   assert.equal(r.path, '/api/assess');
   assert.equal(r.body.target, 'https://in.scope.example');
-  assert.equal(r.body.profile, 'quick-evidence');
+  assert.equal(r.body.profile, undefined, 'the server chooses its default profile');
   assert.equal(r.body.async, false);
 });
 

@@ -9,8 +9,8 @@ email="${1:-}"
 docker compose version >/dev/null 2>&1 || stop "Docker with Compose is missing, see https://docs.docker.com/get-docker/"
 docker info >/dev/null 2>&1 || stop "Docker is not running, or you may not use it."
 
-edits=(-e "s/^ISHASTRA_ALLOWED_EMAILS=.*/&$email/" -e "s/^ISHASTRA_ADMIN_EMAILS=.*/&$email/")
-for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHASTRA_PASSPORT_SECRET SQL_PASSWORD; do
+edits=(-e "s/^ISHASTRA_ALLOWED_EMAILS=.*/&$email/" -e "s/^ISHASTRA_ADMIN_EMAILS=.*/&$email/" -e "s/^SQL_ADMIN_USER=.*/&ishastra_owner/")
+for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHASTRA_PASSPORT_SECRET SQL_PASSWORD SQL_ADMIN_PASSWORD; do
   edits+=(-e "s/^$name=.*/&$(openssl rand -hex 32)/")
 done
 (umask 077 && sed "${edits[@]}" .env.example > .env)

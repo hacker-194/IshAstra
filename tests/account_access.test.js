@@ -7,7 +7,8 @@ import { boot, startTarget } from './helpers/server.js';
 const ALICE = { Cookie: 'sid=alice' };
 const BOB = { Cookie: 'sid=bob' };
 const ORDERS = { 17: { owner: 'alice', text: 'Blue chair for Alice, Lalitpur' }, 18: { owner: 'bob', text: 'Red lamp for Bob, Pokhara' } };
-const html = (user, body) => [200, `<html><nav><a href="/orders">Orders</a> Hello ${user}</nav><p>Served at ${Date.now()} ms</p>${body}</html>`, 'text/html'];
+let clock = 0;
+const html = (user, body) => [200, `<html><nav><a href="/orders">Orders</a> Hello ${user}</nav><p>Served at ${clock += 1} ms, visit a${clock}f</p>${body}</html>`, 'text/html'];
 const json = (data, status = 200) => [status, JSON.stringify(data), 'application/json'];
 const LOGIN = [200, '<html><h1>Sign in</h1><form><input type="password"></form></html>', 'text/html'];
 
@@ -63,6 +64,7 @@ test('Accounts that are kept apart, and data meant for both, give no alarm', asy
     'a refusal with HTTP 200': [shop({ mayRead: () => false, denied: (user) => html(user, '<h1>You may not see this order</h1>') }), 'ok'],
     'the start page instead of a refusal': [shop({ mayRead: () => false, denied: (user) => html(user, '') }), 'ok'],
     'a page that everybody can read': [shop({ order: (id) => (ORDERS[id] ? [200, `<h1>Chair ${id}</h1><p>In stock</p>`, 'text/html'] : [404, 'not found', 'text/plain']) }), 'ok'],
+    'an empty page with the time': [shop({ order: (id, user) => (user ? [200, `<h1>No such order</h1><p>Updated at 12:0${id === '17' ? 1 : 2}</p>`, 'text/html'] : LOGIN) }), 'incomplete'],
     'a catalogue that both accounts see': [shop({ listed: () => ['17', '18'] }), 'incomplete'],
   };
   for (const [name, [app, state]] of Object.entries(cases)) {

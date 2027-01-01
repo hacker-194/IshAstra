@@ -727,6 +727,7 @@ async function requireAuth(req, res, next) {
     req.user = resolved.user;
     req.actorId = resolved.user?.uid || resolved.apiKeyId || resolved.tenant.tenant_id;
     req.person = resolved.person ?? req.actorId;
+    req.actorName = resolved.user?.email || resolved.apiKeyName || req.actorId;
     const changesNothing = ['GET', 'HEAD'].includes(req.method) || READ_ONLY_POSTS.has(req.route.path);
     return currentActor.run(req.actorId, () => ownDbWrites.run([], () => (
       changesNothing ? next() : requirePermission(PERMISSIONS.ASSESS_RUN)(req, res, next)

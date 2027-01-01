@@ -16,7 +16,7 @@ test('One person proposes to close a finding, and an approver who is somebody el
   const [operator, asha, bina] = [await createKey('operator'), await createKey('approver'), await createKey('approver')];
 
   const proposed = await mark(a, 'false_positive', operator);
-  assert.deepEqual([proposed.status, proposed.closing.status], ['open', 'false_positive']);
+  assert.deepEqual([proposed.status, proposed.closing.status, proposed.closing.requested_by], ['open', 'false_positive', 'operator-key']);
   assert.equal((await mark(a, 'false_positive', operator)).status, 'open', 'nobody confirms alone');
   assert.equal((await mark(a, 'risk_accepted', asha)).status, 'open', 'another reason is a new proposal');
   assert.equal((await mark(a, 'risk_accepted', asha)).status, 'open');

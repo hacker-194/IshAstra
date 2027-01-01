@@ -4,7 +4,7 @@
   --neutral-50: #F7F4EE;
   --neutral-100: #F0ECE4;
   --neutral-300: #DCD4C7;
-  --neutral-400: #C4B9A9;
+  --neutral-400: #918676;
   --neutral-500: #6F665B;
   --neutral-600: #5B544B;
   --neutral-950: #171411;
@@ -22,7 +22,7 @@
   --action-primary-hover: #2E2924;
   --action-primary-text: #FFFFFF;
 
-  --brand-gold: #B45309;
+  --brand-gold: #A34A08;
   --brand-gold-light: rgba(180, 83, 9, 0.08);
   --brand-gold-dim: rgba(180, 83, 9, 0.16);
 
@@ -45,7 +45,7 @@
   --sev-medium-bg: rgba(180, 83, 9, 0.08);
   --sev-medium-line: rgba(180, 83, 9, 0.22);
 
-  --sev-low: #047857;
+  --sev-low: #046C4E;
   --sev-low-bg: rgba(4, 120, 87, 0.08);
   --sev-low-line: rgba(4, 120, 87, 0.22);
 

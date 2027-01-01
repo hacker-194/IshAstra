@@ -32,7 +32,7 @@ export function registerEnterpriseRoutes(app, ctx) {
     requireMfaIfEnforced,
     isAdmin,
     computeComplianceContext,
-    verifyAuditChain,
+    recentAuditCheck,
     getVisibleAuditLogs,
     getLastAuditHash,
     platformSettings,
@@ -124,7 +124,7 @@ export function registerEnterpriseRoutes(app, ctx) {
     const locale = req.query.locale === 'ne' ? 'ne' : 'en';
     const evaluated = evaluateFrameworkCoverage(fw, await computeComplianceContext(req.tenant.tenant_id));
     const generatedIso = new Date().toISOString();
-    const chainStatus = verifyAuditChain();
+    const chainStatus = await recentAuditCheck();
     const visibleAuditCount = (await getVisibleAuditLogs(req)).length;
     const pack = {
       schema: 'ishastra-compliance-evidence-v2',

@@ -57,7 +57,7 @@ export function registerApprovalRoutes(app, ctx) {
     const scopeDoc = getTenantScope(req).doc;
     const created = createApprovalRequest({
       tenantId: req.tenant.tenant_id,
-      requesterId: req.actorId,
+      requesterId: req.person,
       requesterName: req.user?.email || req.tenant.name || req.tenant.tenant_id,
       approverEmail: b.approver_email,
       approverName: b.approver_name,
@@ -94,6 +94,7 @@ export function registerApprovalRoutes(app, ctx) {
     const result = decideApprovalRequest(existing, {
       decision: b.decision,
       actorId: req.actorId,
+      person: req.person,
       actorEmail: req.user?.email,
       note: b.note || '',
       requireIndependentApprover: requireIndependent,

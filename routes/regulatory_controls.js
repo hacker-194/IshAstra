@@ -88,7 +88,7 @@ export function registerRegulatoryRoutes(app, ctx) {
 
   app.post('/api/controls/attest', requireAuth, async (req, res) => {
     const requested = req.body?.control_ids ?? ALL_CONTROLS.map((c) => c.id);
-    const controls = Array.isArray(requested) ? requested.map(getControlById) : [];
+    const controls = Array.isArray(requested) ? [...new Set(requested)].map(getControlById) : [];
     if (!controls.length || controls.includes(null)) {
       return res.status(400).json({ detail: 'control_ids must be a list of known control ids' });
     }
@@ -388,6 +388,8 @@ export function registerRegulatoryRoutes(app, ctx) {
       ? b.routing
       : ['critical', 'high'].includes(severity) ? 'immediate' : 'monthly';
     const nowIso = new Date().toISOString();
+    const detectedAt = b.detected_at ? Date.parse(String(b.detected_at)) : Date.now();
+    if (Number.isNaN(detectedAt)) return res.status(400).json({ detail: 'detected_at is not a date' });
     const id = `inc_${nowEpoch()}_${crypto.randomBytes(4).toString('hex')}`;
     const record = {
       id,
@@ -396,13 +398,13 @@ export function registerRegulatoryRoutes(app, ctx) {
       severity,
       routing,
       status: 'open',
-      detected_at: b.detected_at || nowIso,
+      detected_at: new Date(detectedAt).toISOString(),
       reported_at: nowIso,
       description: String(b.description || '').slice(0, 4000),
-      affected_assets: Array.isArray(b.affected_assets) ? b.affected_assets.slice(0, 50) : [],
+      affected_assets: Array.isArray(b.affected_assets) ? b.affected_assets.slice(0, 50).map((asset) => String(asset).slice(0, 300)) : [],
       evidence: Array.isArray(b.evidence) ? b.evidence.slice(0, 50) : [],
       incident_type: String(b.incident_type || 'unknown').slice(0, 100),
-      regulator: b.regulator || 'NTA',
+      regulator: String(b.regulator || 'NTA').slice(0, 100),
       timeline: [],
     };
     incidents.set(id, record);

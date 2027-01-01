@@ -67,7 +67,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
       category: String(b.category || 'Cloud / SaaS Vendor').trim(),
       country: String(b.country || 'Nepal').trim().slice(0, 64),
       residencyRegion: validResidencyRegions.has(b.residency_region) ? b.residency_region : platformSettings.residency_region,
-      frameworks: Array.isArray(b.frameworks) && b.frameworks.length ? b.frameworks : ['nta-2077', 'nrb-crg-2023'],
+      frameworks: Array.isArray(b.frameworks) && b.frameworks.length ? b.frameworks.slice(0, 6).map((name) => String(name).slice(0, 64)) : ['nta-2077', 'nrb-crg-2023'],
       signals: { ...incomingSignals, ...observedSignals(req.tenant.tenant_id, domain) },
       validDays: Number(b.valid_days) || 90,
       ownerNote: String(b.owner_note || '').slice(0, 500),
@@ -80,7 +80,12 @@ export function registerTrustNetworkRoutes(app, ctx) {
   });
 
   app.post('/api/passports/verify', requireAuth, (req, res) => {
-    const result = verifyPassportToken(req.body?.token);
+    let result = verifyPassportToken(req.body?.token);
+    if (result.valid) {
+      const current = passports.get(result.payload.passport_id);
+      if (!current) result = { valid: false, reason: 'This passport was removed' };
+      else if (current.token !== String(req.body.token).trim()) result = { valid: false, reason: 'A newer version replaced this passport' };
+    }
     res.status(result.valid ? 200 : 400).json(result);
   });
 
@@ -144,6 +149,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
       allowLoopback: isLoopbackAllowed(gate.host),
       scopeDoc: gate.scopeDoc,
       followRedirects: true,
+      signal: AbortSignal.timeout(30_000),
     });
     if (probeResult.blocked) {
       await appendAudit({ event: 'passport_probe_blocked', target: existing.id, reason: probeResult.reason, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });

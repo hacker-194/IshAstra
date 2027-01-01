@@ -70,7 +70,6 @@ export function registerComplianceRoutes(app, ctx) {
   app.post('/api/evidence/generate', requireAuth, async (req, res) => {
     const target = String(req.body?.target || '').trim();
     const jobId = String(req.body?.job_id || '').trim();
-    const frameworkId = String(req.body?.framework_id || 'nta-2077').trim();
     const locale = req.body?.locale === 'ne' ? 'ne' : 'en';
 
     const job = jobId
@@ -81,12 +80,19 @@ export function registerComplianceRoutes(app, ctx) {
     }
 
     const tenantId = job.tenant_id;
+    const packId = String(req.body?.compliance_pack_id || '').trim() || null;
+    const pack = packId ? loadCompliancePack(packId).pack : null;
+    if (packId && !pack) {
+      return res.status(404).json({ detail: `Unknown compliance_pack_id '${packId}'` });
+    }
+    const metadata = pack && evidenceMetadataForPack(pack);
+    const clauses = new Set(pack?.clause_mapping.map(({ id }) => id));
+    const fwOfPack = COMPLIANCE_FRAMEWORKS.find((framework) => framework.controls.some(({ id }) => clauses.has(id)));
+    const frameworkId = String(req.body?.framework_id || fwOfPack?.id || 'nta-2077').trim();
     const fw = getFrameworkById(frameworkId);
     if (!fw) return res.status(404).json({ detail: `Unknown framework_id '${frameworkId}'` });
-    const packId = String(req.body?.compliance_pack_id || '').trim() || null;
-    const metadata = packId ? evidenceMetadataForPack(loadCompliancePack(packId).pack) : null;
-    if (packId && !metadata) {
-      return res.status(404).json({ detail: `Unknown compliance_pack_id '${packId}'` });
+    if (fwOfPack && fw.id !== fwOfPack.id) {
+      return res.status(400).json({ detail: `The pack '${packId}' belongs to the framework '${fwOfPack.id}', not '${fw.id}'` });
     }
     const members = {
       'scope.json': JSON.stringify(getTenantScope({ tenant: { tenant_id: tenantId } }).doc || {}, null, 2),

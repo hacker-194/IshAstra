@@ -67,7 +67,7 @@ export function registerReportRoutes(app, ctx) {
   });
 
   app.post('/api/reports/executive/verify', (req, res) => {
-    const incoming = req.body?.report || req.body;
+    const incoming = req.body?.report_id ? req.body : req.body?.report;
     if (!incoming || typeof incoming !== 'object' || !incoming.signature || !incoming.report_id) {
       return res.status(400).json({ valid: false, detail: 'Executive report JSON must include report_id and signature' });
     }

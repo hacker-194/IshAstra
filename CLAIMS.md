@@ -50,6 +50,7 @@ For security officers, auditors and partners who evaluate IshAstra or a report m
 - The number of records in one workspace is not limited. All records are held in memory, so very large workspaces need a larger server.
 - A workspace has one second factor for all of its people.
 - Only administrators of the platform can add people to a workspace, and one e-mail address belongs to one workspace only.
-- Whoever may manage API keys can create a second key. An independent approver is therefore only as independent as the people who hold this right.
+- A key that a signed-in person makes counts as that person, so nobody can approve their own request with a second key. Keys made by a platform administrator count as separate people. An independent approver is therefore only as independent as the people who get those keys.
+- During a scan IshAstra also talks to targets whose HTTPS certificate is invalid, and reports the certificate. Sign-in headers are sent to them too, so give sign-in headers only for a target that you reach over a network you trust.
 - Rate limits are counted by each server separately.
 - The declared data region is a label in reports. It does not move data.

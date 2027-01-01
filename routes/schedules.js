@@ -31,8 +31,7 @@ export function registerScheduleRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/schedules', requireAuth, async (req, res) => {
-    if (!isAdmin(req)) return res.status(403).json({ detail: 'Only platform administrators can configure continuous schedules' });
+  app.post('/api/schedules', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
     const { enabled, frequency, profile } = req.body || {};
     if (typeof enabled === 'boolean') scheduleSettings.enabled = enabled;
     if (Object.hasOwn(SCHEDULE_SECONDS, frequency)) scheduleSettings.frequency = frequency;

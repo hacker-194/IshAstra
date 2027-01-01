@@ -12,6 +12,7 @@ const STATEMENTS = {
 
 export function registerImportRoutes(app, ctx) {
   const {
+    isAdmin,
     requireAuth,
     burstRateLimiter,
     executeAssessmentCore,
@@ -78,6 +79,7 @@ export function registerImportRoutes(app, ctx) {
         profile: found.profile,
         tenant: tenants.get(f.tenant_id) ?? req.tenant,
         policyId: found.policy_id,
+        isPlatformAdmin: isAdmin(req),
         trigger: 'retest',
         retestOf: f.fingerprint,
         asyncMode: true,

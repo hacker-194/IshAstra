@@ -124,7 +124,7 @@ IshAstra uses Supabase as an ordinary PostgreSQL. It needs the database password
 [`docker-compose.production.yml`](docker-compose.production.yml) makes the proxy public on ports 80 and 443 with a certificate that Caddy obtains and renews. It also requires a second factor, a recorded customer approval for scans, and a second person who gives that approval.
 
 1. Point a DNS `A` or `AAAA` record at the server and open ports 80 and 443.
-2. Set `ISHASTRA_DOMAIN=security.example.com` (the name only) and `ISHASTRA_BASE_URL=https://security.example.com` in `.env`.
+2. Set `ISHASTRA_DOMAIN=security.example.com` (the name only) and `ISHASTRA_PUBLIC_URL=https://security.example.com` in `.env`.
 3. Start it, and use both files in every later `docker compose` command:
 
    ```bash
@@ -181,15 +181,15 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 
 | Setting | Effect |
 |---|---|
-| `ISHASTRA_ALLOWED_DOMAINS`, `ISHASTRA_ALLOWED_EMAILS` | Who may sign in. Everybody gets a workspace of their own, unless an administrator added them to another one. |
+| `ISHASTRA_ALLOWED_DOMAINS`, `ISHASTRA_ALLOWED_EMAILS` | Who may sign in. Without either list nobody can. Everybody gets a workspace of their own, unless an administrator added them to another one. |
 | `ISHASTRA_ADMIN_EMAILS` | Who administers the platform. They share the administrator workspace. |
 | `ISHASTRA_API_KEY` | The first administrator key. It cannot be revoked in the dashboard, only changed in `.env`. |
 
 **People of one customer.** On the **Tenants** page, **People** adds the Google accounts that share a workspace, each with one of the roles below. They need no entry in the settings above, and see only this workspace. Name at least two with the role `approver` when an independent approver is required. Scripts send `PATCH /api/tenants/<ID>` with `{"members": {"asha@example.com": "approver"}}`; the list replaces the one before.
 
-**When somebody leaves**, remove them under **People**, which works at once, or from the settings, followed by a restart. Their next request is refused, and so are the API keys of a workspace of their own. Revoke keys they created in the administrator workspace under **Settings**.
+**When somebody leaves**, remove them under **People**, which works at once, or from the settings, followed by a restart. Their next request is refused, and so are the API keys they made, including those in a shared workspace. Keys that a platform administrator made, or that were made before this rule existed, go on working: revoke them under **Settings**.
 
-**API keys** work until they are revoked. Give each script its own key with the lowest role that is enough: `viewer` reads, `operator` runs assessments, `policy_manager` also writes policies, `approver` also changes scopes, permits and keys.
+**API keys** work until they are revoked, or until the person who made them may no longer manage keys in that workspace. Give each script its own key with the lowest role that is enough: `viewer` reads, `operator` runs assessments, `policy_manager` also writes policies, `approver` also changes scopes, permits and keys.
 
 **Tenants.** On the **Tenants** page administrators see all workspaces, change their plan and suspend them. The plan limits how many targets a workspace may have. In the [enterprise edition](README.md#editions) they also create workspaces for other organizations; there permits need the plan `standard` and independent reviews need `pro`.
 

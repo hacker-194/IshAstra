@@ -92,6 +92,7 @@ test('MFA-required mode blocks privileged actions until enrollment and accepts a
 
     for (const [path, body] of [
       ['/api/tenants', { tenant_id: 'blocked-tenant', tier: 'free' }],
+      ['/api/schedules', {}],
       ['/api/schedules/run', {}],
     ]) {
       const res = await fetch(`${baseUrl}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });

@@ -52,6 +52,29 @@ async function missingTools(db) {
 }
 
 describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false : 'ISHASTRA_TEST_DATABASE_URL is not set' }, () => {
+  it('using a key does not undo a revocation by another server, and a workspace stays with its owner', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const { env: signInEnv, signIn } = await startSignIn(t);
+    const workspace = `user_${crypto.createHash('sha256').update('asha@corp.test').digest('hex').slice(0, 12)}`;
+    await db.query("INSERT INTO workspace_records (collection, record_id, data) VALUES ('tenants', $1, $2)", [
+      workspace, { tenant_id: workspace, owner_email: 'other@corp.test', status: 'active', active: true },
+    ]);
+    const { api, createKey } = await boot(t, { ...env, ...signInEnv, ISHASTRA_ALLOWED_DOMAINS: 'corp.test' });
+    const works = async (as) => (await api('GET', '/api/overview', undefined, as)).status;
+    assert.deepEqual([await works(signIn('asha@corp.test')), await works(signIn('bina@corp.test'))], [403, 200]);
+
+    const key = await createKey('viewer');
+    await db.query("UPDATE workspace_records SET data = jsonb_set(data, '{active}', 'false') WHERE collection = 'api_keys'");
+    assert.equal(await works(key), 200, 'this server has not read the change yet');
+    let stored;
+    for (let i = 0; i < 100 && !stored?.last_used; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      [{ data: stored }] = (await db.query("SELECT data FROM workspace_records WHERE collection = 'api_keys'")).rows;
+    }
+    assert.ok(stored.last_used > 0);
+    assert.equal(stored.active, false);
+  });
+
   it('two instances under load keep every write they acknowledged', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const instances = [await boot(t, env), await boot(t, env)];
@@ -631,7 +654,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     const { env, db } = await createScratchDatabase(t);
     const google = await startSignIn(t);
     const person = google.signIn('quiet@example.test');
-    const settings = { ...env, ...google.env };
+    const settings = { ...env, ...google.env, ISHASTRA_ALLOWED_DOMAINS: 'example.test' };
     const first = await boot(t, settings);
     assert.equal((await first.api('POST', '/api/assets', { asset: 'https://quiet.example.test/' }, person)).status, 201);
     await db.query(`INSERT INTO audit_entries (seq, entry_id, event, tenant_id, prev_hash, chain_hash, payload)

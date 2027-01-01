@@ -33,6 +33,12 @@
 - An unhandled promise rejection now drains and stops the server with exit code 1, like an uncaught exception.
 - PostgreSQL now stops a statement on the server after 60 s (`SQL_STATEMENT_TIMEOUT_MS`), ends sessions left idle inside a transaction after 60 s, and names its connections `ishastra`. Before, only the client gave up and the query kept running.
 - The server keeps idle connections open 65 s (`ISHASTRA_KEEPALIVE_TIMEOUT_MS`) and the Caddy examples reuse them for at most 30 s. Before, Node closed them after 5 s while Caddy kept them up to 2 minutes, which could answer a request with 502.
+- An API key counts as the person who made it. Nobody can approve their own request with a second key, and the key stops working when that person may no longer manage keys in the workspace. Keys made by a platform administrator, and keys made before this version, count for themselves as before.
+- Without `ISHASTRA_ALLOWED_DOMAINS` or `ISHASTRA_ALLOWED_EMAILS`, nobody can sign in with Google as soon as an API key or a database is set. Before, this applied only in production.
+- Saving the scan schedule needs the second factor, like the other settings of an administrator. Only an administrator can set up the second factor of the administrator workspace.
+- A removed trust passport, or one replaced by a newer version, no longer verifies.
+- New limits: 1000 entries in an include or exclude list, and 100 characters in the name of an API key. `detected_at` of an incident must be a date.
+- Evidence generated with `compliance_pack_id` is checked against the framework of that pack. Before, it was checked against `nta-2077` unless the request also named the framework.
 
 ### Fixed
 
@@ -45,6 +51,14 @@
 - Built-in checks read `&amp;` in a link as part of a parameter name, so the Active Injection Probe did not test the second and later parameters of such links.
 - The OpenAPI Analyzer hid endpoints that gave no usable answer. It is now shown as incomplete.
 - CI did not notice when a whole group of tests was skipped.
+- Hostile input can no longer keep the server busy for seconds or fill its memory: deeply nested JSON, pages of a scanned site, OpenAPI documents, evidence bundles and imports with one very long value. Requests over the rate limit are refused before their content is read.
+- A scan with a sign-in no longer signs itself out through a redirect, a script address or a link with an encoded character.
+- `POST /api/reports/executive/verify` checks the report that was sent, not a second one hidden inside it.
+- Text from an imported finding can no longer add headings, links or HTML to the remediation brief.
+- Using an API key can no longer undo its revocation by another server process.
+- A key without the administrator role can no longer start a scan with the policy of another workspace.
+- The health check of the Caddy container always failed, so `docker compose up --wait` never finished. Compose now also passes on `ISHASTRA_MAX_SCANS`, `ISHASTRA_MAX_SCANS_PER_WORKSPACE` and `ISHASTRA_MAX_WAITING_PER_WORKSPACE`.
+- The light theme has readable contrast for the borders of fields and for "low" and gold text in a highlighted row.
 
 ## 5.0.0 (2026-12-29)
 

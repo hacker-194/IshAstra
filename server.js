@@ -87,6 +87,7 @@ import {
   toStorable,
   holdInstanceLock,
   listRunningInstances,
+  recordKeyUse,
   takeOverJob,
   tryClaimQueuedJob,
   upsertRecord,
@@ -696,6 +697,12 @@ function recordRefusedSignIn(who, reason) {
   appendAudit({ event: 'sign_in_refused', target: who, reason, actor: who });
 }
 
+// A key that a person made works only as long as that person may manage the keys of the workspace.
+function isMakerStillTrusted({ created_by: maker }, tenant) {
+  if (!maker?.includes('@') || maker === tenant.owner_email) return true;
+  return Object.hasOwn(tenant.members ?? {}, maker) && hasPermission(tenant.members[maker], PERMISSIONS.API_KEY_MANAGE);
+}
+
 const workspaceOfMember = (email) => [...tenants.values()].find((tenant) => Object.hasOwn(tenant.members ?? {}, email));
 
 function isFromThisComputer(req) {
@@ -726,7 +733,8 @@ async function resolveTenantAsync(req) {
       if (!rec.active || (!hashMatch && !legacyMatch)) continue;
       const tenant = tenants.get(rec.tenant_id);
       if (!tenant) return null;
-      const refused = accessRefusal(tenant);
+      const refused = accessRefusal(tenant)
+        ?? (isMakerStillTrusted(rec, tenant) ? null : 'The person who made this API key may no longer manage keys here. Ask for a new key.');
       if (refused) return { refused, who: rec.id };
       if (legacyMatch) {
         rec.secret_hash = tokenHash;
@@ -735,7 +743,9 @@ async function resolveTenantAsync(req) {
       const keyRole = normalizeKeyRole(rec.role, 'operator');
       if (legacyMatch || nowEpoch() - (rec.last_used || 0) >= 60) {
         rec.last_used = nowEpoch();
-        apiKeys.set(rec.id, rec);
+        // Only this field: the whole record could undo a revocation that another server process has just written.
+        if (legacyMatch) apiKeys.set(rec.id, rec);
+        else if (dbActive) trackDbWrite(recordKeyUse(rec.id, rec.last_used));
       }
       return {
         tenant,
@@ -743,6 +753,7 @@ async function resolveTenantAsync(req) {
         role: keyRole,
         permissions: getPermissionsForRole(keyRole),
         apiKeyId: rec.id,
+        person: rec.created_by,
         user: null,
       };
     }
@@ -761,6 +772,7 @@ async function resolveTenantAsync(req) {
     let tenant = tenants.get(tid);
     const refused = team ? accessRefusal(team, null) : accessRefusal(tenant, email);
     if (refused) return { refused, who: email };
+    if (!team && tenant?.owner_email && tenant.owner_email !== email) return { refused: 'This workspace belongs to another account. Ask the platform administrator for access.', who: email };
     if (deletedTenants.has(tid)) return { refused: 'Your workspace was deleted. Ask the platform administrator for access.', who: email };
     if (!tenant) {
       tenant = {
@@ -787,6 +799,7 @@ async function resolveTenantAsync(req) {
       method: 'firebase',
       role: fbRole,
       permissions: getPermissionsForRole(fbRole),
+      person: email,
       user: {
         uid: decoded.uid,
         email: decoded.email || '',
@@ -824,6 +837,7 @@ async function requireAuth(req, res, next) {
     req.permissions = Array.isArray(resolved.permissions) ? resolved.permissions : getPermissionsForRole(req.actorRole);
     req.user = resolved.user;
     req.actorId = resolved.user?.uid || resolved.apiKeyId || resolved.tenant.tenant_id;
+    req.person = resolved.person ?? req.actorId;
     const changesNothing = ['GET', 'HEAD'].includes(req.method) || READ_ONLY_POSTS.has(req.route.path);
     return currentActor.run(req.actorId, () => ownDbWrites.run([], () => (
       changesNothing ? next() : requirePermission(PERMISSIONS.ASSESS_RUN)(req, res, next)
@@ -1373,6 +1387,7 @@ async function executeAssessmentCore({
   asyncMode = false,
   retestOf = null,
   authHeaders: rawAuthHeaders = null,
+  isPlatformAdmin = false,
 }) {
   const tenantId = tenant?.tenant_id || DEFAULT_TENANT_ID;
   const targetClean = readTarget(target);
@@ -1381,7 +1396,7 @@ async function executeAssessmentCore({
   }
   if (policyId) {
     const policy = policies.get(String(policyId));
-    if (!policy || (!tenant?.admin && policy.tenant_id !== tenantId)) throw httpError(404, 'Unknown policy');
+    if (!policy || (!isPlatformAdmin && policy.tenant_id !== tenantId)) throw httpError(404, 'Unknown policy');
   }
   const auth = authorizeTarget(tenantId, targetClean, policyId);
   if (!auth.allowed) {
@@ -1636,8 +1651,6 @@ if (!process.env.ISHASTRA_NO_LISTEN) {
 const app = express();
 app.set('trust proxy', trustProxySetting(process.env));
 app.disable('x-powered-by');
-app.use(['/api/imports', '/api/evidence/verify', '/api/reports/executive/verify'], express.json({ limit: '2mb' }));
-app.use(express.json({ limit: '100kb' }));
 
 const METRICS_TOKEN = metricsToken(process.env);
 const metrics = METRICS_TOKEN ? createMetrics({
@@ -1712,6 +1725,11 @@ app.use('/api/assess', burstRateLimiter);
 app.use('/api/imports', burstRateLimiter);
 app.use('/api/auth', burstRateLimiter);
 app.use('/api/workspace/reset', burstRateLimiter);
+app.use('/api/reports/executive/verify', burstRateLimiter);
+
+// After the rate limits, so that nobody can keep the server busy with reading content that it refuses anyway.
+app.use(['/api/imports', '/api/evidence/verify', '/api/reports/executive/verify'], express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '100kb' }));
 
 app.use('/api', async (req, res, next) => {
   if (!['/health', '/ready', '/auth/client-config'].includes(req.path)) {
@@ -1810,6 +1828,7 @@ registerAssessmentRoutes(app, {
   executeAssessmentCore,
   finishJob,
   getVisibleRecord,
+  isAdmin,
   jobs,
   paginate,
   reauthorizeRunningJobs,
@@ -1964,6 +1983,7 @@ registerApprovalRoutes(app, {
 });
 
 registerImportRoutes(app, {
+  isAdmin,
   requireAuth,
   burstRateLimiter,
   executeAssessmentCore,
@@ -2012,7 +2032,7 @@ if (ENTERPRISE) {
     requireMfaIfEnforced,
     isAdmin,
     computeComplianceContext,
-    verifyAuditChain,
+    recentAuditCheck,
     getVisibleAuditLogs,
     getLastAuditHash: () => lastAuditHash,
     platformSettings,

@@ -58,12 +58,15 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  function refuseIfEnabled(req, res, next) {
+  function checkMayEnrol(req, res, next) {
+    if (req.tenant.admin && !isAdmin(req)) {
+      return res.status(403).json({ detail: 'Only an administrator can set up the second factor of the administrator workspace.' });
+    }
     if (!getMfaState(req.tenant.tenant_id).enabled) return next();
     return res.status(409).json({ detail: 'MFA is already enabled. Disable it with a valid code before enrolling again.' });
   }
 
-  app.post('/api/auth/mfa/setup', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), refuseIfEnabled, async (req, res) => {
+  app.post('/api/auth/mfa/setup', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), checkMayEnrol, async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
     const secret = generateTotpSecret();
     state.pending_secret = secret;
@@ -82,7 +85,7 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/auth/mfa/enable', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), refuseIfEnabled, async (req, res) => {
+  app.post('/api/auth/mfa/enable', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), checkMayEnrol, async (req, res) => {
     const state = getMfaState(req.tenant.tenant_id);
     const code = String(req.body?.code || '').trim();
     if (!state.pending_secret) {
@@ -138,7 +141,7 @@ export function registerAuthRoutes(app, ctx) {
 
   app.post('/api/auth/api-keys', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), requireMfaIfEnforced, async (req, res) => {
     const name = String(req.body?.name || '').trim();
-    if (!name) return res.status(400).json({ detail: 'API key name is required' });
+    if (!name || name.length > 100) return res.status(400).json({ detail: 'API key name is required, with at most 100 characters' });
     const requestedRole = req.body?.role ? String(req.body.role).trim().toLowerCase() : 'operator';
     const roleCheck = canAssignKeyRole(req.actorRole, requestedRole);
     if (!roleCheck.allowed) {
@@ -162,6 +165,8 @@ export function registerAuthRoutes(app, ctx) {
       role: requestedRole,
       permissions,
       active: true,
+      // Keys from a platform administrator are handed to other people, so those keys stand for themselves.
+      ...(isAdmin(req) ? {} : { created_by: req.person }),
       created_at: nowEpoch(),
       last_used: null,
       secret_hash: sha256Hex(raw),

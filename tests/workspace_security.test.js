@@ -6,7 +6,7 @@ import path from 'node:path';
 import { validateProductionConfig } from '../lib/config.js';
 import { bootServer, startLocalServer } from './helpers/server.js';
 
-test('Phase 1.1: Policies may only narrow workspace scope across assess, CI gate, and exclusions/expiry', async () => {
+test('Policies may only narrow workspace scope across assess, CI gate, and exclusions/expiry', async () => {
   const allowedHits = [];
   const forbiddenHits = [];
   const allowedSrv = await startLocalServer((req, res) => {
@@ -117,7 +117,7 @@ test('Phase 1.1: Policies may only narrow workspace scope across assess, CI gate
   }
 });
 
-test('Phase 1.2: POST /api/policies rejects caller-supplied/duplicate policy_id and generates server IDs', async () => {
+test('POST /api/policies rejects caller-supplied/duplicate policy_id and generates server IDs', async () => {
   const { apiKey, baseUrl, stop } = await bootServer();
   const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 
@@ -153,7 +153,7 @@ test('Phase 1.2: POST /api/policies rejects caller-supplied/duplicate policy_id 
   }
 });
 
-test('Phase 1.3: Production requires a sign-in allowlist', async () => {
+test('Production requires a sign-in allowlist', async () => {
   const baseProdEnv = {
     NODE_ENV: 'production',
     ISHASTRA_API_KEY: 'a'.repeat(32),
@@ -182,7 +182,7 @@ test('Phase 1.3: Production requires a sign-in allowlist', async () => {
   assert.equal(withEmail.ok, true, 'Production config should pass when ISHASTRA_ALLOWED_EMAILS is set');
 });
 
-test('Phase 1.4: API keys enforce least-privilege roles and restrict scope, permit, and policy changes', async () => {
+test('API keys enforce least-privilege roles and restrict scope, permit, and policy changes', async () => {
   const { apiKey, baseUrl, stop } = await bootServer();
   const adminHeaders = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 
@@ -264,7 +264,7 @@ test('Phase 1.4: API keys enforce least-privilege roles and restrict scope, perm
   }
 });
 
-test('Phase 1.5: Audit chain stays valid past 5,000 events both before and after server restart', async () => {
+test('Audit chain stays valid past 5,000 events both before and after server restart', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ishastra-audit-test-'));
   const queueFile = path.join(tmpDir, 'queue.json');
   const hmacKey = 'ishastra_phase1_audit_restart_hmac_key_2026!';
@@ -314,7 +314,7 @@ test('Phase 1.5: Audit chain stays valid past 5,000 events both before and after
   }
 });
 
-test('Phase 1.5b: Signed audit checkpoints detect tampering and wrong HMAC keys', async () => {
+test('Signed audit checkpoints detect tampering and wrong HMAC keys', async () => {
   const { computeChainHash, signAuditCheckpoint, verifyAuditChainEntries } = await import('../lib/audit_chain.js');
   const key = 'test_hmac_key_checkpoint_verify_2026';
   const entry1 = { timestamp: 1700000001, event: 'e1', tenant_id: 'admin' };

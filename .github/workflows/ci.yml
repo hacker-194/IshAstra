@@ -74,7 +74,7 @@ jobs:
       - name: Verify required root documentation files
         run: |
           set -euo pipefail
-          for f in README.md ARCHITECTURE.md DEPLOYMENT.md CLAIMS.md CHANGELOG.md SECURITY.md ROADMAP.md CONTRIBUTING.md GOVERNANCE.md ACCEPTABLE_USE.md SUPPORT.md examples/README.md LICENSE; do
+          for f in README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md LICENSE docs/{ACCEPTABLE_USE,ARCHITECTURE,CLAIMS,DEPLOYMENT,GOVERNANCE,ROADMAP,SUPPORT}.md examples/README.md; do
             test -s "$f" || { echo "::error::Missing or empty $f"; exit 1; }
           done
 

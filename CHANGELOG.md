@@ -23,6 +23,7 @@
 
 ### Changed
 
+- The documents are now in `docs/`, for example `docs/DEPLOYMENT.md`. The main folder keeps the README, changelog, licenses, and the contribution and security guides.
 - `GET /api/assess` returns the list only as `items`, like the other lists. Before, it sent the same list a second time as `jobs`. Scripts that read `jobs` must read `items`.
 - With a pause between requests (`ISHASTRA_SCAN_MIN_INTERVAL_MS`), each built-in check gets more time, so that large checks can finish.
 - `server.js` is split: the API routes for the platform, scope, audit log, assessments, schedules, reports, assets, findings, policies and workspaces now live in their own modules in `routes/`. The API and its answers are unchanged.
@@ -77,7 +78,7 @@
 - Scripts that change a scope (`POST /api/scope`) or decide an approval must send the header `X-MFA-Code` when the workspace has a second factor. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until it has one.
 - The first start encrypts the secrets of the second factor. 4.0.2 cannot read them any more, so update all servers of one database together, and go back only with the backup.
 - `ISHASTRA_AUDIT_HMAC_KEY` must stay the same. With another key the server refuses to work on an existing audit log.
-- The audit log now has a signed end. It protects the entries from the first one that the new version writes. If you follow the steps for a lost audit key, use the current ones in [DEPLOYMENT.md](DEPLOYMENT.md#lost-audit-key): they have one more line.
+- The audit log now has a signed end. It protects the entries from the first one that the new version writes. If you follow the steps for a lost audit key, use the current ones in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#lost-audit-key): they have one more line.
 - Control bundles signed before still verify, with a note that the wording of the controls has changed since. Trust Passports keep the old tier name in their token until they are refreshed.
 - The score of the executive report can drop. A problem that somebody only marked as resolved counts as open until a new check confirms the fix. Select **Check the fix** for these findings.
 - Auditor links can only be issued by somebody who may manage API keys (approver or administrator), with the second factor where it is required.
@@ -104,14 +105,14 @@
 - At most 4 scans of one workspace and 12 of one server run at the same time. The others wait for their turn, and when 100 of a workspace wait, new ones are refused with HTTP 429. These limits are now tunable per host with `ISHASTRA_MAX_SCANS`, `ISHASTRA_MAX_SCANS_PER_WORKSPACE` and `ISHASTRA_MAX_WAITING_PER_WORKSPACE`; lower them on a small machine.
 - The dashboard shows what is missing before a scan is possible: second factor, written permission, approval. **New Assessment** leads there as long as every scan would be refused.
 - The page **Customer Approvals**: request, give, refuse and revoke an approval, and prove with a DNS record who controls a domain.
-- Supabase can be the database: [DEPLOYMENT.md](DEPLOYMENT.md#supabase-as-the-database). Migrations and restores close the tables to its public API.
+- Supabase can be the database: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#supabase-as-the-database). Migrations and restores close the tables to its public API.
 - `scripts/load-test.mjs` measures how fast an installation answers when many people work at once.
 - The MCP server (`npm run mcp`) adds read-only tools so an AI assistant can read the scope (`get_scope`), check a target before a scan (`check_scope`) and list policies (`list_policies`, `get_policy`), and caps each session's calls and repeats (`ISHASTRA_MCP_MAX_CALLS`, `ISHASTRA_MCP_MAX_REPEAT`) so a runaway agent cannot loop.
 - Proof of fix: IshAstra repeats the check that found a problem and signs the result. Anybody can check the proof on `/verify` or offline with the public key.
 - A logo: a shield for the written scope, an arrowhead (*astra*) inside it, and a check mark for the proven fix. It is on the dashboard, the page `/verify` and the report. The files are in `docs/brand/`.
 - NRB CRG 2023 §§140 and 143 (validation after a fix) as a regulatory control.
 - An image with `nmap`, `nuclei`, `nikto` and `sqlmap` in fixed versions, built with `ISHASTRA_EXTERNAL_SCANNERS=1`.
-- An image to download instead of building one: [DEPLOYMENT.md](DEPLOYMENT.md#published-image). With Docker, `firebase-config.json` is now read from the project folder, so a change needs no new image.
+- An image to download instead of building one: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#published-image). With Docker, `firebase-config.json` is now read from the project folder, so a change needs no new image.
 - Twelve built-in checks that run inside the scope, including JSON Web Tokens and a security.txt disclosure contact (RFC 9116).
 - A scope entry can authorize a public IP range in CIDR form (`203.0.113.0/24`); a range that overlaps a private range, or that is broader than `/16`, is refused.
 - Assessments in the background that survive a restart and can be cancelled.

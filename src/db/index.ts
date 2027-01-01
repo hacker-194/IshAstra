@@ -28,8 +28,7 @@ const createPool = (): Pool => {
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 15000,
       query_timeout: 60000,
-      // The server stops a statement too, not only the client: a runaway query cannot hold a
-      // connection and locks after the client gave up on it.
+      // Without it a statement keeps its locks after the client has given up.
       statement_timeout: Math.max(1000, Math.min(600000, Number(process.env['SQL_STATEMENT_TIMEOUT_MS']) || 60000)),
       idle_in_transaction_session_timeout: 60000,
       application_name: 'ishastra',

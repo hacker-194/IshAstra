@@ -22,7 +22,7 @@
 
 ## Settings
 
-All settings are in `.env` in the project folder. [`.env.example`](.env.example) explains each one. `scripts/setup.sh` creates it. By hand:
+All settings are in `.env` in the project folder. [`.env.example`](../.env.example) explains each one. `scripts/setup.sh` creates it. By hand:
 
 ```bash
 cp .env.example .env
@@ -64,7 +64,7 @@ Each value is clamped to a safe range, so a mistaken setting can never remove th
 
 ## Docker Compose
 
-`scripts/setup.sh <your e-mail address>` does everything for a computer of your own, see the [README](README.md#install).
+`scripts/setup.sh <your e-mail address>` does everything for a computer of your own, see the [README](../README.md#install).
 
 - You need Compose 2.24.4 or newer.
 - The application listens on `127.0.0.1:3000`, the proxy on `127.0.0.1:443`. PostgreSQL is reachable only inside the Compose network.
@@ -117,12 +117,12 @@ IshAstra uses Supabase as an ordinary PostgreSQL. It needs the database password
 
 - Supabase can serve tables over the internet to anyone with the publishable key. Every migration and every restore takes these rights away from the tables of IshAstra and fails if that does not work. Row level security is a second lock: without the rights, or with them granted again by mistake, the roles `anon` and `authenticated` see no rows.
 - Supabase pauses projects of its free plan after a week with little activity. IshAstra does not work until you resume the project.
-- To move existing data, make a [backup](#backup) before step 4, stop the application after step 4 with `docker compose stop ishastra`, restore the backup, and go on with step 5. `ISHASTRA_AUDIT_HMAC_KEY` must stay the same.
+- To move existing data, make a [backup](#backups) before step 4, stop the application after step 4 with `docker compose stop ishastra`, restore the backup, and go on with step 5. `ISHASTRA_AUDIT_HMAC_KEY` must stay the same.
 - The container `ishastra-postgres` still starts and keeps its old data, but is not used.
 
 ## Public server
 
-[`docker-compose.production.yml`](docker-compose.production.yml) makes the proxy public on ports 80 and 443 with a certificate that Caddy obtains and renews. It also requires a second factor, a recorded customer approval for scans, and a second person who gives that approval.
+[`docker-compose.production.yml`](../docker-compose.production.yml) makes the proxy public on ports 80 and 443 with a certificate that Caddy obtains and renews. It also requires a second factor, a recorded customer approval for scans, and a second person who gives that approval.
 
 1. Point a DNS `A` or `AAAA` record at the server and open ports 80 and 443.
 2. Set `ISHASTRA_DOMAIN=security.example.com` (the name only) and `ISHASTRA_PUBLIC_URL=https://security.example.com` in `.env`.
@@ -141,7 +141,7 @@ IshAstra uses Supabase as an ordinary PostgreSQL. It needs the database password
 
 The certificates are in the volume `ishastra_caddy_data`.
 
-If you use another proxy or load balancer, let it terminate TLS and pass requests to `127.0.0.1:3000`. There must be exactly one proxy in front of the application, and it must set `X-Forwarded-For`, because the rate limits are counted per address. [`examples/Caddyfile.production`](examples/Caddyfile.production) is written for Compose; elsewhere change the upstream to `127.0.0.1:3000`.
+If you use another proxy or load balancer, let it terminate TLS and pass requests to `127.0.0.1:3000`. There must be exactly one proxy in front of the application, and it must set `X-Forwarded-For`, because the rate limits are counted per address. [`examples/Caddyfile.production`](../examples/Caddyfile.production) is written for Compose; elsewhere change the upstream to `127.0.0.1:3000`.
 
 ## Without Docker
 
@@ -168,14 +168,14 @@ Run `npm start` under a service manager that restarts it. After an unexpected er
 - Each server runs at most two of these programs at once. Other scans wait for their turn, so many scans started together take longer.
 - When approvals are required, `nuclei`, `nikto`, `sqlmap` and the GraphQL introspection check need one that includes the method `POST`. Requests that can change files, such as `PUT` and `DELETE`, are refused unless the approval names them.
 - IshAstra gives them only targets inside the scope and sends their web traffic, also to HTTPS sites, through its own filtering proxy. It cannot control every connection such a program opens. Run them on a host whose firewall allows only what you need.
-- Read their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before you pass the image on or offer it as a service.
+- Read their licenses in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) before you pass the image on or offer it as a service.
 
 ## Google sign-in
 
 Signing in with an API key always works. On `localhost` Google sign-in works at once, through the Firebase project of IshAstra, whose owner can then see which accounts signed in. For your own host name, or when nobody else should see this, use your own project:
 
 1. Create a Firebase project, enable Google as a sign-in provider and register a web app.
-2. Put its settings into [`firebase-config.json`](firebase-config.json) and restart the application. These values are public; no service account is needed.
+2. Put its settings into [`firebase-config.json`](../firebase-config.json) and restart the application. These values are public; no service account is needed.
 3. Add your host name under Authentication → Settings → Authorized domains, and remove names you do not use.
 
 ## People and access
@@ -192,7 +192,7 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 
 **API keys** work until they are revoked, or until the person who made them may no longer manage keys in that workspace. Give each script its own key with the lowest role that is enough: `viewer` reads, `operator` runs assessments, `policy_manager` also writes policies, `approver` also changes scopes, permits and keys.
 
-**Tenants.** On the **Tenants** page administrators see all workspaces, change their plan and suspend them. The plan limits how many targets a workspace may have. In the [enterprise edition](README.md#editions) they also create workspaces for other organizations; there permits need the plan `standard` and independent reviews need `pro`.
+**Tenants.** On the **Tenants** page administrators see all workspaces, change their plan and suspend them. The plan limits how many targets a workspace may have. In the [enterprise edition](../README.md#editions) they also create workspaces for other organizations; there permits need the plan `standard` and independent reviews need `pro`.
 
 **When a customer leaves**, hand over their reports and evidence, suspend the workspace and select **Delete**. This deletes its scans, findings, evidence, scope, permits, API keys and people for good. The audit log keeps its entries, and older backups contain everything until they expire. The ID is not given out again.
 
@@ -202,7 +202,7 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 
 A scope names hosts (`app.example.com` or `*.example.com`) or public IP ranges (for example `198.51.100.0/24`, CIDR), exclusions, ports, the person who authorized it, the reference of the written permission and an end date. Record it on the **Scope** page or with `POST /api/scope`.
 
-A scope file is optional. Copy [`scope.example.json`](scope.example.json), replace every placeholder and set `ISHASTRA_SCOPE_FILE`, for example to `secrets/scope.json`. It applies to the administrator workspace. At a start, a file that was added, changed or removed since then replaces the scope saved in the dashboard; otherwise the saved scope stays.
+A scope file is optional. Copy [`scope.example.json`](../scope.example.json), replace every placeholder and set `ISHASTRA_SCOPE_FILE`, for example to `secrets/scope.json`. It applies to the administrator workspace. At a start, a file that was added, changed or removed since then replaces the scope saved in the dashboard; otherwise the saved scope stays.
 
 - Changing or withdrawing a scope stops running scans that it no longer covers.
 - A policy can only narrow the scope.
@@ -233,7 +233,7 @@ exit "$(jq -r .exit_code gate.json)"
 | 1 | At least one such finding |
 | 2 | No answer: the target was not reached or is out of scope, the request was wrong, or a check gave no full result. `reason` names these checks. Scanners that are not installed, and checks that the approval of the customer does not allow, do not count |
 
-`fail_on` is `critical`, `high`, `medium` or `any`. The answer also contains the findings as SARIF. [`.github/workflows/security-gate.yml`](.github/workflows/security-gate.yml) is a complete example.
+`fail_on` is `critical`, `high`, `medium` or `any`. The answer also contains the findings as SARIF. [`.github/workflows/security-gate.yml`](../.github/workflows/security-gate.yml) is a complete example.
 
 ## Proof of fix
 
@@ -273,7 +273,7 @@ docker compose --profile backup run --rm backup   # with Docker, into the volume
 scripts/backup-db.sh /var/backups/ishastra/today.dump   # without Docker
 ```
 
-Each backup has a `.sha256` file. Automatic backups older than `BACKUP_RETENTION_DAYS` (14) are removed; backups you named yourself are not. With `docker-compose.production.yml` the service `daily-backup` makes one at every start and then every day; `docker compose ps` shows it as unhealthy when the newest is older than 25 hours. Without it, put the first command, or [`examples/cron-backup.sh`](examples/cron-backup.sh), into cron. The backup contains the tables of IshAstra only. The PostgreSQL tools must have the same major version as the server; the Compose service has, unless you use your own database (`BACKUP_POSTGRES_VERSION`).
+Each backup has a `.sha256` file. Automatic backups older than `BACKUP_RETENTION_DAYS` (14) are removed; backups you named yourself are not. With `docker-compose.production.yml` the service `daily-backup` makes one at every start and then every day; `docker compose ps` shows it as unhealthy when the newest is older than 25 hours. Without it, put the first command, or [`examples/cron-backup.sh`](../examples/cron-backup.sh), into cron. The backup contains the tables of IshAstra only. The PostgreSQL tools must have the same major version as the server; the Compose service has, unless you use your own database (`BACKUP_POSTGRES_VERSION`).
 
 Copy backups to another host, and keep `.env` and `secrets/` in a safe place too:
 
@@ -296,7 +296,7 @@ Test it before you need it: `scripts/test-backup-restore.sh --restore-temp` make
 
 ## Upgrades
 
-1. Read the changes and the upgrade notes in [CHANGELOG.md](CHANGELOG.md).
+1. Read the changes and the upgrade notes in [CHANGELOG.md](../CHANGELOG.md).
 2. Make a backup and copy it to another host.
 3. Get the new version, then `docker compose up -d --build` (without Docker: `npm ci --omit=dev`, `npm run db:migrate`, restart).
 4. Check `/api/ready` and verify the audit log.

@@ -222,7 +222,7 @@ test('importers parse Nuclei, Nmap XML, ZAP JSON, and SARIF 2.1.0 with SHA-256 h
   assert.equal(sarif.items[0].severity, 'high');
 });
 
-test('P2 & P3 repo hygiene: optimized favicon, npm ci + routes in Dockerfile, Postgres compose, idempotent migration, consolidated CI', () => {
+test('repository files: optimized favicon, npm ci + routes in Dockerfile, Postgres compose, idempotent migration, consolidated CI', () => {
   const icoSize = fs.statSync(path.resolve('public/favicon.ico')).size;
   assert.ok(icoSize < 10_000, `favicon.ico should be <10KB (got ${icoSize})`);
 

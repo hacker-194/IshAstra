@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { bootServer, startLocalServer } from './helpers/server.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-test('Pilot #1: Dockerfile copies firebase-config.json required by src/lib/firebase-admin.ts', () => {
+test('Dockerfile copies firebase-config.json required by src/lib/firebase-admin.ts', () => {
   const dockerfile = fs.readFileSync(path.join(ROOT_DIR, 'Dockerfile'), 'utf8');
   const dockerignore = fs.readFileSync(path.join(ROOT_DIR, '.dockerignore'), 'utf8');
   const firebaseAdmin = fs.readFileSync(path.join(ROOT_DIR, 'src/lib/firebase-admin.ts'), 'utf8');
@@ -15,7 +15,7 @@ test('Pilot #1: Dockerfile copies firebase-config.json required by src/lib/fireb
   assert.doesNotMatch(dockerignore, /^firebase-config\.json$/m, '.dockerignore must not ignore firebase-config.json');
 });
 
-test('Pilot #2/#5/#8: Admin schedule run succeeds, /api/scope honors expires_at, and signed executive reports verify canonical JSON', async () => {
+test('Admin schedule run succeeds, /api/scope honors expires_at, and signed executive reports verify canonical JSON', async () => {
   const localSrv = await startLocalServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain', 'Strict-Transport-Security': 'max-age=31536000' });
     res.end('ok');

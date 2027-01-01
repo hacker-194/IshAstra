@@ -11,7 +11,7 @@
 [![License: AGPL-3.0 + PolyForm Small Business](https://img.shields.io/badge/license-AGPL--3.0%20%2B%20PolyForm%20Small%20Business-blue)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22-brightgreen)](package.json)
 
-**What you can install:** IshAstra is beta software that you run yourself. You get the web dashboard, the HTTP API and the command-line tool, with an optional Docker Compose stack (PostgreSQL, application and HTTPS proxy). There is no hosted service, no desktop app and no mobile app. The project has not been audited by a third party. [CLAIMS.md](CLAIMS.md) lists what it proves and what it does not.
+**What you can install:** IshAstra is beta software that you run yourself. You get the web dashboard, the HTTP API and the command-line tool, with an optional Docker Compose stack (PostgreSQL, application and HTTPS proxy). There is no hosted service, no desktop app and no mobile app. The project has not been audited by a third party. [docs/CLAIMS.md](docs/CLAIMS.md) lists what it proves and what it does not.
 
 IshAstra runs security assessments against systems you are authorized to test, and proves which problems are really fixed.
 
@@ -57,7 +57,7 @@ scripts/setup.sh you@example.com
 
 `setup.sh` writes the settings with new secrets to `.env`, starts the database, the application and an HTTPS proxy, and shows how to sign in. Then open <http://localhost:3000>, record a scope on the **Scope** page and start the first assessment.
 
-To use the published image (`ghcr.io/hacker-194/ishastra-server`, version tag or `:edge`), set `ISHASTRA_IMAGE` in `.env` and follow [DEPLOYMENT.md](DEPLOYMENT.md#published-image). [DEPLOYMENT.md](DEPLOYMENT.md) also covers a public server with a real certificate, Google sign-in, backups, upgrades and the go-live checklist.
+To use the published image (`ghcr.io/hacker-194/ishastra-server`, version tag or `:edge`), set `ISHASTRA_IMAGE` in `.env` and follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#published-image). [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) also covers a public server with a real certificate, Google sign-in, backups, upgrades and the go-live checklist.
 
 ### Without Docker (try it)
 
@@ -109,7 +109,7 @@ flowchart LR
 
 External scanners run as separate programs and get a filtering proxy that applies the scope rules to every request. Without a database everything is in memory; in production the server refuses to start that way. On a shared database, several servers can reload changes, claim jobs with locks and continue the scans of a server that is gone, so you can replace a server without downtime.
 
-→ [ARCHITECTURE.md](ARCHITECTURE.md) for the full design, roles, plans, API and limits.
+→ [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design, roles, plans, API and limits.
 
 ## Checks
 
@@ -135,7 +135,7 @@ For grey-box testing, an assessment can carry sign-in headers, for example `Cook
 | TCP Port Scanner | Connect and banner check on the allowed port |
 | Active Injection Probe | Discovered GET parameters and forms, probed with benign/computed markers for reflected XSS, error-based SQL and LDAP injection, path traversal, server-side template injection, OS command injection and CRLF/response-header injection (no data extraction, no state change) |
 
-Optional external scanners: `nmap`, `nuclei`, `nikto` and `sqlmap`. Build the image with `ISHASTRA_EXTERNAL_SCANNERS=1`, or install them as described in [DEPLOYMENT.md](DEPLOYMENT.md#external-scanners). Nuclei runs HTTP templates with DoS, fuzz and brute-force tags disabled; sqlmap runs at level 1 and risk 1 on URLs with query parameters.
+Optional external scanners: `nmap`, `nuclei`, `nikto` and `sqlmap`. Build the image with `ISHASTRA_EXTERNAL_SCANNERS=1`, or install them as described in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#external-scanners). Nuclei runs HTTP templates with DoS, fuzz and brute-force tags disabled; sqlmap runs at level 1 and risk 1 on URLs with query parameters.
 
 Ghidra is not included. A person can review a binary with Ghidra and import the findings as JSON (`format: "ghidra"`), so the workspace keeps the file name, address, severity and evidence of each finding.
 
@@ -170,7 +170,7 @@ IshAstra is open source. Everything you need to test your own systems is free fo
 | Signed evidence packs for a complete framework | | ✓ |
 | Workspaces for other organizations, such as your customers | | ✓ |
 | License | [GNU AGPL 3.0](LICENSE) | [PolyForm Small Business 1.0.0](ee/LICENSE) |
-| Price | Free | Free for companies with fewer than 100 people and less than 1 million USD revenue a year (2019 value, see the license). Others [buy a license](SUPPORT.md#enterprise). |
+| Price | Free | Free for companies with fewer than 100 people and less than 1 million USD revenue a year (2019 value, see the license). Others [buy a license](docs/SUPPORT.md#enterprise). |
 
 The enterprise functions are off until you set `ISHASTRA_ENTERPRISE=1`. Without the folder `ee/` everything else works the same.
 
@@ -202,16 +202,16 @@ Development commands from `package.json`:
 
 | Topic | Doc |
 |---|---|
-| Installing, operating, backing up, upgrading | [DEPLOYMENT.md](DEPLOYMENT.md) |
-| How it works, roles, API, limits | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| What IshAstra proves and what it does not | [CLAIMS.md](CLAIMS.md) |
+| Installing, operating, backing up, upgrading | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
+| How it works, roles, API, limits | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| What IshAstra proves and what it does not | [docs/CLAIMS.md](docs/CLAIMS.md) |
 | Reporting a vulnerability | [SECURITY.md](SECURITY.md) |
-| Permission for every target | [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) |
+| Permission for every target | [docs/ACCEPTABLE_USE.md](docs/ACCEPTABLE_USE.md) |
 | Development and pull requests | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Changes and upgrade notes | [CHANGELOG.md](CHANGELOG.md) |
-| Where to ask | [SUPPORT.md](SUPPORT.md) |
-| Maintainer, releases and decision rules | [GOVERNANCE.md](GOVERNANCE.md) |
-| What is planned next | [ROADMAP.md](ROADMAP.md) |
+| Where to ask | [docs/SUPPORT.md](docs/SUPPORT.md) |
+| Maintainer, releases and decision rules | [docs/GOVERNANCE.md](docs/GOVERNANCE.md) |
+| What is planned next | [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Licenses of third-party components | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
 | Which data the server holds | [docs/legal/privacy.md](docs/legal/privacy.md) |
 
@@ -239,7 +239,7 @@ IshAstra is maintained by volunteers, without a guaranteed response time.
 | A question, a bug or an idea | [Issues](https://github.com/hacker-194/IshAstra/issues) |
 | A security vulnerability | [Private report](https://github.com/hacker-194/IshAstra/security/advisories/new), never a public issue |
 
-When you report a problem, include the version, how you installed it, the output of `npm run preflight`, the steps and the exact message. Remove keys, customer host names and other confidential data first. → [SUPPORT.md](SUPPORT.md)
+When you report a problem, include the version, how you installed it, the output of `npm run preflight`, the steps and the exact message. Remove keys, customer host names and other confidential data first. → [docs/SUPPORT.md](docs/SUPPORT.md)
 
 ## Roadmap
 
@@ -250,19 +250,19 @@ Product priority, in order. A later item does not ship ahead of an earlier one.
 3. **One second factor per person.** No date yet.
 4. **Reviewed Nepali translation of the complete dashboard.** No date yet.
 
-Tell us what you need in an [issue](https://github.com/hacker-194/IshAstra/issues). The full list is in [ROADMAP.md](ROADMAP.md).
+Tell us what you need in an [issue](https://github.com/hacker-194/IshAstra/issues). The full list is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Disclaimer
 
 Do not use this project on any system or network without explicit written authorization from the system owner. Unauthorized access to computer systems is illegal. You are solely responsible for your actions. The authors and contributors assume no liability for misuse.
 
-A scope document or testing permit is a technical control. It is not legal authority if the asset owner did not give consent. Read [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md) and [CLAIMS.md](CLAIMS.md) before you test a real system or share a report.
+A scope document or testing permit is a technical control. It is not legal authority if the asset owner did not give consent. Read [docs/ACCEPTABLE_USE.md](docs/ACCEPTABLE_USE.md) and [docs/CLAIMS.md](docs/CLAIMS.md) before you test a real system or share a report.
 
 ## License
 
 [GNU Affero General Public License 3.0](LICENSE), except for the folder `ee/`: [PolyForm Small Business License 1.0.0](ee/LICENSE).
 
-In short, and without replacing the license: everybody may use, change and pass on IshAstra, also commercially. Whoever changes it and passes it on, or lets others use it over a network, must offer them the changed source code under the same license. If your company cannot do that, [ask for a commercial license](SUPPORT.md#enterprise).
+In short, and without replacing the license: everybody may use, change and pass on IshAstra, also commercially. Whoever changes it and passes it on, or lets others use it over a network, must offer them the changed source code under the same license. If your company cannot do that, [ask for a commercial license](docs/SUPPORT.md#enterprise).
 
 Versions published under the Apache License 2.0 before stay available under it.
 

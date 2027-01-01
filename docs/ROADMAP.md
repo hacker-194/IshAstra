@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned next. Finished work is in [CHANGELOG.md](CHANGELOG.md).
+What is planned next. Finished work is in [CHANGELOG.md](../CHANGELOG.md).
 
 | Goal | Target |
 |---|---|

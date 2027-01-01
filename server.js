@@ -489,7 +489,7 @@ async function reloadAuditLog() {
   const newest = rows.at(-1);
   const isSealed = (row) => safeEqual(row.chainHash, computeChainHash(row.prevHash, row.payload, AUDIT_HMAC_KEY));
   if (newest && !isSealed(newest) && !isSealed(rows[0])) {
-    throw new Error('ISHASTRA_AUDIT_HMAC_KEY is not the key that sealed the audit log. Put the previous value back; if it is lost, see "Lost audit key" in DEPLOYMENT.md.');
+    throw new Error('ISHASTRA_AUDIT_HMAC_KEY is not the key that sealed the audit log. Put the previous value back; if it is lost, see "Lost audit key" in docs/DEPLOYMENT.md.');
   }
   auditSeq = Number(newest?.seq || 0);
   lastAuditHash = newest?.chainHash || '0'.repeat(64);
@@ -1532,26 +1532,24 @@ async function runScheduledScanJob({ onlyIfDue = false } = {}) {
   return locked.result;
 }
 
-if (!process.env.ISHASTRA_NO_LISTEN) {
-  setInterval(() => {
-    if (isScheduleDue()) {
-      ownDbWrites.run([], () => runScheduledScanJob({ onlyIfDue: true })).catch((err) => console.error('[Schedule] Auto-run error:', err.message));
-    }
-  }, 60000);
-  setInterval(() => {
-    if (!dbActive || isShuttingDown) return;
-    ownDbWrites.run([], async () => {
-      await ensureDbHydrated({ checkRevision: true });
-      await resumeAbandonedJobs();
-    }).catch((err) => console.error('[JobQueue] Looking for abandoned jobs failed:', err.message));
-  }, 60000);
-  setInterval(() => {
-    if (!isShuttingDown) ownDbWrites.run([], removeOldAssessments).catch((err) => console.error('[Retention] Removing old assessments failed:', err.message));
-  }, 3600_000);
-  setInterval(() => {
-    if (runningJobs.size) ensureDbHydrated({ checkRevision: true }).catch((err) => console.error('[DB] Authorization check failed:', err.message));
-  }, 1000);
-}
+setInterval(() => {
+  if (isScheduleDue()) {
+    ownDbWrites.run([], () => runScheduledScanJob({ onlyIfDue: true })).catch((err) => console.error('[Schedule] Auto-run error:', err.message));
+  }
+}, 60000);
+setInterval(() => {
+  if (!dbActive || isShuttingDown) return;
+  ownDbWrites.run([], async () => {
+    await ensureDbHydrated({ checkRevision: true });
+    await resumeAbandonedJobs();
+  }).catch((err) => console.error('[JobQueue] Looking for abandoned jobs failed:', err.message));
+}, 60000);
+setInterval(() => {
+  if (!isShuttingDown) ownDbWrites.run([], removeOldAssessments).catch((err) => console.error('[Retention] Removing old assessments failed:', err.message));
+}, 3600_000);
+setInterval(() => {
+  if (runningJobs.size) ensureDbHydrated({ checkRevision: true }).catch((err) => console.error('[DB] Authorization check failed:', err.message));
+}, 1000);
 
 const app = express();
 app.set('trust proxy', trustProxySetting(process.env));
@@ -1612,7 +1610,6 @@ app.use((req, res, next) => {
 });
 if (LOG_SETTINGS.accessLog) app.use(accessLogMiddleware(logger));
 
-// Prometheus scrape endpoint: 404 unless ISHASTRA_METRICS_TOKEN is set, then bearer-token only.
 app.get('/metrics', metrics ? metrics.handler(METRICS_TOKEN) : (_req, res) => res.status(404).json({ detail: 'Not found' }));
 
 const apiRateLimiter = createRateLimiter({
@@ -2053,30 +2050,24 @@ app.use((err, req, res, next) => {
   return res.status(status).json({ detail });
 });
 
-export { app };
-
-let server = null;
-if (!process.env.ISHASTRA_NO_LISTEN) {
-  server = app.listen(PORT, HOST, (err) => {
-    if (err) {
-      console.error(`[IshAstra] Cannot listen on ${HOST}:${PORT}: ${err.code || err.message}`);
-      process.exit(1);
-    }
-    console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${server.address()?.port ?? PORT}`);
-    resumeDurableJobsOnStartup().catch((err) => {
-      console.error('[JobQueue] Startup job recovery error:', err?.message || err);
-    });
-  });
-  // Keep idle connections open longer than the reverse proxy does (Caddy is set to 30 s),
-  // so the proxy never reuses a connection that Node has just closed (a 502 for the user).
-  server.keepAliveTimeout = envInt('ISHASTRA_KEEPALIVE_TIMEOUT_MS', 65_000, 1_000, 600_000);
-  server.headersTimeout = server.keepAliveTimeout + 1_000;
-  server.requestTimeout = envInt('ISHASTRA_REQUEST_TIMEOUT_MS', 300_000, 10_000, 3_600_000);
-  server.on('error', (err) => {
+const server = app.listen(PORT, HOST, (err) => {
+  if (err) {
     console.error(`[IshAstra] Cannot listen on ${HOST}:${PORT}: ${err.code || err.message}`);
     process.exit(1);
+  }
+  console.log(`IshAstra v${APP_VERSION} running on http://${HOST}:${server.address()?.port ?? PORT}`);
+  resumeDurableJobsOnStartup().catch((err) => {
+    console.error('[JobQueue] Startup job recovery error:', err?.message || err);
   });
-}
+});
+// Longer than the 30 s of Caddy, so that the proxy never reuses a connection that is already closed.
+server.keepAliveTimeout = envInt('ISHASTRA_KEEPALIVE_TIMEOUT_MS', 65_000, 1_000, 600_000);
+server.headersTimeout = server.keepAliveTimeout + 1_000;
+server.requestTimeout = envInt('ISHASTRA_REQUEST_TIMEOUT_MS', 300_000, 10_000, 3_600_000);
+server.on('error', (err) => {
+  console.error(`[IshAstra] Cannot listen on ${HOST}:${PORT}: ${err.code || err.message}`);
+  process.exit(1);
+});
 
 async function gracefulShutdown(signal) {
   if (isShuttingDown) return;
@@ -2090,21 +2081,17 @@ async function gracefulShutdown(signal) {
   }, 8000);
   forceExitTimer.unref();
 
-  if (server) {
-    await new Promise((resolve) => {
-      server.close(() => resolve());
-      if (typeof server.closeIdleConnections === 'function') {
-        server.closeIdleConnections();
+  await new Promise((resolve) => {
+    server.close(() => resolve());
+    server.closeIdleConnections();
+    const deadline = Date.now() + 4500;
+    const poll = setInterval(() => {
+      if (activeRequests === 0 || Date.now() >= deadline) {
+        clearInterval(poll);
+        resolve();
       }
-      const deadline = Date.now() + 4500;
-      const poll = setInterval(() => {
-        if (activeRequests === 0 || Date.now() >= deadline) {
-          clearInterval(poll);
-          resolve();
-        }
-      }, 50);
-    });
-  }
+    }, 50);
+  });
 
   persistLocalQueueIfConfigured();
   while (pendingDbWrites.size > 0) await Promise.all(pendingDbWrites);
@@ -2113,18 +2100,16 @@ async function gracefulShutdown(signal) {
   process.exit(exitCode);
 }
 
-if (!process.env.ISHASTRA_NO_LISTEN) {
-  process.on('unhandledRejection', (reason) => {
-    errorMonitor.record(reason instanceof Error ? reason : new Error(String(reason)), { source: 'unhandledRejection' });
-    gracefulShutdown('UNHANDLED_REJECTION').catch(() => process.exit(1));
+process.on('unhandledRejection', (reason) => {
+  errorMonitor.record(reason instanceof Error ? reason : new Error(String(reason)), { source: 'unhandledRejection' });
+  gracefulShutdown('UNHANDLED_REJECTION').catch(() => process.exit(1));
+});
+process.on('uncaughtException', (err) => {
+  errorMonitor.record(err, { source: 'uncaughtException' });
+  gracefulShutdown('UNCAUGHT_EXCEPTION').catch(() => process.exit(1));
+});
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    gracefulShutdown(signal).catch(() => process.exit(1));
   });
-  process.on('uncaughtException', (err) => {
-    errorMonitor.record(err, { source: 'uncaughtException' });
-    gracefulShutdown('UNCAUGHT_EXCEPTION').catch(() => process.exit(1));
-  });
-  for (const signal of ['SIGTERM', 'SIGINT']) {
-    process.on(signal, () => {
-      gracefulShutdown(signal).catch(() => process.exit(1));
-    });
-  }
 }

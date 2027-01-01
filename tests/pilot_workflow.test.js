@@ -44,7 +44,7 @@ test('approve a scope, scan it, refuse what is outside, export signed records th
   assert.equal((await api('GET', '/api/audit/verify')).json.valid, true);
 });
 
-test('P4 end-to-end pilot workflow: approval gate -> scan -> scope change invalidation -> import -> retest -> signed report', async (t) => {
+test('end-to-end pilot workflow: approval gate -> scan -> scope change invalidation -> import -> retest -> signed report', async (t) => {
   const fixture = await startLocalFixture();
   const server = await boot(t, { ISHASTRA_REQUIRE_APPROVAL: '1', ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
   const api = (method, route, body, key) => server.api(method, route, body, { key });

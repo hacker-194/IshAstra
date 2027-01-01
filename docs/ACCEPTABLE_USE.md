@@ -2,7 +2,7 @@
 
 IshAstra runs security checks and keeps audit evidence. Use it only on systems that you have written permission to test. Testing others without it is a crime in most countries.
 
-This page says how IshAstra is meant to be used. It adds no condition to the [license](LICENSE).
+This page says how IshAstra is meant to be used. It adds no condition to the [license](../LICENSE).
 
 ## Get permission first
 
@@ -22,8 +22,8 @@ This page says how IshAstra is meant to be used. It adds no condition to the [li
 
 - Protect `ISHASTRA_API_KEY`, `ISHASTRA_AUDIT_HMAC_KEY`, `ISHASTRA_BUNDLE_SECRET`, `ISHASTRA_PASSPORT_SECRET`, PostgreSQL credentials, and collected evidence.
 - Review and redact sensitive evidence before sharing reports or Trust Passports.
-- Keep dependencies and container images patched. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+- Keep dependencies and container images patched. Report vulnerabilities privately as described in [SECURITY.md](../SECURITY.md).
 
 ## No warranty
 
-The software comes without warranty, see the [license](LICENSE). Maintainers and contributors accept no liability for unauthorized testing or for damage caused by misuse.
+The software comes without warranty, see the [license](../LICENSE). Maintainers and contributors accept no liability for unauthorized testing or for damage caused by misuse.

@@ -9,7 +9,7 @@ IshAstra is maintained by volunteers, without a guaranteed response time.
 
 ## Enterprise
 
-The [enterprise functions](README.md#editions) are free for companies with fewer than 100 people and less than 1 million USD revenue a year. Is yours larger, do you want to try them first, can you not follow the [AGPL](README.md#license), or do you need support with an agreed response time? Open an [issue](https://github.com/hacker-194/IshAstra/issues/new) with the title "Enterprise". Issues are public, so leave out anything confidential; the maintainer agrees with you there how to continue in private.
+The [enterprise functions](../README.md#editions) are free for companies with fewer than 100 people and less than 1 million USD revenue a year. Is yours larger, do you want to try them first, can you not follow the [AGPL](../README.md#license), or do you need support with an agreed response time? Open an [issue](https://github.com/hacker-194/IshAstra/issues/new) with the title "Enterprise". Issues are public, so leave out anything confidential; the maintainer agrees with you there how to continue in private.
 
 ## Reporting a problem
 

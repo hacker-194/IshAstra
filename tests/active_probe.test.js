@@ -162,7 +162,6 @@ test('Active probe finds reflected XSS, error-based SQLi and path traversal in d
   assert.equal(byCwe('CWE-89').category, 'injection');
   assert.equal(byCwe('CWE-22').confidence, 'high');
 
-  // Non-destructive: only GET, only benign markers / a single read of a well-known file.
   assert.ok(seen.every((s) => !/DROP|DELETE|UPDATE|INSERT|SLEEP|WAITFOR/i.test(s)), 'no destructive or time-based payloads');
 });
 
@@ -199,13 +198,11 @@ test('Active probe detects server-side template injection and OS command injecti
         + '</body></html>');
     }
     if (u.pathname === '/render') {
-      // Simulated template engine: evaluates {{n*n}} only.
       const v = u.searchParams.get('name') ?? '';
       const out = v.replace(/\{\{(\d+)\*(\d+)\}\}/g, (_, x, y) => String(Number(x) * Number(y)));
       return new Response(`<p>Welcome ${out}</p>`, { status: 200, headers: { 'content-type': 'text/html' } });
     }
     if (u.pathname === '/net') {
-      // Simulated shell: runs an injected `echo ISHA$((n*n))X`.
       const host = u.searchParams.get('host') ?? '';
       const m = /echo\s+ISHA\$\(\((\d+)\*(\d+)\)\)X/.exec(host);
       const body = m ? `ISHA${Number(m[1]) * Number(m[2])}X\n` : `pinging ${host}`;
@@ -226,7 +223,6 @@ test('Active probe does not flag template or command injection when the value is
   const fetchFn = async (url) => {
     const u = new URL(url);
     if (u.pathname === '/') return html('<html><a href="/echo?q=1">echo</a></html>');
-    // Reflects the raw value unchanged in plain text: braces and echo text come back literally.
     if (u.pathname === '/echo') return text(`you said: ${u.searchParams.get('q') ?? ''}`);
     return new Response('not found', { status: 404 });
   };
@@ -276,7 +272,7 @@ test('Active probe detects LDAP injection and CRLF response-header injection', a
       const v = u.searchParams.get('to') ?? '';
       const headers = { 'content-type': 'text/plain' };
       const m = /[\r\n]+X-IshAstra-Probe:\s*(\d+)/i.exec(v);
-      if (m) headers['x-ishastra-probe'] = m[1]; // simulated response-splitting
+      if (m) headers['x-ishastra-probe'] = m[1];
       return new Response('ok', { status: 200, headers });
     }
     return new Response('not found', { status: 404 });

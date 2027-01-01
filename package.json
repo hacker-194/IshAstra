@@ -46,9 +46,7 @@
     "LICENSE",
     "NOTICE",
     "README.md",
-    "ARCHITECTURE.md",
-    "SECURITY.md",
-    "CLAIMS.md"
+    "SECURITY.md"
   ],
   "engines": {
     "node": ">=22"

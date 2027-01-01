@@ -22,7 +22,7 @@ function startFixtureServer(handler) {
   });
 }
 
-test('All five newly implemented built-in adapters detect real issues on authorized localhost and block out-of-scope targets', async () => {
+test('five built-in adapters detect real issues on authorized localhost and block out-of-scope targets', async () => {
   let receivedHostHeader = '';
   const fixture = await startFixtureServer((req, res) => {
     const reqUrl = new URL(req.url, 'http://127.0.0.1');

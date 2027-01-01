@@ -152,13 +152,6 @@ test('a key stands for the person who made it', async (t) => {
   assert.equal(await works(ashasKey), 403);
 });
 
-test('only an administrator sets up the second factor of the administrator workspace', async (t) => {
-  const { api, createKey } = await boot(t);
-  const approver = await createKey('approver');
-  assert.equal((await api('POST', '/api/auth/mfa/setup', {}, approver)).status, 403);
-  assert.equal((await api('POST', '/api/auth/mfa/setup', {})).status, 200);
-});
-
 test('a key of the administrator workspace without the administrator role cannot use the policy of a customer', async (t) => {
   const { api, createKey } = await boot(t, { ISHASTRA_ENTERPRISE: '1' });
   await api('POST', '/api/tenants', { tenant_id: 'acme' });

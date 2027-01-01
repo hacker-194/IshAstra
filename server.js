@@ -7,7 +7,7 @@ import { STATUS_CODES } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { hasUnsealedSecret, openMfaState, sealMfaState, verifyMfaCode } from './lib/mfa.js';
+import { emptyMfaState, hasUnsealedSecret, mfaRecordId, openMfaState, sealMfaState, verifyMfaCode } from './lib/mfa.js';
 import {
   checkScopeGate,
   getAllowedPorts,
@@ -325,32 +325,18 @@ const scheduleSettings = {
 };
 
 class MfaStates extends DbMap {
-  toRow(tenantId, state) {
-    return sealMfaState(state, tenantId, AUDIT_HMAC_KEY);
+  toRow(id, state) {
+    return sealMfaState(state, id, AUDIT_HMAC_KEY);
   }
-  fromRow(tenantId, data) {
-    return openMfaState(data, tenantId, AUDIT_HMAC_KEY);
+  fromRow(id, data) {
+    return openMfaState(data, id, AUDIT_HMAC_KEY);
   }
 }
 const mfaStates = new MfaStates('mfa_states');
-const emptyMfaState = () => ({
-  enabled: false,
-  pending_secret: null,
-  secret: null,
-  recovery_codes_hashed: [],
-  enrolled_at: null,
-  last_verified_at: null,
-  last_code_step: 0,
-});
-function getMfaState(tenantId = DEFAULT_TENANT_ID) {
-  const key = tenantId || DEFAULT_TENANT_ID;
-  let state = mfaStates.get(key);
-  if (!state) {
-    state = emptyMfaState();
-    mfaStates.setRaw(key, state);
-  }
-  return state;
-}
+const getMfaState = ({ tenant: { tenant_id: tenantId }, person }) =>
+  mfaStates.get(mfaRecordId(tenantId, person)) ?? { ...emptyMfaState(), tenant_id: tenantId, person };
+const saveMfaState = (state) => mfaStates.set(mfaRecordId(state.tenant_id, state.person), state);
+const workspaceUsesMfa = (tenantId) => Boolean(mfaStates.get(tenantId)?.enabled);
 
 const apiKeys = new DbMap('api_keys');
 const tenantScopes = new DbMap('scopes');
@@ -566,7 +552,7 @@ async function hydrateWorkspaceSnapshot() {
   }
   await ownDbWrites.run([], async () => {
     const sealNow = AUDIT_HMAC_KEY ? [...readableSecrets] : [];
-    for (const tenantId of sealNow) mfaStates.set(tenantId, getMfaState(tenantId));
+    for (const id of sealNow) mfaStates.set(id, mfaStates.get(id));
     if (sealNow.includes(DEFAULT_TENANT_ID)) trackDbWrite(saveState('mfa_state', {}));
     if (await reauthorizeRunningJobs() || sealNow.length) await commitWorkspaceChanges();
   });
@@ -727,6 +713,7 @@ async function requireAuth(req, res, next) {
     req.user = resolved.user;
     req.actorId = resolved.user?.uid || resolved.apiKeyId || resolved.tenant.tenant_id;
     req.person = resolved.person ?? req.actorId;
+    req.keyMadeAt = resolved.keyMadeAt;
     req.actorName = resolved.user?.email || resolved.apiKeyName || req.actorId;
     const changesNothing = ['GET', 'HEAD'].includes(req.method) || READ_ONLY_POSTS.has(req.route.path);
     return currentActor.run(req.actorId, () => ownDbWrites.run([], () => (
@@ -804,10 +791,10 @@ function isMfaRequired() {
 }
 
 async function requireMfaIfEnforced(req, res, next) {
-  if (!getMfaState(req.tenant.tenant_id).enabled) {
-    if (!isMfaRequired()) return next();
+  if (!getMfaState(req).enabled) {
+    if (!isMfaRequired() && !workspaceUsesMfa(req.tenant.tenant_id)) return next();
     return res.status(403).json({
-      detail: 'MFA enrollment is required before this privileged action. Complete MFA setup first.',
+      detail: 'MFA enrollment is required before this privileged action. Set up your own second factor under Settings first.',
       code: 'mfa_enrollment_required',
     });
   }
@@ -821,11 +808,11 @@ async function passesMfaCheck(req, res) {
     return false;
   }
   const tenantId = req.tenant.tenant_id;
-  const state = getMfaState(tenantId);
+  const state = getMfaState(req);
   const { ok, method, retryAfter, reused } = verifyMfaCode(state, code, req.actorId);
-  mfaStates.set(tenantId, state);
+  saveMfaState(state);
   if (method !== 'totp') {
-    await appendAudit({ event: ok ? 'mfa_recovery_code_used' : 'mfa_code_rejected', target: tenantId, tenant_id: tenantId, actor: tenantId });
+    await appendAudit({ event: ok ? 'mfa_recovery_code_used' : 'mfa_code_rejected', target: req.person, tenant_id: tenantId, actor: tenantId });
   }
   await commitWorkspaceChanges();
   if (ok) return true;
@@ -866,7 +853,7 @@ async function computeComplianceContext(tenantId) {
     reviews: visibleValues(ptaasReviews, workspace),
     bundles: visibleValues(evidenceBundles, workspace),
     auditValid: (await recentAuditCheck()).valid,
-    mfaEnabled: getMfaState(tenantId).enabled,
+    mfaEnabled: workspaceUsesMfa(tenantId),
   };
 }
 
@@ -1655,14 +1642,16 @@ registerAuthRoutes(app, {
   publicFirebaseConfig,
   isDbActive: () => dbActive,
   configuredApiKey: CONFIGURED_API_KEY,
+  requireAdmin,
   requireAuth,
   requirePermission,
   requireMfaIfEnforced,
   isMfaRequired,
   passesMfaCheck,
   getMfaState,
+  saveMfaState,
+  workspaceUsesMfa,
   mfaStates,
-  platformSettings,
   appendAudit,
   commitWorkspaceChanges,
   nowEpoch,
@@ -1705,6 +1694,7 @@ registerPlatformRoutes(app, {
   tenants,
   VALID_RESIDENCY_REGIONS,
   visibleValues,
+  workspaceUsesMfa,
 });
 
 registerScopeRoutes(app, {
@@ -1922,7 +1912,7 @@ registerTrustNetworkRoutes(app, {
   getTenantScope,
   authorizeTarget,
   recordDenial,
-  getMfaState,
+  workspaceUsesMfa,
   platformSettings,
   validResidencyRegions: VALID_RESIDENCY_REGIONS,
   appendAudit,

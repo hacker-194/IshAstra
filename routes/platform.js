@@ -34,6 +34,7 @@ export function registerPlatformRoutes(app, ctx) {
     tenants,
     VALID_RESIDENCY_REGIONS,
     visibleValues,
+    workspaceUsesMfa,
   } = ctx;
 
   app.get('/api/health', (_req, res) => {
@@ -77,7 +78,7 @@ export function registerPlatformRoutes(app, ctx) {
     res.json({
       ...platformSettings,
       mfa_required: isMfaRequired(),
-      mfa_enabled: getMfaState(req.tenant.tenant_id).enabled,
+      mfa_enabled: workspaceUsesMfa(req.tenant.tenant_id),
       bs_today_en: formatBikramSambat(new Date(), 'en'),
       bs_today_ne: formatBikramSambat(new Date(), 'ne'),
       available_regions: Array.from(VALID_RESIDENCY_REGIONS),
@@ -88,15 +89,15 @@ export function registerPlatformRoutes(app, ctx) {
 
   app.patch('/api/settings', requireAuth, requireAdmin, requireMfaToRelax, async (req, res) => {
     const b = req.body || {};
-    if (b.mfa_required === true && !isMfaRequired() && !getMfaState(req.tenant.tenant_id).enabled) {
-      return res.status(400).json({ detail: 'Enroll TOTP MFA before enabling "Require MFA".' });
+    if (b.mfa_required === true && !isMfaRequired() && !getMfaState(req).enabled) {
+      return res.status(400).json({ detail: 'Set up your own second factor before you require one from everybody.' });
     }
     if (typeof b.org_name === 'string' && b.org_name.trim()) platformSettings.org_name = b.org_name.trim().slice(0, 120);
     if (VALID_RESIDENCY_REGIONS.has(b.residency_region)) platformSettings.residency_region = b.residency_region;
     if (typeof b.mfa_required === 'boolean') platformSettings.mfa_required = b.mfa_required;
     await appendAudit({ event: 'settings_updated', target: 'platform', residency: platformSettings.residency_region, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
     await commitWorkspaceChanges();
-    res.json({ ...platformSettings, mfa_required: isMfaRequired(), mfa_enabled: getMfaState(req.tenant.tenant_id).enabled });
+    res.json({ ...platformSettings, mfa_required: isMfaRequired(), mfa_enabled: workspaceUsesMfa(req.tenant.tenant_id) });
   });
 
   app.get('/api/trust', requireAuth, (_req, res) => {
@@ -147,7 +148,7 @@ export function registerPlatformRoutes(app, ctx) {
       total_targets: Math.max(targetList.length, tenantAssets.length),
       total_tenants: isAdmin(req) ? tenants.size : 1,
       audit_events: (await getVisibleAuditLogs(req)).length,
-      mfa_enabled: getMfaState(tenantId).enabled,
+      mfa_enabled: workspaceUsesMfa(tenantId),
       residency_region: platformSettings.residency_region,
       bs_date_en: formatBikramSambat(new Date(), 'en'),
       bs_date_ne: formatBikramSambat(new Date(), 'ne'),

@@ -209,7 +209,9 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 
 **When a customer leaves**, hand over their reports and evidence, suspend the workspace and select **Delete**. This deletes its scans, findings, evidence, scope, permits, API keys and people for good. The audit log keeps its entries, and older backups contain everything until they expire. The ID is not given out again.
 
-**Second factor.** Each workspace has one authenticator secret and eight recovery codes, set up under **Settings**. From then on the workspace is asked for a code when it creates or revokes keys, changes the scope, gives an approval, issues a testing permit, or for other sensitive actions. Every code works once. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until the workspace has set it up. Five wrong codes lock that person or key out for five minutes; others can still work. If the authenticator and all recovery codes are lost, see [Lost second factor](#lost-second-factor).
+**Second factor.** Each approver and administrator has their own: an authenticator app and eight recovery codes, set up under **Settings**. They are asked for a code when they create or revoke keys, change the scope, give an approval, issue a testing permit, or for other sensitive actions. As soon as one of them has a second factor, all of them in that workspace need their own. With `ISHASTRA_REQUIRE_MFA=1` this is so in every workspace from the start. The other roles are never asked. Every code works once, and five wrong codes lock that sign-in or key out for five minutes. If somebody loses theirs, see [Lost second factor](#lost-second-factor).
+
+**Second factor of an API key.** A key that a person makes needs the codes of that person. A key from a platform administrator stands for the person who receives it and gets its own second factor, but only in its first seven days: an old key that somebody finds must not get one. So create such a key when it is needed, and let its owner set up the second factor at once. Scripts send the code in the header `X-MFA-Code`. The key from `ISHASTRA_API_KEY` has its own second factor too.
 
 ## Scope and approvals
 
@@ -370,16 +372,18 @@ DELETE FROM workspace_state WHERE key = 'audit_head';
 
 The last line removes the signed end of the old log. Without it the new log never counts as intact.
 
-The archived entries stay readable, but they can no longer be verified. The secrets of the second factor were encrypted with the old key: switch the second factor off with a recovery code, or as below, and set it up again.
+The archived entries stay readable, but they can no longer be verified. The secrets of the second factors were encrypted with the old key: everybody switches theirs off with a recovery code, or has it reset as below, and sets it up again.
 
 ## Lost second factor
 
-Stop the application, switch the second factor of that workspace off, start the application and set it up again. The administrator workspace is called `admin`; the others are listed on the **Tenants** page.
+With a recovery code, switch it off under **Settings** and set it up again. Without one, an administrator selects **Reset** under **Settings**, **People with a second factor**. Make sure first who is asking, for example by calling them back. The audit log records the reset. An API key that is older than seven days cannot get a new second factor: create a new key.
+
+If no administrator can sign in with a second factor any more, stop the application and delete the record of one administrator. It is called `admin/` and the e-mail address, or `admin/master-key` for the key from `ISHASTRA_API_KEY`.
 
 ```bash
 docker compose stop ishastra
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-UPDATE workspace_records SET data = jsonb_set(data, '{enabled}', 'false') WHERE collection = 'mfa_states' AND record_id = 'admin';
+DELETE FROM workspace_records WHERE collection = 'mfa_states' AND record_id = 'admin/you@example.com';
 SQL
 docker compose up -d
 ```
@@ -392,7 +396,7 @@ docker compose up -d
 - [ ] Sign-in limited to your organization, `ISHASTRA_ADMIN_EMAILS` set
 - [ ] Your own Firebase project in `firebase-config.json`, only your host name authorized
 - [ ] Started with `docker-compose.production.yml`; certificate and redirect to HTTPS checked from outside
-- [ ] Second factor set up for the administrator workspace, recovery codes stored safely
+- [ ] Each administrator and approver has set up their own second factor and stored the recovery codes safely
 - [ ] Scope recorded with the reference of a signed authorization, and approved
 - [ ] Old API keys reviewed and revoked
 - [ ] `daily-backup` is healthy, its files are copied to another host every day, and a restore was tried

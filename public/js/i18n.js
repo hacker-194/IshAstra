@@ -44,7 +44,7 @@ export const I18N = {
       next: 'Next',
       refused: 'A scan is not possible yet. The steps above show what is missing.',
       steps: {
-        mfa: ['Turn on the second factor', 'In Settings. You need an authenticator app on your phone.'],
+        mfa: ['Turn on your second factor', 'In Settings. You need an authenticator app on your phone.'],
         scope: ['Record the written permission', 'In Scope: which hosts you may test, who allowed it, and until when.'],
         scopeEnded: ['Renew the written permission', 'The end date of the scope has passed. Choose Edit scope and enter the new permission.'],
         approval: ['Get the test approved', 'In Customer Approvals. Another person, or a separate approver key, has to approve your request.'],
@@ -141,7 +141,7 @@ export const I18N = {
       next: 'अब यो',
       refused: 'अहिले जाँच गर्न मिल्दैन। के बाँकी छ, माथिका चरणहरूमा हेर्नुहोस्।',
       steps: {
-        mfa: ['दोस्रो प्रमाणीकरण सुरु गर्नुहोस्', 'सेटिङमा। फोनमा प्रमाणीकरण एप चाहिन्छ।'],
+        mfa: ['आफ्नो दोस्रो प्रमाणीकरण सुरु गर्नुहोस्', 'सेटिङमा। फोनमा प्रमाणीकरण एप चाहिन्छ।'],
         scope: ['लिखित अनुमति दर्ता गर्नुहोस्', 'दायरामा: कुन होस्ट जाँच्न मिल्छ, कसले अनुमति दियो र कहिलेसम्म।'],
         scopeEnded: ['लिखित अनुमति नवीकरण गर्नुहोस्', 'दायराको म्याद सकिएको छ। Edit scope थिचेर नयाँ अनुमति राख्नुहोस्।'],
         approval: ['जाँचको स्वीकृति लिनुहोस्', 'ग्राहक स्वीकृतिमा। अर्को व्यक्ति वा छुट्टै approver कुञ्जीले स्वीकृत गर्नुपर्छ।'],

@@ -75,7 +75,7 @@ Without a database everything is in memory. This is for trying it out; in produc
 
 **Audit log.** Each entry contains the hash of the previous one and is sealed with `ISHASTRA_AUDIT_HMAC_KEY`. Changing, removing or reordering entries breaks the chain. The number and hash of the newest entry are signed and stored next to the log, so removing the newest entries is noticed too. Not noticed: an older copy of the whole database that somebody puts back, and, in a log that began before this signature existed, the removal of everything written since together with the signature. Export the log regularly to a system that the database administrator cannot change. `GET /api/audit/verify` checks it from the first entry; when it is broken, `/api/ready` answers 503 and no control counts as proven. `GET /api/audit/export` returns the latest entries (at most 2,000) for a SIEM, as NDJSON or CEF.
 
-**Second factor.** Its secret is stored encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, and the encryption is bound to the workspace. The time step of the last accepted code is stored too, so that no code works twice. Changing the scope, deciding an approval, managing API keys and issuing a testing permit (enterprise edition) ask for a code when the workspace has the second factor or `ISHASTRA_REQUIRE_MFA=1` is set.
+**Second factor.** Each person of a workspace has their own record in the collection `mfa_states`, called `<workspace>/<person>`. Its secret is stored encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, and the encryption is bound to that record. The time step of the last accepted code is stored too, so that no code works twice. Changing the scope, deciding an approval, managing API keys and issuing a testing permit (enterprise edition) ask for a code of the person who acts, when `ISHASTRA_REQUIRE_MFA=1` is set or somebody in the workspace has a second factor. That is what the record `<workspace>` stands for, so the workspace stays protected when this person leaves.
 
 **Signatures** of bundles, reports, passports and permits are HMACs with secrets of your installation: your own server, or whoever has the secret, can verify them. A proof of fix has an Ed25519 signature, which anybody can verify with the public key. That key is derived from `ISHASTRA_BUNDLE_SECRET`.
 
@@ -105,7 +105,7 @@ Somebody who signs in with Google is `admin` when listed in `ISHASTRA_ADMIN_EMAI
 
 ## API
 
-Send `Authorization: Bearer <key>`. If a sensitive action answers 403 with the code `mfa_code_required`, repeat it with the header `X-MFA-Code`. Errors are JSON with `detail`.
+Send `Authorization: Bearer <key>`. If a sensitive action answers 403 with the code `mfa_code_required`, repeat it with the header `X-MFA-Code`. The code `mfa_enrollment_required` means that the person behind the key has no second factor yet. Errors are JSON with `detail`.
 
 The client address for rate limits uses `ISHASTRA_TRUST_PROXY` trusted proxy hops (default `1`). Set it to your real proxy count. Use `0` or `off` only when IshAstra is reached directly.
 

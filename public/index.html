@@ -912,7 +912,7 @@
           <div class="card">
             <header class="card-header">
               <div>
-                <h2 class="card-title">Second factor (TOTP)</h2>
+                <h2 class="card-title">Your second factor (TOTP)</h2>
                 <p class="card-subtitle" id="mfa-status"></p>
               </div>
               <button class="btn btn-primary btn-sm" id="btn-mfa-setup" type="button" hidden>Set up</button>
@@ -931,6 +931,21 @@
             <div class="card-body" id="mfa-recovery" hidden>
               <p><strong>Save these recovery codes now.</strong> They are shown only once, and each one replaces a 6-digit code one time.</p>
               <pre class="code-block-pre" id="mfa-recovery-codes"></pre>
+            </div>
+          </div>
+
+          <div class="card" data-admin-only>
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">People with a second factor</h2>
+                <p class="card-subtitle">Reset a lost one only when you are sure who is asking, for example after you called them back.</p>
+              </div>
+            </header>
+            <div class="table-wrapper" role="region" aria-label="People with a second factor" tabindex="0">
+              <table class="data-table">
+                <thead><tr><th scope="col">Person or API key</th><th scope="col">Set up</th><th scope="col">Last code</th><th scope="col">Actions</th></tr></thead>
+                <tbody id="mfa-people-rows"></tbody>
+              </table>
             </div>
           </div>
 

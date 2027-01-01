@@ -10,7 +10,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { Client } from 'pg';
 import { computeChainHash } from '../lib/audit_chain.js';
-import { boot, bootServer, startTarget, totpNext, totpNow, startSignIn } from './helpers/server.js';
+import { boot, bootServer, enrolMfa, startTarget, totpNext, totpNow, startSignIn } from './helpers/server.js';
 
 const databaseUrl = process.env.ISHASTRA_TEST_DATABASE_URL;
 
@@ -551,6 +551,32 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     const createKey = (server) => server.api('POST', '/api/auth/api-keys', { name: 'new key' }, { headers: { 'X-MFA-Code': used } });
     assert.equal((await createKey(second)).status, 201, 'the authenticator app still works');
     assert.match((await createKey({ api })).json.detail, /already used/, 'a used code is refused by every instance');
+  });
+
+  it('after the update from 5.0.0 the shared second factor opens nothing, and everybody sets up their own', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const before = await boot(t, env);
+    const [recent, old] = [await before.createKey('approver'), await before.createKey('approver')];
+    await before.stop();
+    const shared = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+    await db.query("INSERT INTO workspace_records (collection, record_id, tenant_id, data) VALUES ('mfa_states', 'admin', 'admin', $1)", [JSON.stringify({ enabled: true, secret: shared, recovery_codes_hashed: [], last_code_step: 0 })]);
+    await db.query("UPDATE workspace_records SET data = jsonb_set(data, '{created_at}', to_jsonb((data->>'created_at')::bigint - 8 * 86400)) WHERE record_id = $1", [old.id]);
+
+    const { api } = await boot(t, env);
+    const changeScope = async (as, code) => {
+      const { status, json } = await api('POST', '/api/scope', { include: ['a.example.test'] }, { ...as, headers: { 'X-MFA-Code': code } });
+      return json.code ?? status;
+    };
+    assert.equal(await changeScope(recent, totpNow(shared)), 'mfa_enrollment_required');
+    const late = await api('POST', '/api/auth/mfa/setup', {}, old);
+    assert.equal(late.status, 403, 'an old key may be stolen, so it must not choose a second factor');
+    assert.match(late.json.detail, /new key/);
+
+    const { codes } = await enrolMfa(api, recent);
+    assert.equal(await changeScope(recent, codes[0]), 200);
+    const { rows } = await db.query("SELECT record_id, data->>'secret' AS secret FROM workspace_records WHERE collection = 'mfa_states' ORDER BY record_id");
+    assert.deepEqual(rows.map((row) => row.record_id), ['admin', `admin/${recent.id}`]);
+    assert.equal(rows[0].secret, null, 'the shared secret is gone');
   });
 
   it('a key revoked on one instance is refused by the others, however the path is written', async (t) => {

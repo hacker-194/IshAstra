@@ -137,6 +137,12 @@ export async function bootServer(extraEnv = {}) {
   };
 }
 
+export async function enrolMfa(api, as) {
+  const { secret } = (await api('POST', '/api/auth/mfa/setup', {}, as)).json;
+  const { recovery_codes: codes } = (await api('POST', '/api/auth/mfa/enable', { code: totpNow(secret) }, as)).json;
+  return { secret, codes };
+}
+
 export async function boot(t, env) {
   const server = await bootServer(env);
   t.after(() => server.stop());

@@ -9,7 +9,6 @@ What is planned next. Finished work is in [CHANGELOG.md](../CHANGELOG.md).
 
 Also wanted, without a date:
 
-- One second factor per person
 - Reviewed Nepali translation of the complete dashboard
 
 Tell us what you need in an [issue](https://github.com/hacker-194/IshAstra/issues).

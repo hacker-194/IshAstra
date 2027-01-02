@@ -1,5 +1,5 @@
+import { SEVERITIES } from '../lib/adapters.js';
 import { buildRemediationBrief, renderRemediationBriefMarkdown, setFindingStatus } from '../lib/findings.js';
-import { SEVERITIES } from '../lib/executive_report.js';
 import { MAX_OWNER_LENGTH } from '../lib/request_fields.js';
 
 export function registerFindingRoutes(app, ctx) {

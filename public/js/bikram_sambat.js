@@ -1,4 +1,3 @@
-
 const FIRST_YEAR = 2070;
 const FIRST_DAY = Date.UTC(2013, 3, 14);
 const MONTH_LENGTHS = [

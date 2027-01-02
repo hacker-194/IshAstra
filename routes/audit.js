@@ -3,6 +3,7 @@ import { formatAuditAsCef, formatAuditAsNdjson } from '../lib/audit_chain.js';
 export function registerAuditRoutes(app, ctx) {
   const {
     APP_VERSION,
+    countVisibleAuditLogs,
     dbActive,
     getAuditSeq,
     getVisibleAuditLogs,
@@ -35,13 +36,13 @@ export function registerAuditRoutes(app, ctx) {
   app.get('/api/audit/verify', requireAuth, async (req, res) => {
     try {
       const result = await (isAdmin(req) ? verifyAuditChainAsync() : recentAuditCheck());
-      const visibleEntries = await getVisibleAuditLogs(req);
+      const entries = await countVisibleAuditLogs(req);
       res.json({
         valid: result.valid,
         detail: isAdmin(req) ? result.detail : `The audit log ${result.valid ? 'is intact' : 'failed its integrity check'}`,
         scope: isAdmin(req) ? 'platform' : 'workspace',
-        entries: visibleEntries.length,
-        total_seq: isAdmin(req) ? (result.total_seq ?? getAuditSeq()) : visibleEntries.length,
+        entries,
+        total_seq: isAdmin(req) ? (result.total_seq ?? getAuditSeq()) : entries,
         checkpoint_seq: isAdmin(req) ? (result.checkpoint_seq ?? 0) : 0,
         source: result.source || (dbActive ? 'database' : 'memory'),
       });

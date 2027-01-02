@@ -83,6 +83,7 @@ import {
   appendAuditTransactional,
   bumpClusterRevision,
   clearCollection,
+  countAuditEntries,
   deleteRecord,
   getAllState,
   getClusterRevision,
@@ -636,6 +637,13 @@ async function getVisibleAuditLogs(req) {
   const tenantId = req.tenant.tenant_id;
   if (dbActive && auditCheckpoint) return (await loadAuditChain(AUDIT_MEMORY_LIMIT, tenantId)).map(fromAuditRow);
   return auditLogs.filter((entry) => entry.tenant_id === tenantId || entry.actor === tenantId);
+}
+
+// The list above ends at AUDIT_MEMORY_LIMIT; this number does not.
+async function countVisibleAuditLogs(req) {
+  if (isAdmin(req)) return auditSeq;
+  if (dbActive && auditCheckpoint) return countAuditEntries(req.tenant.tenant_id);
+  return (await getVisibleAuditLogs(req)).length;
 }
 
 function verifyAuditChain() {
@@ -1644,7 +1652,9 @@ registerPlatformRoutes(app, {
   APP_VERSION,
   appendAudit,
   assets,
+  auditCheckForProbe,
   commitWorkspaceChanges,
+  countVisibleAuditLogs,
   dbActive,
   ensureDbHydrated,
   ENTERPRISE,
@@ -1652,7 +1662,6 @@ registerPlatformRoutes(app, {
   getAuditSeq: () => auditSeq,
   getLocalClusterRev: () => localClusterRev,
   getMfaState,
-  getVisibleAuditLogs,
   isAdmin,
   isDraining: () => isShuttingDown,
   isMfaRequired,
@@ -1661,7 +1670,6 @@ registerPlatformRoutes(app, {
   passports,
   permits,
   platformSettings,
-  recentAuditCheck,
   requireAdmin,
   requireAuth,
   requireMfaIfEnforced,
@@ -1687,6 +1695,7 @@ registerScopeRoutes(app, {
 
 registerAuditRoutes(app, {
   APP_VERSION,
+  countVisibleAuditLogs,
   dbActive,
   getAuditSeq: () => auditSeq,
   getVisibleAuditLogs,
@@ -1816,14 +1825,24 @@ registerTenantRoutes(app, {
 });
 
 let auditCheck = null;
+let lastAuditCheck = null;
 function recentAuditCheck() {
   if (!auditCheck || Date.now() >= auditCheck.reuseUntil) {
-    const checkedAt = new Date().toISOString();
-    const check = { reuseUntil: Infinity, result: verifyAuditChainAsync().then((result) => ({ ...result, checked_at: checkedAt })) };
-    check.result.then(() => { check.reuseUntil = Date.now() + 60_000; }, () => { check.reuseUntil = 0; });
+    const startedAt = Date.now();
+    const check = { reuseUntil: Infinity, result: verifyAuditChainAsync().then((result) => ({ ...result, checked_at: new Date(startedAt).toISOString() })) };
+    check.result.then((result) => {
+      lastAuditCheck = result;
+      // A check reads the whole log, so a long one may use 5 % of the time at most.
+      check.reuseUntil = Date.now() + Math.max(60_000, 20 * (Date.now() - startedAt));
+    }, () => { check.reuseUntil = 0; });
     auditCheck = check;
   }
   return auditCheck.result;
+}
+
+// A health probe gives up after a few seconds. The check then goes on for the next probe.
+function auditCheckForProbe() {
+  return Promise.race([recentAuditCheck(), sleep(2000, null, { ref: false }).then(() => lastAuditCheck ?? recentAuditCheck())]);
 }
 
 registerComplianceRoutes(app, {
@@ -1908,7 +1927,7 @@ if (ENTERPRISE) {
     isAdmin,
     computeComplianceContext,
     recentAuditCheck,
-    getVisibleAuditLogs,
+    countVisibleAuditLogs,
     getLastAuditHash: () => lastAuditHash,
     platformSettings,
     validResidencyRegions: VALID_RESIDENCY_REGIONS,

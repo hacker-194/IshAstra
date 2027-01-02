@@ -8,7 +8,9 @@ export function registerPlatformRoutes(app, ctx) {
     APP_VERSION,
     appendAudit,
     assets,
+    auditCheckForProbe,
     commitWorkspaceChanges,
+    countVisibleAuditLogs,
     dbActive,
     ensureDbHydrated,
     ENTERPRISE,
@@ -16,7 +18,6 @@ export function registerPlatformRoutes(app, ctx) {
     getAuditSeq,
     getLocalClusterRev,
     getMfaState,
-    getVisibleAuditLogs,
     isAdmin,
     isDraining,
     isMfaRequired,
@@ -25,7 +26,6 @@ export function registerPlatformRoutes(app, ctx) {
     passports,
     permits,
     platformSettings,
-    recentAuditCheck,
     requireAdmin,
     requireAuth,
     requireMfaIfEnforced,
@@ -53,7 +53,7 @@ export function registerPlatformRoutes(app, ctx) {
       database &&= await pingDatabase(3000);
       if (database) {
         await ensureDbHydrated({ checkRevision: true });
-        chain = await recentAuditCheck();
+        chain = await auditCheckForProbe();
       }
     } catch (err) {
       console.error('[Ready] Database check failed:', err?.message || err);
@@ -147,7 +147,7 @@ export function registerPlatformRoutes(app, ctx) {
       targets: targetList.slice(0, 10),
       total_targets: Math.max(targetList.length, tenantAssets.length),
       total_tenants: isAdmin(req) ? tenants.size : 1,
-      audit_events: (await getVisibleAuditLogs(req)).length,
+      audit_events: await countVisibleAuditLogs(req),
       mfa_enabled: workspaceUsesMfa(tenantId),
       residency_region: platformSettings.residency_region,
       bs_date_en: formatBikramSambat(new Date(), 'en'),

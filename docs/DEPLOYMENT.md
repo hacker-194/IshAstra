@@ -343,7 +343,7 @@ Test it before you need it: `scripts/test-backup-restore.sh --restore-temp` make
 | What | Where |
 |---|---|
 | The process runs | `GET /api/health` answers 200 |
-| It can work: database reachable, audit log intact | `GET /api/ready` answers 200, otherwise 503. It also answers 503 while the server drains for a stop, so a load balancer takes it out first. |
+| It can work: database reachable, audit log intact | `GET /api/ready` answers 200, otherwise 503. It also answers 503 while the server drains for a stop, so a load balancer takes it out first. It reads the audit log at most once a minute, and less often when that takes more than 3 seconds. |
 | The scanner runs | `docker compose ps scanner` shows it as healthy. Without it, a scan fails after 30 seconds with a message, and everything else works. |
 | Logs | The container log. With Docker Compose each line is one JSON object (`ISHASTRA_LOG_FORMAT=json`) with `time`, `level`, `component`, `msg` and, for requests, `method`, `path`, `route`, `status`, `duration_ms` and `request_id`. Query strings and secrets are left out. |
 | Errors | In the log with `"type":"ishastra_error_event"`. With `ISHASTRA_ERROR_WEBHOOK_URL` they are also sent to that address, without secrets. `GET /api/ops/errors` (administrator) lists the latest. |

@@ -707,6 +707,25 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.ok(entries.every((entry) => entry.event !== 'noise'));
   });
 
+  it('every entry of a long audit log is counted', async (t) => {
+    const { env, db } = await createScratchDatabase(t);
+    const { createKey } = await boot(t, env);
+    await createKey('viewer');
+    await db.query(`INSERT INTO audit_entries (seq, entry_id, event, tenant_id, prev_hash, chain_hash, payload)
+      SELECT m.seq + i, 'e_' || i, 'e', 'admin', 'x', 'x', '{"event": "e", "tenant_id": "admin"}' FROM generate_series(1, 5100) i, (SELECT max(seq) AS seq FROM audit_entries) m`);
+    const viewer = await createKey('viewer');
+    const { api } = await boot(t, env);
+    const stored = async () => (await db.query('SELECT count(*)::int AS n FROM audit_entries')).rows[0].n;
+    for (const key of [undefined, viewer]) {
+      const get = async (path) => (await api('GET', path, undefined, key)).json;
+      const n = await stored();
+      assert.ok(n > 5100);
+      assert.equal((await get('/api/overview')).audit_events, n);
+      assert.equal((await get('/api/audit/verify')).entries, n);
+      assert.equal((await get('/api/compliance/evidence-pack/nta-2077')).pack.audit_chain.length, n);
+    }
+  });
+
   it('old assessments are removed only when a number of days is set, and never one that is still needed', async (t) => {
     const { env, db } = await createScratchDatabase(t);
     const settings = { ...env, ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' };
@@ -843,17 +862,35 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.deepEqual((await api('GET', '/api/assess')).json.items.map((job) => job.state), ['failed']);
   });
 
-  it('readiness does not read the whole audit log on every poll', async (t) => {
+  it('readiness does not read the whole audit log on every poll, and does not wait when that takes long', async (t) => {
     const { env, db } = await createScratchDatabase(t);
-    const { api } = await boot(t, env);
-    assert.equal((await api('GET', '/api/ready')).status, 200);
-    await db.query('BEGIN; LOCK TABLE audit_entries IN ACCESS EXCLUSIVE MODE');
-    const answer = await Promise.race([
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-clock-'));
+    t.after(() => rmSync(dir, { recursive: true }));
+    const file = path.join(dir, 'clock');
+    const setClock = (minutes) => writeFileSync(file, String(minutes * 61_000));
+    setClock(0);
+    const clock = `import { readFileSync } from 'node:fs'; const now = Date.now; Date.now = () => now() + Number(readFileSync(${JSON.stringify(file)}, 'utf8'));`;
+    const { api } = await boot(t, { ...env, NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(clock)}` });
+    const readyWithin = (ms) => Promise.race([
       api('GET', '/api/ready').then((res) => res.status),
-      new Promise((resolve) => setTimeout(resolve, 2000, 'waited for the audit log')),
+      new Promise((resolve) => setTimeout(resolve, ms, 'waited for the audit log')),
     ]);
+    const LOCK = 'BEGIN; LOCK TABLE audit_entries IN ACCESS EXCLUSIVE MODE';
+    assert.equal(await readyWithin(10_000), 200);
+    await db.query(LOCK);
+    const answers = [await readyWithin(1000)];
+    setClock(1);
+    answers.push(await readyWithin(4000));
+    await new Promise((resolve) => setTimeout(resolve, 2000));
     await db.query('ROLLBACK');
-    assert.equal(answer, 200);
+    assert.deepEqual(answers, [200, 200], 'Docker gives up after 5 s');
+
+    assert.equal(await readyWithin(10_000), 200);
+    setClock(2);
+    await db.query(LOCK);
+    const afterLongCheck = await readyWithin(1000);
+    await db.query('ROLLBACK');
+    assert.equal(afterLongCheck, 200, 'a check that took 4 s is not repeated every minute');
   });
 
   it('a restart restores records, settings, MFA enrollment and the audit log', async (t) => {

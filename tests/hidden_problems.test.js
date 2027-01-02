@@ -191,17 +191,14 @@ test('a page that changes by itself gives no finding and no doubt about a fix', 
       const version = (isCached && cached[x]) || change(versions.length);
       versions.push(version);
       cached[x] = version;
+      // New for each request but the same in each run: a random one makes this test fail by chance in 1 of 20 runs.
+      const token = createHash('md5').update(`${versions.length}`).digest('hex').match(/.{4}/g).join('-');
       const banner = version === 'A' ? 'Summer sale: garden lamps' : 'Free delivery with every order';
-      return page(`${banner}. Never tell your passwd. No item is called ${encode(x)}. <input name="csrf" value="${crypto.randomUUID()}"> <a href="/share?page=${encode(address)}">Share</a>`);
+      return page(`${banner}. Never tell your passwd. No item is called ${encode(x)}. <input name="csrf" value="${token}"> <a href="/share?page=${encode(address)}">Share</a>`);
     }, 7);
     for (const places of [[], revisit]) {
       const { findings, state, detail } = await scan(PROBE, site, places);
-      assert.equal(findings.map((f) => f.evidence).length, 0, `${isCached ? 'cached ' : ''}${versions.join('')}, ${places.length} earlier findings: ${detail}`);
-      if (isCached) {
-        assert.equal(state, 'ok', `${versions.join('')}, ${places.length} earlier findings: ${detail}`);
-      } else {
-        assert.ok(state === 'ok' || state === 'incomplete', `${versions.join('')}, ${places.length} earlier findings: state=${state} detail=${detail}`);
-      }
+      assert.deepEqual([findings.map((f) => f.evidence), state], [[], 'ok'], `${isCached ? 'cached ' : ''}${versions.join('')}, ${places.length} earlier findings: ${detail}`);
     }
   }
 });

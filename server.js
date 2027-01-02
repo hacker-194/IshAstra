@@ -1863,6 +1863,7 @@ registerImportRoutes(app, {
   executeAssessmentCore,
   findings,
   jobs,
+  policies,
   ptaasReviews,
   tenants,
   workspaceName,

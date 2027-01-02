@@ -18,6 +18,7 @@ export function registerImportRoutes(app, ctx) {
     executeAssessmentCore,
     findings,
     jobs,
+    policies,
     ptaasReviews,
     tenants,
     workspaceName,
@@ -74,6 +75,7 @@ export function registerImportRoutes(app, ctx) {
       const found = jobs.get(f.job_id);
       if (f.source_tool) return res.status(409).json({ detail: `IshAstra cannot check this finding, because it was imported from ${f.source_tool}. Scan again with that tool, or send an outcome.` });
       if (!found) return res.status(409).json({ detail: 'The assessment that found this is gone. Start a new assessment of the target.' });
+      if (found.policy_id && !policies.has(found.policy_id)) return res.status(409).json({ detail: 'The policy of the assessment that found this was deleted. Start a new assessment of the target.' });
       const { job } = await executeAssessmentCore({
         target: f.asset,
         profile: found.profile,

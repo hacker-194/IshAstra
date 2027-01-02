@@ -1,8 +1,8 @@
 # Changelog
 
-## 5.1.0 (2027-01-02)
+## 1.0.0 (2027-01-02)
 
-### Before you upgrade from 5.0.0
+### Before you upgrade
 
 - The default profile is now `full` instead of `quick-evidence`. Instead of about 15 requests it sends about 65, and 15 to 20 more for each of up to 15 parameters, which it tests for injection with harmless values. Scripts that should stay as they were must send `"profile": "quick-evidence"`. A saved schedule keeps its profile.
 - With `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1`, the default of Docker Compose, marking a finding as false positive or accepted risk needs a second person. Scripts that read `updated` from `POST /api/findings/bulk` find the others in `waiting`.

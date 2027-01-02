@@ -94,7 +94,7 @@ try {
 
   it('upsertUser and deleteUsers round-trip', async () => {
     await runScenario('upsertUser/deleteUsers', scenario(`
-import { upsertUser, deleteUsers } from './src/db/store.ts';
+const { upsertUser, deleteUsers } = await import('./src/db/store.ts');
 const row = await upsertUser('uid-1', 'alice@example.com', 'Alice');
 console.log(JSON.stringify({ uid: row.uid, email: row.email, displayName: row.displayName }));
 await deleteUsers(['alice@example.com']);
@@ -103,7 +103,7 @@ await deleteUsers(['alice@example.com']);
 
   it('saveState and getAllState round-trip', async () => {
     await runScenario('saveState/getAllState', scenario(`
-import { saveState, getAllState } from './src/db/store.ts';
+const { saveState, getAllState } = await import('./src/db/store.ts');
 await saveState('k1', { n: 1, s: 'x' });
 await saveState('k2', 'plain');
 const all = await getAllState();
@@ -113,7 +113,7 @@ console.log(JSON.stringify({ k1n: all.k1.n, k1s: all.k1.s, k2: all.k2 }));
 
   it('upsertRecord, loadAllRecords, deleteRecord, clearCollection round-trip', async () => {
     await runScenario('records round-trip', scenario(`
-import { upsertRecord, loadAllRecords, deleteRecord, clearCollection } from './src/db/store.ts';
+const { upsertRecord, loadAllRecords, deleteRecord, clearCollection } = await import('./src/db/store.ts');
 await upsertRecord('recipes', 'r1', { title: 'Soup', servings: 4 });
 await upsertRecord('recipes', 'r2', { title: 'Stew', servings: 2 });
 let all = await loadAllRecords();
@@ -131,7 +131,7 @@ console.log(JSON.stringify({ afterClear: all.filter((r) => r.collection === 'rec
 
   it('loadRevokedPermits and saveRevokedPermit round-trip', async () => {
     await runScenario('revoked permits', scenario(`
-import { loadRevokedPermits, saveRevokedPermit } from './src/db/store.ts';
+const { loadRevokedPermits, saveRevokedPermit } = await import('./src/db/store.ts');
 console.log(JSON.stringify({ initial: (await loadRevokedPermits()).length }));
 await saveRevokedPermit('permit-1', 'uid-1');
 console.log(JSON.stringify({ afterSave: (await loadRevokedPermits()).length }));
@@ -142,7 +142,7 @@ console.log(JSON.stringify({ afterDup: (await loadRevokedPermits()).length }));
 
   it('getClusterRevision and bumpClusterRevision round-trip', async () => {
     await runScenario('cluster revision', scenario(`
-import { getClusterRevision, bumpClusterRevision } from './src/db/store.ts';
+const { getClusterRevision, bumpClusterRevision } = await import('./src/db/store.ts');
 console.log(JSON.stringify({ initial: await getClusterRevision() }));
 console.log(JSON.stringify({ first: await bumpClusterRevision() }));
 console.log(JSON.stringify({ second: await bumpClusterRevision() }));
@@ -152,7 +152,7 @@ console.log(JSON.stringify({ current: await getClusterRevision() }));
 
   it('tryClaimQueuedJob only claims queued records', async () => {
     await runScenario('tryClaimQueuedJob', scenario(`
-import { tryClaimQueuedJob } from './src/db/store.ts';
+const { tryClaimQueuedJob } = await import('./src/db/store.ts');
 const { Client } = await import('pg');
 const db = new Client({ connectionString: 'postgres://' + process.env.SQL_USER + ':' + process.env.SQL_PASSWORD + '@' + process.env.SQL_HOST + ':' + process.env.SQL_PORT + '/' + process.env.SQL_DB_NAME });
 await db.connect();

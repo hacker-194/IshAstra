@@ -201,6 +201,8 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 2. Put its settings into [`firebase-config.json`](../firebase-config.json) and restart the application. These values are public; no service account is needed.
 3. Add your host name under Authentication → Settings → Authorized domains, and remove names you do not use.
 
+People sign in again after 12 hours. Keep the clock of the server right: when it is more than five minutes fast, Google sign-ins can fail.
+
 ## People and access
 
 | Setting | Effect |
@@ -211,7 +213,9 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 
 **People of one customer.** On the **Tenants** page, **People** adds the Google accounts that share a workspace, each with one of the roles below. They need no entry in the settings above, and see only this workspace. Name at least two with the role `approver` when an independent approver is required. Scripts send `PATCH /api/tenants/<ID>` with `{"members": {"asha@example.com": "approver"}}`; the list replaces the one before.
 
-**When somebody leaves**, remove them under **People**, which works at once, or from the settings, followed by a restart. Their next request is refused, and so are the API keys they made, including those in a shared workspace. Keys that a platform administrator made, or that were made before this rule existed, go on working: revoke them under **Settings**.
+**When somebody leaves**, remove them under **People**, which works at once, or from the settings, followed by a restart. Somebody who may sign in because of `ISHASTRA_ALLOWED_DOMAINS` has a workspace of their own: suspend it under **Tenants**. Their next request is refused, and so are the API keys they made, including those in a shared workspace. Keys that a platform administrator made, or that were made before this rule existed, go on working: revoke them under **Settings**.
+
+It is not enough to suspend their Google account: they could go on for up to 12 hours, and their API keys without an end. After you disable an account in the Firebase console, its sign-in ends within ten minutes, but its API keys go on working too.
 
 **API keys** work until they are revoked, or until the person who made them may no longer manage keys in that workspace. Give each script its own key with the lowest role that is enough: `viewer` reads, `operator` runs assessments, `policy_manager` also writes policies, `approver` also changes scopes, permits and keys.
 

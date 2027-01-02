@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
+import { createTokenRenewer } from '../public/auth.js';
 import { createApiClient } from '../public/js/api.js';
 import { html as markup } from '../public/js/dom.js';
 import { I18N } from '../public/js/i18n.js';
@@ -15,7 +16,7 @@ const html = read('public/index.html');
 const script = read('public/app.js');
 const matches = (text, pattern) => [...text.matchAll(pattern)].map((m) => m[1]);
 
-function clientFor(t, answers, { codes = [], idToken = null, apiKey = null } = {}) {
+function clientFor(t, answers, { codes = [], getIdToken = () => null, apiKey = null } = {}) {
   t.mock.restoreAll();
   const requests = [];
   const questions = [];
@@ -25,7 +26,7 @@ function clientFor(t, answers, { codes = [], idToken = null, apiKey = null } = {
     return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
   });
   const client = createApiClient({
-    getFreshIdToken: async () => idToken,
+    getFreshIdToken: async () => getIdToken(),
     getApiKey: () => apiKey,
     requestMfaCode: async (problem) => {
       questions.push(problem);
@@ -48,6 +49,34 @@ test('an action that needs a second factor asks for the code and is sent again',
   assert.deepEqual(questions, ['', 'That MFA code is not valid.'], 'only a refused code is an error');
   assert.deepEqual(requests.map((r) => r.headers['X-MFA-Code']), [undefined, '000000', '123456']);
   assert.ok(requests.every((r) => r.method === 'POST' && r.body === '{"a":1}' && r.headers.Authorization === 'Bearer ishastra_key'));
+});
+
+test('a Google token is renewed after some time, once for all requests and also while a code is asked', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  let count = 0;
+  const signIn = () => ({
+    getIdToken: async (isNew) => {
+      assert.equal(isNew, true, 'Firebase keeps a token for an hour');
+      count += 1;
+      if (count === 3) throw new Error('the account is disabled');
+      return `token ${count}`;
+    },
+  });
+  const getToken = createTokenRenewer(1000);
+  const user = signIn();
+  assert.deepEqual(await Promise.all([getToken(user), getToken(user)]), ['token 1', 'token 1']);
+  t.mock.timers.tick(1000);
+  assert.equal(await getToken(user), 'token 1');
+  t.mock.timers.tick(1);
+  assert.equal(await getToken(user), 'token 2');
+  t.mock.timers.tick(1001);
+  await assert.rejects(getToken(user), /disabled/);
+  assert.equal(await getToken(user), 'token 4', 'a failed renewal is tried again');
+  assert.equal(await getToken(signIn()), 'token 5', 'a new sign-in never uses the token of the one before');
+
+  const { apiFetch, requests } = clientFor(t, [CODE_NEEDED, [200, {}]], { codes: ['123456'], getIdToken: () => `token ${requests.length}` });
+  await apiFetch('/api/x', { method: 'POST' });
+  assert.deepEqual(requests.map((r) => r.headers.Authorization), ['Bearer token 0', 'Bearer token 1']);
 });
 
 test('without a code the action is not repeated, and a locked second factor is reported', async (t) => {

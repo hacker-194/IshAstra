@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { boot, startScanner, startTarget } from './helpers/server.js';
+import { boot, createCertificate, startScanner, startTarget } from './helpers/server.js';
 
 const LOOPBACK = { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1', ISHASTRA_TEST_SCANNER: '0' };
 
@@ -124,12 +123,10 @@ test('the server uses only answers of the scanner that have the expected form', 
 });
 
 test('the certificate authority that the server trusts also counts in the scanner', async (t) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-ca-'));
-  const [key, cert] = ['key.pem', 'cert.pem'].map((name) => path.join(dir, name));
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
-  const site = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (_req, res) => res.end('ok'));
+  const certificate = createCertificate(t);
+  const site = https.createServer(certificate, (_req, res) => res.end('ok'));
   await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve));
-  t.after(() => { site.close(); site.closeAllConnections(); rmSync(dir, { recursive: true }); });
+  t.after(() => { site.close(); site.closeAllConnections(); });
   const { port } = site.address();
   const { env } = await separate(t);
   const isRefused = async (extra) => {
@@ -137,6 +134,6 @@ test('the certificate authority that the server trusts also counts in the scanne
     const { json: job } = await api('POST', '/api/assess', { target: `https://localhost:${port}/` });
     return job.findings.some((f) => f.title === 'Untrusted TLS Certificate');
   };
-  assert.equal(await isRefused({ NODE_EXTRA_CA_CERTS: cert }), false);
+  assert.equal(await isRefused({ NODE_EXTRA_CA_CERTS: certificate.file }), false);
   assert.equal(await isRefused({ NODE_EXTRA_CA_CERTS: '' }), true, 'it counts only for the server that trusts it');
 });

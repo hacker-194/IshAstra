@@ -1,17 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
 import https from 'node:https';
 import net from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ADAPTER_LIST, PROFILES, evaluateAdapterRuns, findingsFromProbe } from '../lib/adapters.js';
 import { withScopedNetworkPolicy } from '../lib/network_guard.js';
 import { placesOf, runAdapterScan } from '../lib/scanner.js';
 import { createScanLookup, resolvePublicTarget, runSafeHttpGet as guardHttpGet, runSafeHeaderProbe } from '../lib/ssrf_guard.js';
-import { freePort, startTarget } from './helpers/server.js';
+import { createCertificate, freePort, startTarget } from './helpers/server.js';
 
 const PUBLIC_DNS = async () => [{ address: '93.184.216.34', family: 4 }];
 
@@ -535,11 +531,7 @@ test('A name that resolves to an excluded address is not contacted', async () =>
 });
 
 test('An untrusted certificate is a finding and the other checks still run', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ishastra-tls-'));
-  t.after(() => fs.rmSync(dir, { recursive: true }));
-  const [key, cert] = ['key.pem', 'cert.pem'].map((name) => path.join(dir, name));
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
-  const port = await listen(t, https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (req, res) => {
+  const port = await listen(t, https.createServer(createCertificate(t), (req, res) => {
     res.writeHead(req.url === '/' || req.url === '/.env' ? 200 : 404, HARDENED);
     res.end(req.url === '/.env' ? 'DB_PASSWORD=secret\n' : 'home');
   }));

@@ -705,8 +705,8 @@ async function requireAuth(req, res, next) {
       recordRefusedSignIn(resolved.who, resolved.refused);
       return res.status(403).json({ detail: resolved.refused });
     }
-    if (!resolved || !resolved.tenant) {
-      return res.status(401).json({ detail: 'Sign in with Google or provide a valid API key.' });
+    if (!resolved?.tenant) {
+      return res.status(401).json({ detail: resolved?.expired ?? 'Sign in with Google or provide a valid API key.' });
     }
     req.tenant = resolved.tenant;
     req.authMethod = resolved.method;

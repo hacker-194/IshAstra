@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -48,6 +48,15 @@ export async function startTarget(t, handler = (_req, res) => res.end('ok')) {
   t.after(() => { target.close(); target.closeAllConnections(); });
   const { port } = target.address();
   return { url: `http://127.0.0.1:${port}/`, port };
+}
+
+// Nobody trusts this certificate. With `file` a test can change that.
+export function createCertificate(t, host = 'localhost') {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-tls-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const [key, file] = ['key.pem', 'cert.pem'].map((name) => path.join(dir, name));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', `/CN=${host}`, '-addext', `subjectAltName=DNS:${host}`, '-keyout', key, '-out', file], { stdio: 'ignore' });
+  return { key: readFileSync(key), cert: readFileSync(file), file };
 }
 
 export async function startSignIn(t) {

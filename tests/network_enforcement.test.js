@@ -1,19 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
-import { execFileSync } from 'node:child_process';
 import dns from 'node:dns/promises';
-import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
 import { createScopedEgressProxy } from '../lib/egress_proxy.js';
 import { ADAPTER_LIST } from '../lib/adapters.js';
 import { withScopedNetworkPolicy } from '../lib/network_guard.js';
 import { runAdapterScan } from '../lib/scanner.js';
-import { startLocalServer, startTarget } from './helpers/server.js';
+import { createCertificate, startLocalServer, startTarget } from './helpers/server.js';
 
 function sendThroughTunnel(proxyPort, authority, requestLine) {
   return new Promise((resolve, reject) => {
@@ -280,10 +276,7 @@ test('Network #4: code inside a scoped policy cannot fetch, resolve or connect o
 });
 
 test('Network #5: external tools send only approved methods, also to an HTTPS host', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ishastra-tls-'));
-  t.after(() => fs.rmSync(dir, { recursive: true }));
-  const [key, cert] = ['key.pem', 'cert.pem'].map((name) => path.join(dir, name));
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=app.test', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+  const certificate = createCertificate(t, 'app.test');
   const outside = new AsyncResource('external tool');
 
   for (const protocol of ['http', 'https']) {
@@ -292,7 +285,7 @@ test('Network #5: external tools send only approved methods, also to an HTTPS ho
       if (!req.headers['user-agent']?.startsWith('IshAstra')) seen.push(`${req.method} ${req.headers.host} ${req.url}`);
       res.end('ok');
     };
-    const server = protocol === 'http' ? http.createServer(answer) : https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, answer);
+    const server = protocol === 'http' ? http.createServer(answer) : https.createServer(certificate, answer);
     await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
     t.after(() => { server.close(); server.closeAllConnections(); });
     const { port } = server.address();

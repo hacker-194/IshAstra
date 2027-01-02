@@ -1,8 +1,8 @@
 export function createApiClient({ getFreshIdToken, getApiKey, requestMfaCode }) {
   async function apiRequest(url, options = {}) {
-    const credential = await getFreshIdToken() || getApiKey();
     let mfaCode = '';
     for (;;) {
+      const credential = await getFreshIdToken() || getApiKey();
       const headers = {
         ...(options.body && { 'Content-Type': 'application/json' }),
         ...(credential && { Authorization: `Bearer ${credential}` }),

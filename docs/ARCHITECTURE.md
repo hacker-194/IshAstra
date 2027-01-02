@@ -96,7 +96,7 @@ Without a database everything is in memory. This is for trying it out; in produc
 | `approver` | also change scope, approvals, permits and API keys |
 | `admin` | the same; in the administrator workspace also platform settings, tenants, schedule and error log |
 
-Somebody who signs in with Google is `admin` when listed in `ISHASTRA_ADMIN_EMAILS`, has the role that an administrator gave them when they were added to a workspace (`members` of the tenant), and is otherwise `approver` in a workspace of their own. Each person sees only one workspace; administrators see all.
+Somebody who signs in with Google is `admin` when listed in `ISHASTRA_ADMIN_EMAILS`, has the role that an administrator gave them when they were added to a workspace (`members` of the tenant), and is otherwise `approver` in a workspace of their own. Each person sees only one workspace; administrators see all. The server accepts a Google token for ten minutes after its issue, and the page gets a new one every five minutes, which Firebase refuses for a disabled account. After 12 hours people sign in again, which Google refuses for a suspended account.
 
 | Plan | Targets | Also includes, in the enterprise edition |
 |---|---|---|

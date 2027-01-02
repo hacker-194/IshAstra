@@ -8,6 +8,7 @@
 - With `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1`, the default of Docker Compose, marking a finding as false positive or accepted risk needs a second person. Scripts that read `updated` from `POST /api/findings/bulk` find the others in `waiting`.
 - Everybody sets up their own second factor under **Settings**. The one that a workspace shared until now opens nothing any more, but the workspace stays protected: approvers and administrators cannot change the scope, decide approvals or manage keys until they have their own. 5.0.0 does not know these second factors: update all servers of one database together, and go back only with the backup.
 - An API key can get a second factor only in its first seven days. Make new keys for people who do these actions with an older one.
+- People who use Google sign in again after 12 hours. Check the clock of the server: when it is wrong by minutes, Google sign-ins are refused.
 - Give the application a database user of its own. Without it everything works as before, and `preflight` warns. See **Two database users** in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#without-docker).
 
 ### Added
@@ -29,6 +30,8 @@
 - An administrator who switches off their own second factor no longer ends the requirement for all workspaces. It is ended only under **Settings**, **Platform**.
 - With Docker Compose, all scans run in the container `scanner`. It has none of the secrets and cannot reach PostgreSQL, so a hostile site that breaks into a scanner finds neither. Without Docker, `ishastra scanner` starts it as a user of its own, and `preflight` warns when scans still run inside the server.
 - With Docker Compose, a separate container applies the migrations. The application no longer needs the password of the database owner, and its own user cannot change or delete entries of the audit log.
+- An account that is disabled in Firebase is refused after at most ten minutes instead of an hour. A browser no longer stays signed in for ever, which it did even when a company had suspended the Google account.
+- Error alerts go only to the address of the webhook that was checked, never to one from a second DNS answer. When the DNS does not answer, the alert is not sent, and the log says so.
 - The images of PostgreSQL and Caddy are fixed by their digest, and Dependabot proposes updates.
 
 ## 5.0.0 (2027-01-01)

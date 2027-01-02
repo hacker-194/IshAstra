@@ -2,8 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- A scheduled scan that finds something now tells a person. When a scheduled run finds problems — the first time, or when the count changes from the last run — IshAstra posts a short alert to the ops webhook (`ISHASTRA_ERROR_WEBHOOK_URL`), using the same sender that already sends server errors: it checks the address, connects only to the checked address, waits at most 4 seconds, and hides secrets. The run summary records whether the alert was delivered. Before, the results of a nightly scan only sat in the workspace and nobody was told.
+
 ### Changed
 
+- The Active Injection Probe now fills in a search or lookup form the way a browser does — its other fields and its submit button — so a form whose handler runs only on a full submit is reached and its one field is tested. It never submits a form that could change data (a password field, or a field or button that says change, delete, log in, and so on). Before, it sent one field at a time, so many real forms ran no query.
+- The crawler reads `robots.txt` (without the sign-in, because it is public) and checks the folders it names, and it now recognises a Node "serve-index" directory listing, not only an Apache or nginx "Index of /". Open folders that nothing links to are found more often.
+- The Two-Account Access Check now also compares a record that sits beside the list (`/orders/all` then `/orders/{id}`), not only below it, and when the target itself is a JSON list of the records it no longer treats that list as boilerplate to ignore. Both are common API shapes.
+- The message when a sign-in could not be compared now explains the single-page-app case and which address to point the assessment at instead.
 - The container image and CI use Node.js 24, because support for Node.js 22 ends on 30 April 2027. Without Docker, Node.js 22 still works.
 - **Run now** under **Scheduled Scans** answers as soon as the scans are started, and gives the reason when one was refused. Before, it waited until the last scan had ended, which a proxy in front of IshAstra could cut off. Scripts get the same answer from `POST /api/schedules/run` with `{"async": true}`; without it the request waits as before.
 - New setting `ISHASTRA_HOST` for installations without Docker: the address the server listens on. With `127.0.0.1` only a proxy on the same computer reaches it. Without the setting it listens on every address as before, where somebody can get past the proxy, its HTTPS and the rate limits. The server and `preflight` now warn about that.

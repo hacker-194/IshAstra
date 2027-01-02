@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import net from 'node:net';
 import { execFile, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -203,8 +203,7 @@ describe('PostgreSQL persistence', { concurrency: 2, skip: databaseUrl ? false :
     assert.deepEqual((await db.query('SELECT data FROM workspace_records')).rows, [{ data: { note: 'नेपाल' } }]);
     assert.match((await script('test-backup-restore.sh', '--restore-temp')).stdout, /Restore verification passed/);
 
-    const whole = readFileSync(file);
-    writeFileSync(file, whole.subarray(0, whole.length - 200));
+    truncateSync(file, statSync(file).size - 200);
     assert.notEqual((await script('restore-db.sh', '--verify', file)).status, 0, 'the checksum does not match');
     rmSync(`${file}.sha256`);
     assert.notEqual((await script('restore-db.sh', '--verify', file)).status, 0, 'the archive is cut off');

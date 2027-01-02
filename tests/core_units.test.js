@@ -53,6 +53,14 @@ test('error_monitor redacts secrets, keeps bounded buffer, and blocks SSRF webho
   assert.equal(monitor.list().buffered, 0);
 });
 
+test('the log line about a lost alert stays one line, whatever the other side answers', async (t) => {
+  const { promise: line, resolve } = Promise.withResolvers();
+  t.mock.method(console, 'warn', resolve);
+  const dnsLookup = async () => { throw Object.assign(new Error('not found'), { code: 'X\n[IshAstra] forged' }); };
+  createErrorMonitor({ webhookUrl: 'https://hooks.example.test/', destinationOptions: { dnsLookup } }).record(new Error('Disk is full'), { log: false });
+  assert.match(await line, /not delivered.*X\\n\[IshAstra\] forged/);
+});
+
 test('an error alert goes to the address that was checked, and to no other', async (t) => {
   const received = [];
   const answer = async (req, res) => {

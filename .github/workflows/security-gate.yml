@@ -17,12 +17,14 @@ on:
 
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   ishastra-gate:
     name: "Evaluate IshAstra Security Gate"
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

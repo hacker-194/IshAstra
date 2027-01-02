@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 5.1.0 (2027-01-02)
 
 ### Before you upgrade from 5.0.0
 

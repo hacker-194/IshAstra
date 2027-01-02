@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { boot, bootServer, startTarget } from './helpers/server.js';
 
 const LOOPBACK = { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' };
+const SCAN_PLACES = { 'the server': {}, 'the scanner process': { ISHASTRA_TEST_SCANNER: '1' } };
 const inAnHour = () => new Date(Date.now() + 3600_000).toISOString();
 
 function temporaryDirectory() {
@@ -58,8 +59,8 @@ test('external scanners need an approval that covers POST requests', async (t) =
   assert.equal((await nuclei()).state, 'unavailable', 'only the missing program stops it now');
 });
 
-test('withdrawing any part of the authorization stops the running scan', async (t) => {
-  const { api } = await boot(t, { ...LOOPBACK, ISHASTRA_REQUIRE_APPROVAL: '1' });
+for (const [place, env] of Object.entries(SCAN_PLACES)) test(`withdrawing any part of the authorization stops the running scan (scan in ${place})`, async (t) => {
+  const { api } = await boot(t, { ...LOOPBACK, ...env, ISHASTRA_REQUIRE_APPROVAL: '1' });
   let requests = 0;
   let onRequest;
   const target = await startTarget(t, (_req, res) => {
@@ -99,8 +100,8 @@ test('withdrawing any part of the authorization stops the running scan', async (
   }
 });
 
-test('a scan that may continue follows a narrowed scope', async (t) => {
-  const { api } = await boot(t, LOOPBACK);
+for (const [place, env] of Object.entries(SCAN_PLACES)) test(`a scan that may continue follows a narrowed scope (scan in ${place})`, async (t) => {
+  const { api } = await boot(t, { ...LOOPBACK, ...env });
   const reached = new Set();
   let firstRequest;
   const started = new Promise((resolve) => { firstRequest = resolve; });

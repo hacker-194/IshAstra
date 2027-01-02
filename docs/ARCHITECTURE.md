@@ -1,6 +1,6 @@
 # Architecture
 
-One Node.js process (Express 5) serves the API and the dashboard, runs the scans and writes to PostgreSQL.
+One Node.js process (Express 5) serves the API and the dashboard and writes to PostgreSQL. With Docker Compose, a second one runs the scans.
 
 ```mermaid
 flowchart LR
@@ -29,6 +29,7 @@ The audit entry is written before the first connection to a target. If it cannot
 | `lib/scope_gate.js`, `lib/approvals.js`, `lib/domain_verify.js` | Decides whether a target may be scanned; customer approvals and proof of domain ownership |
 | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, `lib/network_guard.js` | Every outgoing connection: address checks, filtering proxy for external scanners, guard inside the process |
 | `lib/scanner.js`, `lib/adapters.js` | The checks, profiles, time limits, SARIF and the CI gate |
+| `lib/scan_worker.js`, `scripts/scanner.mjs` | The scanner as a process of its own, and its connection to the server |
 | `lib/job_queue.js` | Continuing scans after a restart, and removing old assessments |
 | `lib/findings.js`, `lib/importers.js`, `lib/cvss.js` | Deduplication, import of Nuclei, ZAP, SARIF, Nmap and Ghidra results, CVSS scores |
 | `lib/audit_chain.js`, `lib/control_bundle.js`, `lib/fix_proof.js`, `lib/executive_report.js` | Audit log, signatures, proof of fix, reports |
@@ -49,6 +50,8 @@ The audit entry is written before the first connection to a target. If it cannot
 5. Changing or withdrawing a scope, a policy or an approval stops running scans: at once on the same server, within about a second on others.
 
 If a site answers with an anti-bot page (Vercel, Cloudflare, AWS WAF), the header check is reported as `blocked`, the assessment as `partial`, and the headers of that page are not judged.
+
+**Scanner process.** A scanned site may be hostile and may find a weakness in a scanner. With `ISHASTRA_SCANNER_SOCKET`, which Docker Compose sets, the server therefore sends each scan to a second process through a Unix socket. That process has none of the server's secrets and, with Docker Compose, no network connection to PostgreSQL or to the server. It gets only what this scan needs: the target, the scope, the checks, the places of earlier findings and the sign-in headers. The server tells it at once when the scope changes or the scan is cancelled. It refuses an answer that is not exactly in the expected form, so a scanner that was taken over can falsify results, but cannot write anything else. The header check of a Trust Passport and the proof that a domain is yours are single requests, which the server still makes itself.
 
 **Sign-in headers.** An assessment can take `auth_headers`, a JSON object of at most 12 headers (for example `Cookie` or `Authorization`). IshAstra's own checks send them with each request. They go only to the host and port of the target, and never from HTTPS to HTTP; redirects to other hosts inside the scope are followed without them, and the assessment then counts as one without a sign-in. Links that look like sign-out or delete are also opened without them. IshAstra stores them encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, bound to the workspace, never returns them in a response, and uses them again for a retest. The audit log records only that sign-in headers were used. External scanners do not get them.
 
@@ -75,11 +78,11 @@ Without a database everything is in memory. This is for trying it out; in produc
 
 **Audit log.** Each entry contains the hash of the previous one and is sealed with `ISHASTRA_AUDIT_HMAC_KEY`. Changing, removing or reordering entries breaks the chain. The number and hash of the newest entry are signed and stored next to the log, so removing the newest entries is noticed too. Not noticed: an older copy of the whole database that somebody puts back, and, in a log that began before this signature existed, the removal of everything written since together with the signature. Export the log regularly to a system that the database administrator cannot change. `GET /api/audit/verify` checks it from the first entry; when it is broken, `/api/ready` answers 503 and no control counts as proven. `GET /api/audit/export` returns the latest entries (at most 2,000) for a SIEM, as NDJSON or CEF.
 
-**Second factor.** Its secret is stored encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, and the encryption is bound to the workspace. The time step of the last accepted code is stored too, so that no code works twice. Changing the scope, deciding an approval, managing API keys and issuing a testing permit (enterprise edition) ask for a code when the workspace has the second factor or `ISHASTRA_REQUIRE_MFA=1` is set.
+**Second factor.** Each person of a workspace has their own record in the collection `mfa_states`, called `<workspace>/<person>`. Its secret is stored encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, and the encryption is bound to that record. The time step of the last accepted code is stored too, so that no code works twice. Changing the scope, deciding an approval, managing API keys and issuing a testing permit (enterprise edition) ask for a code of the person who acts, when `ISHASTRA_REQUIRE_MFA=1` is set or somebody in the workspace has a second factor. That is what the record `<workspace>` stands for, so the workspace stays protected when this person leaves.
 
 **Signatures** of bundles, reports, passports and permits are HMACs with secrets of your installation: your own server, or whoever has the secret, can verify them. A proof of fix has an Ed25519 signature, which anybody can verify with the public key. That key is derived from `ISHASTRA_BUNDLE_SECRET`.
 
-**Proof of fix.** Each finding remembers the check that found it. **Check the fix** runs the same assessment once more; any later assessment counts too. The finding is fixed and has a proof only when that check ran in full (state `ok`, or `incomplete` only because the page has more parameters than the limit), the target answered at the same address and with the same HTTP status as before, also for a page that does not exist, both assessments had a sign-in or both had none, and the problem was not found. Checks that follow links look at the place of an earlier finding again, even when no link leads there any more. When a later assessment finds the problem again, the finding is open again, and `/verify` says that the proof is no longer current. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
+**Proof of fix.** Each finding remembers the check that found it. **Check the fix** runs the same assessment once more; any later assessment counts too. The finding is fixed and has a proof only when that check ran in full (state `ok`, or `incomplete` only because the page has more parameters than the limit), the target answered at the same address and with the same HTTP status as before, also for a page that does not exist, both assessments had a sign-in or both had none, and the problem was not found. Checks that follow links look at the place of an earlier finding again, even when no link leads there any more. There they also try values that get past common wrong fixes. When the site answers such a value in another way than a harmless one, they send it in a parameter that the site does not know: a firewall refuses it there too, the site itself does not. After a refusal by a firewall, or when the site still fails on the value, the finding stays undecided, and the result names the reason. When a later assessment finds the problem again, the finding is open again, and `/verify` says that the proof is no longer current. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
 
 **Retention.** Records are kept until you delete them.
 
@@ -93,7 +96,7 @@ Without a database everything is in memory. This is for trying it out; in produc
 | `approver` | also change scope, approvals, permits and API keys |
 | `admin` | the same; in the administrator workspace also platform settings, tenants, schedule and error log |
 
-Somebody who signs in with Google is `admin` when listed in `ISHASTRA_ADMIN_EMAILS`, has the role that an administrator gave them when they were added to a workspace (`members` of the tenant), and is otherwise `approver` in a workspace of their own. Each person sees only one workspace; administrators see all.
+Somebody who signs in with Google is `admin` when listed in `ISHASTRA_ADMIN_EMAILS`, has the role that an administrator gave them when they were added to a workspace (`members` of the tenant), and is otherwise `approver` in a workspace of their own. Each person sees only one workspace; administrators see all. The server accepts a Google token for ten minutes after its issue, and the page gets a new one every five minutes, which Firebase refuses for a disabled account. After 12 hours people sign in again, which Google refuses for a suspended account.
 
 | Plan | Targets | Also includes, in the enterprise edition |
 |---|---|---|
@@ -105,7 +108,7 @@ Somebody who signs in with Google is `admin` when listed in `ISHASTRA_ADMIN_EMAI
 
 ## API
 
-Send `Authorization: Bearer <key>`. If a sensitive action answers 403 with the code `mfa_code_required`, repeat it with the header `X-MFA-Code`. Errors are JSON with `detail`.
+Send `Authorization: Bearer <key>`. If a sensitive action answers 403 with the code `mfa_code_required`, repeat it with the header `X-MFA-Code`. The code `mfa_enrollment_required` means that the person behind the key has no second factor yet. Errors are JSON with `detail`.
 
 The client address for rate limits uses `ISHASTRA_TRUST_PROXY` trusted proxy hops (default `1`). Set it to your real proxy count. Use `0` or `off` only when IshAstra is reached directly.
 

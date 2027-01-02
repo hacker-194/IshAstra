@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import {
   buildOtpAuthUri,
+  emptyMfaState,
   generateRecoveryCodes,
   generateTotpSecret,
+  mfaRecordId,
   verifyTotp,
 } from '../lib/mfa.js';
 import {
@@ -13,19 +15,23 @@ import {
   hasPermission,
 } from '../lib/permissions.js';
 
+const KEY_SETUP_DAYS = 7;
+
 export function registerAuthRoutes(app, ctx) {
   const {
     publicFirebaseConfig,
     isDbActive,
     configuredApiKey,
+    requireAdmin,
     requireAuth,
     requirePermission,
     requireMfaIfEnforced,
     isMfaRequired,
     passesMfaCheck,
     getMfaState,
+    saveMfaState,
+    workspaceUsesMfa,
     mfaStates,
-    platformSettings,
     appendAudit,
     commitWorkspaceChanges,
     nowEpoch,
@@ -47,10 +53,11 @@ export function registerAuthRoutes(app, ctx) {
   });
 
   app.get('/api/auth/mfa/status', requireAuth, (req, res) => {
-    const state = getMfaState(req.tenant.tenant_id);
+    const state = getMfaState(req);
     res.json({
       enabled: state.enabled,
-      required: isMfaRequired(),
+      required: hasPermission(req.actorRole, PERMISSIONS.API_KEY_MANAGE) && (isMfaRequired() || workspaceUsesMfa(req.tenant.tenant_id)),
+      setup_refused: setupRefusal(req),
       enrolled_at: state.enrolled_at,
       last_verified_at: state.last_verified_at,
       recovery_codes_remaining: state.recovery_codes_hashed.filter((c) => !c.used).length,
@@ -58,22 +65,29 @@ export function registerAuthRoutes(app, ctx) {
     });
   });
 
-  function checkMayEnrol(req, res, next) {
-    if (req.tenant.admin && !isAdmin(req)) {
-      return res.status(403).json({ detail: 'Only an administrator can set up the second factor of the administrator workspace.' });
+  // Whoever finds a key must not be able to choose the second factor that protects it.
+  function setupRefusal(req) {
+    if (!req.user && req.person !== req.actorId) return `This API key needs the codes of ${req.person}, who made it. They set up their second factor themselves.`;
+    const isOldKey = nowEpoch() - req.keyMadeAt > KEY_SETUP_DAYS * 86_400;
+    if (isOldKey && !getMfaState(req).last_verified_at) return `An API key can set up a second factor only in its first ${KEY_SETUP_DAYS} days. Ask an administrator for a new key.`;
+    return null;
+  }
+
+  async function checkMayEnrol(req, res, next) {
+    const refusal = setupRefusal(req);
+    if (refusal) {
+      await appendAudit({ event: 'mfa_setup_refused', target: req.person, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
+      return res.status(403).json({ detail: refusal });
     }
-    if (!getMfaState(req.tenant.tenant_id).enabled) return next();
+    if (!getMfaState(req).enabled) return next();
     return res.status(409).json({ detail: 'MFA is already enabled. Disable it with a valid code before enrolling again.' });
   }
 
   app.post('/api/auth/mfa/setup', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), checkMayEnrol, async (req, res) => {
-    const state = getMfaState(req.tenant.tenant_id);
     const secret = generateTotpSecret();
-    state.pending_secret = secret;
-    mfaStates.set(req.tenant.tenant_id, state);
-    const account = `${req.tenant.tenant_id}@ishastra`;
-    const otpauth_uri = buildOtpAuthUri({ secret, account, issuer: 'IshAstra' });
-    await appendAudit({ event: 'mfa_setup_initiated', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    saveMfaState({ ...getMfaState(req), pending_secret: secret });
+    const otpauth_uri = buildOtpAuthUri({ secret, account: req.actorName, issuer: 'IshAstra' });
+    await appendAudit({ event: 'mfa_setup_initiated', target: req.person, tenant_id: req.tenant.tenant_id });
     await commitWorkspaceChanges();
     res.json({
       secret,
@@ -86,7 +100,7 @@ export function registerAuthRoutes(app, ctx) {
   });
 
   app.post('/api/auth/mfa/enable', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), checkMayEnrol, async (req, res) => {
-    const state = getMfaState(req.tenant.tenant_id);
+    const state = getMfaState(req);
     const code = String(req.body?.code || '').trim();
     if (!state.pending_secret) {
       return res.status(400).json({ detail: 'No pending MFA setup found. Call setup first.' });
@@ -103,8 +117,9 @@ export function registerAuthRoutes(app, ctx) {
     state.last_verified_at = nowEpoch();
     state.last_code_step = step;
     state.recovery_codes_hashed = recovery.hashed;
-    mfaStates.set(req.tenant.tenant_id, state);
-    await appendAudit({ event: 'mfa_enabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    saveMfaState(state);
+    mfaStates.set(req.tenant.tenant_id, { ...emptyMfaState(), tenant_id: req.tenant.tenant_id, enabled: true });
+    await appendAudit({ event: 'mfa_enabled', target: req.person, tenant_id: req.tenant.tenant_id });
     await commitWorkspaceChanges();
     res.json({
       enabled: true,
@@ -114,20 +129,33 @@ export function registerAuthRoutes(app, ctx) {
   });
 
   app.post('/api/auth/mfa/disable', requireAuth, requirePermission(PERMISSIONS.API_KEY_MANAGE), async (req, res) => {
-    const state = getMfaState(req.tenant.tenant_id);
-    const endsRequirement = state.enabled && isAdmin(req);
-    if (state.enabled && !await passesMfaCheck(req, res)) return;
-    state.enabled = false;
-    state.secret = null;
-    state.pending_secret = null;
-    state.recovery_codes_hashed = [];
-    state.wrong_codes = {};
-    state.enrolled_at = null;
-    mfaStates.set(req.tenant.tenant_id, state);
-    if (endsRequirement) platformSettings.mfa_required = false;
-    await appendAudit({ event: 'mfa_disabled', target: req.tenant.tenant_id, tenant_id: req.tenant.tenant_id });
+    const { tenant_id: tenantId } = req.tenant;
+    const wasEnabled = getMfaState(req).enabled;
+    if (wasEnabled && !await passesMfaCheck(req, res)) return;
+    const { last_verified_at } = getMfaState(req);
+    saveMfaState({ ...emptyMfaState(), tenant_id: tenantId, person: req.person, last_verified_at });
+    const isUsedByOthers = Array.from(mfaStates.values()).some((s) => s.tenant_id === tenantId && s.person && s.enabled);
+    if (wasEnabled && !isUsedByOthers) mfaStates.delete(tenantId);
+    await appendAudit({ event: 'mfa_disabled', target: req.person, tenant_id: tenantId });
     await commitWorkspaceChanges();
     res.json({ enabled: false });
+  });
+
+  app.get('/api/auth/mfa/people', requireAuth, requireAdmin, (_req, res) => {
+    const enrolled = Array.from(mfaStates.values()).filter((state) => state.person && state.enabled);
+    res.json({ people: enrolled.map(({ tenant_id, person, enrolled_at, last_verified_at }) => ({
+      tenant_id, person, key_name: apiKeys.get(person)?.name, enrolled_at, last_verified_at,
+    })) });
+  });
+
+  app.post('/api/auth/mfa/reset', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
+    const id = mfaRecordId(req.body?.tenant_id, req.body?.person);
+    const state = mfaStates.get(id);
+    if (!state) return res.status(404).json({ detail: 'This person has no second factor' });
+    mfaStates.delete(id);
+    await appendAudit({ event: 'mfa_reset', target: state.person, tenant_id: state.tenant_id, actor: req.tenant.tenant_id });
+    await commitWorkspaceChanges();
+    res.json({ tenant_id: state.tenant_id, person: state.person, reset: true });
   });
 
   app.get('/api/auth/api-keys', requireAuth, (req, res) => {
@@ -192,6 +220,7 @@ export function registerAuthRoutes(app, ctx) {
     }
     record.active = false;
     apiKeys.set(record.id, record);
+    mfaStates.delete(mfaRecordId(record.tenant_id, record.id));
     await appendAudit({ event: 'api_key_revoked', target: req.params.keyId, tenant_id: record.tenant_id, actor: req.tenant.tenant_id });
     await commitWorkspaceChanges();
     res.json({ id: req.params.keyId, revoked: true });

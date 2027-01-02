@@ -30,7 +30,7 @@ test('Active probe does not count a parameter as tested when its attacks got no 
 });
 
 test('Active probe reads error pages that come with HTTP 500', async () => {
-  const errors = { "'": 'You have an error in your SQL syntax', '(cn=': 'javax.naming.NamingException: bad filter', '<svg': null };
+  const errors = { "'": 'You have an error in your SQL syntax', '(cn=': 'javax.naming.NamingException: bad filter', '<ishastra': null };
   const { runs, findings } = await runProbe(site('<a href="/s?q=1">s</a>', (u) => {
     const q = u.searchParams.get('q');
     const trigger = Object.keys(errors).find((part) => q.includes(part));
@@ -94,7 +94,7 @@ test('A scan with a sign-in opens links that sign out or change data without it'
 });
 
 test('Active probe tests every place of an earlier finding, also more than its limit', async () => {
-  const revisit = Array.from({ length: 17 }, (_, i) => ({ check: 'ishastra-active-probe', url: `https://example.com/old${i}`, param: 'q', status: 200 }));
+  const revisit = Array.from({ length: 17 }, (_, i) => ({ check: 'ishastra-active-probe', title: 'Reflected Cross-Site Scripting (q)', url: `https://example.com/old${i}`, param: 'q', status: 200 }));
   const tested = new Set();
   const { runs } = await runAdapterScan('web-full', 'https://example.com/', ['ishastra-active-probe'], ADAPTER_LIST, {
     dnsLookup: PUBLIC_DNS, revisit, fetch: site('<a href="/new?q=1">new</a>', (u) => { tested.add(u.pathname); return text('fine'); }),
@@ -108,7 +108,7 @@ test('Active probe tests the page even when the place of an earlier finding has 
   const { runs } = await runAdapterScan('web-full', 'https://example.com/', ['ishastra-active-probe'], ADAPTER_LIST, {
     dnsLookup: PUBLIC_DNS,
     scopeDoc: { include: ['example.com'] },
-    revisit: [{ check: 'ishastra-active-probe', url: 'https://old.example.org/a', param: 'q', status: 200 }],
+    revisit: [{ check: 'ishastra-active-probe', title: 'Reflected Cross-Site Scripting (q)', url: 'https://old.example.org/a', param: 'q', status: 200 }],
     fetch: site('<a href="/new?q=1">new</a>', (u) => { tested.add(u.href.split('?')[0]); return text('fine'); }),
   });
   assert.deepEqual([...tested], ['https://example.com/new']);
@@ -126,7 +126,7 @@ test('Active probe stores no value of a link that could be a password, and no fr
   const { findings } = await runProbe(site(page, (u) => html(u.searchParams.get('q'))));
   assert.equal(findings.length, 2);
   assert.doesNotMatch(JSON.stringify(findings), /hunter2222|access=k9/);
-  assert.match(findings[0].evidence, /item\?tab=a&pw=value-not-stored /);
+  assert.match(findings[0].evidence, /item\?q=1&tab=a&pw=value-not-stored /);
 });
 
 test('Active probe finds reflected XSS, error-based SQLi and path traversal in discovered parameters', async () => {

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { computeTotpCode } from '../../lib/mfa.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -46,6 +50,15 @@ export async function startTarget(t, handler = (_req, res) => res.end('ok')) {
   return { url: `http://127.0.0.1:${port}/`, port };
 }
 
+// Nobody trusts this certificate. With `file` a test can change that.
+export function createCertificate(t, host = 'localhost') {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-tls-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const [key, file] = ['key.pem', 'cert.pem'].map((name) => path.join(dir, name));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', `/CN=${host}`, '-addext', `subjectAltName=DNS:${host}`, '-keyout', key, '-out', file], { stdio: 'ignore' });
+  return { key: readFileSync(key), cert: readFileSync(file), file };
+}
+
 export async function startSignIn(t) {
   const { projectId } = JSON.parse(readFileSync('firebase-config.json', 'utf8'));
   const { port } = await startTarget(t, (req, res) => {
@@ -67,8 +80,36 @@ export async function startSignIn(t) {
   };
 }
 
+// The scanner in a process of its own, as Docker Compose runs it.
+export async function startScanner(env = {}) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-scanner-'));
+  const socket = path.join(dir, 'scanner.sock');
+  const script = fileURLToPath(new URL('../../scripts/scanner.mjs', import.meta.url));
+  let child;
+  let exited;
+  const end = (signal) => { child.kill(signal); return exited; };
+  const scanner = {
+    socket,
+    async start() {
+      child = spawn(process.execPath, [script], { env: { ...env, ISHASTRA_SCANNER_SOCKET: socket }, stdio: ['ignore', 'pipe', 'inherit'] });
+      exited = once(child, 'exit');
+      for await (const text of child.stdout) if (String(text).includes('ready')) break;
+      child.stdout.resume();
+    },
+    kill: () => end('SIGKILL'),
+    async stop() {
+      await end('SIGTERM');
+      rmSync(dir, { recursive: true });
+    },
+  };
+  await scanner.start();
+  assert.ok(existsSync(socket), 'The scanner should start');
+  return scanner;
+}
+
 export async function bootServer(extraEnv = {}) {
   const apiKey = 'ishastra_hardening_admin_key_2026';
+  const scanner = { ...process.env, ...extraEnv }.ISHASTRA_TEST_SCANNER === '1' && await startScanner({ ...process.env, ...extraEnv });
   const child = spawn(process.execPath, ['--import', 'tsx/esm', 'server.js'], {
     env: {
       ...process.env,
@@ -89,11 +130,15 @@ export async function bootServer(extraEnv = {}) {
       SQL_DB_NAME: '',
       SQL_USER: '',
       SQL_PASSWORD: '',
+      ...(scanner && { ISHASTRA_SCANNER_SOCKET: scanner.socket }),
       ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const exited = once(child, 'exit').then(async ([code]) => {
+    if (scanner) await scanner.stop();
+    return code;
+  });
   let output = '';
   child.stdout.on('data', (d) => { output += d; });
   child.stderr.on('data', (d) => { output += d; });
@@ -135,6 +180,12 @@ export async function bootServer(extraEnv = {}) {
       return exited;
     },
   };
+}
+
+export async function enrolMfa(api, as) {
+  const { secret } = (await api('POST', '/api/auth/mfa/setup', {}, as)).json;
+  const { recovery_codes: codes } = (await api('POST', '/api/auth/mfa/enable', { code: totpNow(secret) }, as)).json;
+  return { secret, codes };
 }
 
 export async function boot(t, env) {

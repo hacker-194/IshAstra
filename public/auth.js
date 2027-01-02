@@ -1,6 +1,26 @@
+// The server accepts a token for ten minutes.
+const RENEW_MS = 5 * 60_000;
+
 let auth = null;
 let firebase = null;
 let authConfig = null;
+
+export function createTokenRenewer(ms) {
+  let token = null;
+  let owner = null;
+  let renewedAt = 0;
+  return (user) => {
+    if (!token || user !== owner || Date.now() - renewedAt > ms) {
+      owner = user;
+      renewedAt = Date.now();
+      token = user.getIdToken(true);
+      token.catch(() => { token = null; });
+    }
+    return token;
+  };
+}
+
+const getToken = createTokenRenewer(RENEW_MS);
 
 export async function initAuth(onUser) {
   try {
@@ -31,7 +51,7 @@ export const getCurrentUser = () => auth?.currentUser ?? null;
 
 export async function getFreshIdToken() {
   if (!auth?.currentUser) return null;
-  return auth.currentUser.getIdToken().catch(() => {
+  return getToken(auth.currentUser).catch(() => {
     throw new Error('Your Google sign-in could not be renewed. Check your connection, or sign out and in again.');
   });
 }

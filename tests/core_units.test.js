@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import https from 'node:https';
 import path from 'node:path';
+import { json } from 'node:stream/consumers';
 import test from 'node:test';
+import tls from 'node:tls';
 
 import { createErrorMonitor } from '../lib/error_monitor.js';
 import { checkFirebaseDomainConfig, isEmailAllowedByPolicy, parseCsvList } from '../lib/auth_guard.js';
@@ -15,17 +18,10 @@ import {
 } from '../lib/approvals.js';
 import { createDomainChallenge, verifyDomainOwnership } from '../lib/domain_verify.js';
 import { importScannerResults } from '../lib/importers.js';
+import { createCertificate, startTarget } from './helpers/server.js';
 
 test('error_monitor redacts secrets, keeps bounded buffer, and blocks SSRF webhook URLs', async () => {
-  let called = 0;
-  const monitor = createErrorMonitor({
-    maxEvents: 3,
-    webhookUrl: 'http://169.254.169.254/latest/meta-data/',
-    fetchImpl: async () => {
-      called += 1;
-      return { ok: true };
-    },
-  });
+  const monitor = createErrorMonitor({ maxEvents: 3, webhookUrl: 'http://169.254.169.254/latest/meta-data/' });
 
   const e1 = monitor.record(new Error('Failed with Bearer super-secret-token and ishastra_0123456789abcdef0123456789'), {
     log: false,
@@ -50,28 +46,58 @@ test('error_monitor redacts secrets, keeps bounded buffer, and blocks SSRF webho
 
   const wh = await monitor.notifyWebhook(e1);
   assert.equal(wh.sent, false);
-  assert.equal(called, 0);
+  assert.match(wh.reason, /^Blocked/);
 
   const cleared = monitor.clear();
   assert.equal(cleared.cleared, 3);
   assert.equal(monitor.list().buffered, 0);
 });
 
-test('an error alert is really sent to the configured webhook', async () => {
-  const sent = [];
-  const monitor = createErrorMonitor({
-    webhookUrl: 'https://203.0.113.10/alerts',
-    fetchImpl: async (url, { body }) => { sent.push([url, JSON.parse(body)]); return { ok: true, status: 200 }; },
-  });
-  const event = monitor.record(new Error('Disk is full'), { log: false, level: 'warning' });
-  assert.deepEqual(await monitor.notifyWebhook(event), { sent: true });
-  const [[url, body]] = sent;
-  assert.equal(url, 'https://203.0.113.10/alerts');
-  assert.equal(body.event.id, event.id);
+test('the log line about a lost alert stays one line, whatever the other side answers', async (t) => {
+  const { promise: line, resolve } = Promise.withResolvers();
+  t.mock.method(console, 'warn', resolve);
+  const dnsLookup = async () => { throw Object.assign(new Error('not found'), { code: 'X\n[IshAstra] forged' }); };
+  createErrorMonitor({ webhookUrl: 'https://hooks.example.test/', destinationOptions: { dnsLookup } }).record(new Error('Disk is full'), { log: false });
+  assert.match(await line, /not delivered.*X\\n\[IshAstra\] forged/);
+});
+
+test('an error alert goes to the address that was checked, and to no other', async (t) => {
+  const received = [];
+  const answer = async (req, res) => {
+    received.push([req.method, req.headers.host, await json(req)]);
+    res.writeHead(req.url === '/alerts' ? 200 : 302, { location: '/alerts' }).end();
+  };
+  const { port } = await startTarget(t, answer);
+  const certificate = createCertificate(t, 'hooks.example.test');
+  const secure = https.createServer(certificate, answer);
+  await new Promise((resolve) => secure.listen(0, '127.0.0.1', resolve));
+  t.after(() => { secure.close(); secure.closeAllConnections(); });
+
+  // Nobody knows this name, so an alert arrives only when it goes to the address of the first lookup.
+  const send = (webhookUrl, answers = ['127.0.0.1', '169.254.169.254']) => {
+    const dnsLookup = async () => {
+      if (!answers.length) throw Object.assign(new Error('not found'), { code: 'ENOTFOUND' });
+      return [{ address: answers.shift(), family: 4 }];
+    };
+    const monitor = createErrorMonitor({ webhookUrl, destinationOptions: { allowLoopback: true, dnsLookup } });
+    return monitor.notifyWebhook(monitor.record(new Error('Disk is full'), { log: false, level: 'warning' }));
+  };
+  const host = `hooks.example.test:${port}`;
+  const secureUrl = `https://hooks.example.test:${secure.address().port}/alerts`;
+  assert.deepEqual(await send(`http://${host}/alerts`), { sent: true });
+  const [[method, name, body]] = received;
+  assert.deepEqual([method, name, body.event.message], ['POST', host, 'Disk is full']);
   assert.match(body.text, /Disk is full/, 'chat webhooks show this field');
 
-  const refusing = createErrorMonitor({ webhookUrl: 'https://203.0.113.10/alerts', fetchImpl: async () => ({ ok: false, status: 404 }) });
-  assert.equal((await refusing.notifyWebhook(event)).sent, false);
+  assert.deepEqual(await send(`http://${host}/moved`), { sent: false, reason: 'HTTP 302' });
+  assert.deepEqual(await send(`http://${host}/alerts`, []), { sent: false, reason: 'DNS lookup failed (ENOTFOUND)' });
+  assert.match((await send(secureUrl)).reason, /certificate/);
+  assert.equal(received.length, 2, 'nothing else was sent');
+
+  const trusted = tls.getCACertificates();
+  t.after(() => tls.setDefaultCACertificates(trusted));
+  tls.setDefaultCACertificates([certificate.cert]);
+  assert.deepEqual(await send(secureUrl), { sent: true }, 'the certificate is checked for the name, not for the address');
 });
 
 test('auth_guard enforces production allowlists and checks Firebase domain configuration', () => {

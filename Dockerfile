@@ -30,6 +30,7 @@ COPY --chown=node:node compliance_packs ./compliance_packs
 COPY --chown=node:node public ./public
 COPY --chown=node:node scripts ./scripts
 
+RUN mkdir /run/ishastra && chown node:node /run/ishastra
 USER node
 
 EXPOSE 3000

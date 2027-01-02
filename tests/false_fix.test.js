@@ -176,6 +176,26 @@ for (const [name, { find, site, profile }] of Object.entries(movedPlaces)) {
   });
 }
 
+test('a firewall that hides one problem gives no proof for it, but another problem that is fixed gets its proof', async (t) => {
+  const now = { firewall: false, safe: false };
+  const { scan, retest, state } = await setUp(t, ({ pathname, search, searchParams }) => {
+    if (now.firewall && search.includes('%3C')) return [403, 'Request rejected'];
+    if (pathname === '/') return [200, `${LINK}<a href="/file?name=a">file</a>`];
+    if (pathname === '/search') return answer(searchParams.get('q') ?? '', false);
+    const isLeaking = pathname === '/file' && !now.safe && searchParams.get('name')?.endsWith('../etc/passwd');
+    return isLeaking ? [200, 'root:x:0:0:root:/root:/bin/sh'] : null;
+  });
+  const job = await scan();
+  const hidden = xssOf(job).fingerprint;
+  const { fingerprint: fixed } = job.findings.find((f) => f.title.startsWith('Path Traversal'));
+
+  Object.assign(now, { firewall: true, safe: true });
+  assert.match((await retest(fixed)).verdict, /^Fixed/);
+  assert.deepEqual(await state(fixed), PROVEN);
+  assert.match((await retest(hidden)).verdict, /^Not decided: .* a firewall or filter refuses the test value \(HTTP 403\)\. Let IshAstra through it/);
+  assert.deepEqual(await state(hidden), OPEN);
+});
+
 test('a redirect with a new random value each time is still the same page', async (t) => {
   let safe = false;
   const { scan, state } = await setUp(t, ({ pathname }) => {

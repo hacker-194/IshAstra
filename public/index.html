@@ -912,7 +912,7 @@
           <div class="card">
             <header class="card-header">
               <div>
-                <h2 class="card-title">Second factor (TOTP)</h2>
+                <h2 class="card-title">Your second factor (TOTP)</h2>
                 <p class="card-subtitle" id="mfa-status"></p>
               </div>
               <button class="btn btn-primary btn-sm" id="btn-mfa-setup" type="button" hidden>Set up</button>
@@ -931,6 +931,21 @@
             <div class="card-body" id="mfa-recovery" hidden>
               <p><strong>Save these recovery codes now.</strong> They are shown only once, and each one replaces a 6-digit code one time.</p>
               <pre class="code-block-pre" id="mfa-recovery-codes"></pre>
+            </div>
+          </div>
+
+          <div class="card" data-admin-only>
+            <header class="card-header">
+              <div>
+                <h2 class="card-title">People with a second factor</h2>
+                <p class="card-subtitle">Reset a lost one only when you are sure who is asking, for example after you called them back.</p>
+              </div>
+            </header>
+            <div class="table-wrapper" role="region" aria-label="People with a second factor" tabindex="0">
+              <table class="data-table">
+                <thead><tr><th scope="col">Person or API key</th><th scope="col">Set up</th><th scope="col">Last code</th><th scope="col">Actions</th></tr></thead>
+                <tbody id="mfa-people-rows"></tbody>
+              </table>
             </div>
           </div>
 
@@ -997,14 +1012,14 @@
         <div class="form-group">
           <label for="assess-profile" class="form-label">Profile and time limit</label>
           <select class="select" id="assess-profile">
-            <option value="full">Full: all web and API checks of IshAstra (up to 410 s)</option>
+            <option value="full">Full: all web and API checks of IshAstra (up to 480 s)</option>
             <option value="quick-evidence">Quick look: only headers and exposed files, no XSS, SQL or access tests (up to 40 s)</option>
             <option value="web-crawl">Web with crawl (up to 120 s)</option>
-            <option value="web-deep">Web deep, external tools (up to 1140 s)</option>
-            <option value="web-full">Web full, all external tools (up to 1260 s)</option>
+            <option value="web-deep">Web deep, external tools (up to 1200 s)</option>
+            <option value="web-full">Web full, all external tools (up to 1320 s)</option>
             <option value="api">API (up to 70 s)</option>
-            <option value="api-deep">API deep (up to 380 s)</option>
-            <option value="api-full">API full, all external tools (up to 1400 s)</option>
+            <option value="api-deep">API deep (up to 450 s)</option>
+            <option value="api-full">API full, all external tools (up to 1470 s)</option>
             <option value="mobile">Mobile: security headers, app link files, OpenAPI (up to 60 s)</option>
             <option value="cloud-config">Cloud: security headers, exposed configuration (up to 90 s)</option>
             <option value="ports">TCP ports (up to 70 s)</option>
@@ -1308,10 +1323,10 @@
           <div class="form-group">
             <label for="sched-profile" class="form-label">Profile and time limit per target</label>
             <select class="select" id="sched-profile">
-              <option value="full">Full: all web and API checks (up to 410 s)</option>
+              <option value="full">Full: all web and API checks (up to 480 s)</option>
               <option value="quick-evidence">Quick look: only headers and exposed files (up to 40 s)</option>
               <option value="web-crawl">Web with crawl (up to 120 s)</option>
-              <option value="web-deep">Web deep (up to 1140 s)</option>
+              <option value="web-deep">Web deep (up to 1200 s)</option>
               <option value="api">API (up to 70 s)</option>
               <option value="network">Network (up to 110 s)</option>
             </select>

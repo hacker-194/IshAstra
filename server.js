@@ -7,7 +7,7 @@ import { STATUS_CODES } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { hasUnsealedSecret, openMfaState, sealMfaState, verifyMfaCode } from './lib/mfa.js';
+import { emptyMfaState, hasUnsealedSecret, mfaRecordId, openMfaState, sealMfaState, verifyMfaCode } from './lib/mfa.js';
 import {
   checkScopeGate,
   getAllowedPorts,
@@ -16,13 +16,14 @@ import {
   narrowScopeWithPolicy,
   normalizeHostPattern,
   readTarget,
+  replaceScope,
 } from './lib/scope_gate.js';
 import {
   canonicalTarget,
   isOpenFinding,
   recordFinding,
 } from './lib/findings.js';
-import { createScanLookup, mayCarrySignIn, pauseBudgetMs, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
+import { pauseBudgetMs, validateExternalUrl } from './lib/ssrf_guard.js';
 import { readSignIns } from './lib/request_fields.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { accessLogMiddleware, createLogger, installConsoleLogger, logSettings } from './lib/logger.js';
@@ -46,7 +47,8 @@ import { registerApprovalRoutes } from './routes/approvals.js';
 import { registerImportRoutes } from './routes/imports.js';
 import { registerOpsRoutes } from './routes/ops.js';
 import { registerRegulatoryRoutes } from './routes/regulatory_controls.js';
-import { placesOf, runAdapterScan } from './lib/scanner.js';
+import { placesOf, scanTarget } from './lib/scanner.js';
+import { requestScan } from './lib/scan_worker.js';
 import { formatBikramSambat } from './public/js/bikram_sambat.js';
 import {
   canonicalJson,
@@ -325,32 +327,18 @@ const scheduleSettings = {
 };
 
 class MfaStates extends DbMap {
-  toRow(tenantId, state) {
-    return sealMfaState(state, tenantId, AUDIT_HMAC_KEY);
+  toRow(id, state) {
+    return sealMfaState(state, id, AUDIT_HMAC_KEY);
   }
-  fromRow(tenantId, data) {
-    return openMfaState(data, tenantId, AUDIT_HMAC_KEY);
+  fromRow(id, data) {
+    return openMfaState(data, id, AUDIT_HMAC_KEY);
   }
 }
 const mfaStates = new MfaStates('mfa_states');
-const emptyMfaState = () => ({
-  enabled: false,
-  pending_secret: null,
-  secret: null,
-  recovery_codes_hashed: [],
-  enrolled_at: null,
-  last_verified_at: null,
-  last_code_step: 0,
-});
-function getMfaState(tenantId = DEFAULT_TENANT_ID) {
-  const key = tenantId || DEFAULT_TENANT_ID;
-  let state = mfaStates.get(key);
-  if (!state) {
-    state = emptyMfaState();
-    mfaStates.setRaw(key, state);
-  }
-  return state;
-}
+const getMfaState = ({ tenant: { tenant_id: tenantId }, person }) =>
+  mfaStates.get(mfaRecordId(tenantId, person)) ?? { ...emptyMfaState(), tenant_id: tenantId, person };
+const saveMfaState = (state) => mfaStates.set(mfaRecordId(state.tenant_id, state.person), state);
+const workspaceUsesMfa = (tenantId) => Boolean(mfaStates.get(tenantId)?.enabled);
 
 const apiKeys = new DbMap('api_keys');
 const tenantScopes = new DbMap('scopes');
@@ -566,7 +554,7 @@ async function hydrateWorkspaceSnapshot() {
   }
   await ownDbWrites.run([], async () => {
     const sealNow = AUDIT_HMAC_KEY ? [...readableSecrets] : [];
-    for (const tenantId of sealNow) mfaStates.set(tenantId, getMfaState(tenantId));
+    for (const id of sealNow) mfaStates.set(id, mfaStates.get(id));
     if (sealNow.includes(DEFAULT_TENANT_ID)) trackDbWrite(saveState('mfa_state', {}));
     if (await reauthorizeRunningJobs() || sealNow.length) await commitWorkspaceChanges();
   });
@@ -717,8 +705,8 @@ async function requireAuth(req, res, next) {
       recordRefusedSignIn(resolved.who, resolved.refused);
       return res.status(403).json({ detail: resolved.refused });
     }
-    if (!resolved || !resolved.tenant) {
-      return res.status(401).json({ detail: 'Sign in with Google or provide a valid API key.' });
+    if (!resolved?.tenant) {
+      return res.status(401).json({ detail: resolved?.expired ?? 'Sign in with Google or provide a valid API key.' });
     }
     req.tenant = resolved.tenant;
     req.authMethod = resolved.method;
@@ -727,6 +715,7 @@ async function requireAuth(req, res, next) {
     req.user = resolved.user;
     req.actorId = resolved.user?.uid || resolved.apiKeyId || resolved.tenant.tenant_id;
     req.person = resolved.person ?? req.actorId;
+    req.keyMadeAt = resolved.keyMadeAt;
     req.actorName = resolved.user?.email || resolved.apiKeyName || req.actorId;
     const changesNothing = ['GET', 'HEAD'].includes(req.method) || READ_ONLY_POSTS.has(req.route.path);
     return currentActor.run(req.actorId, () => ownDbWrites.run([], () => (
@@ -804,10 +793,10 @@ function isMfaRequired() {
 }
 
 async function requireMfaIfEnforced(req, res, next) {
-  if (!getMfaState(req.tenant.tenant_id).enabled) {
-    if (!isMfaRequired()) return next();
+  if (!getMfaState(req).enabled) {
+    if (!isMfaRequired() && !workspaceUsesMfa(req.tenant.tenant_id)) return next();
     return res.status(403).json({
-      detail: 'MFA enrollment is required before this privileged action. Complete MFA setup first.',
+      detail: 'MFA enrollment is required before this privileged action. Set up your own second factor under Settings first.',
       code: 'mfa_enrollment_required',
     });
   }
@@ -821,11 +810,11 @@ async function passesMfaCheck(req, res) {
     return false;
   }
   const tenantId = req.tenant.tenant_id;
-  const state = getMfaState(tenantId);
+  const state = getMfaState(req);
   const { ok, method, retryAfter, reused } = verifyMfaCode(state, code, req.actorId);
-  mfaStates.set(tenantId, state);
+  saveMfaState(state);
   if (method !== 'totp') {
-    await appendAudit({ event: ok ? 'mfa_recovery_code_used' : 'mfa_code_rejected', target: tenantId, tenant_id: tenantId, actor: tenantId });
+    await appendAudit({ event: ok ? 'mfa_recovery_code_used' : 'mfa_code_rejected', target: req.person, tenant_id: tenantId, actor: tenantId });
   }
   await commitWorkspaceChanges();
   if (ok) return true;
@@ -866,7 +855,7 @@ async function computeComplianceContext(tenantId) {
     reviews: visibleValues(ptaasReviews, workspace),
     bundles: visibleValues(evidenceBundles, workspace),
     auditValid: (await recentAuditCheck()).valid,
-    mfaEnabled: getMfaState(tenantId).enabled,
+    mfaEnabled: workspaceUsesMfa(tenantId),
   };
 }
 
@@ -910,9 +899,15 @@ function pageOf(url) {
   return `${origin}${pathname.replace(/;[^/]*/g, '')}?${[...searchParams.keys()].sort()}`;
 }
 
+// Why a check that did not find a problem again cannot say that it is gone. Null when it can.
+function whyUndecided(run, title) {
+  if (run.state === 'ok' || run.capped) return null;
+  return run.undecided ? run.undecided.find((item) => item.title === title)?.reason ?? null : run.detail;
+}
+
 function findFixed({ tenant_id: tenantId, target, profile, http_probe: probe, coverage, findings: seen, retest_of: retestOf, authenticated }) {
   const stillThere = new Set(seen.map((f) => f.fingerprint));
-  const ranOk = (id) => coverage.adapters.some((run) => run.adapter === id && (run.state === 'ok' || run.capped));
+  const isDecided = (f) => coverage.adapters.some((run) => run.adapter === f.check && whyUndecided(run, f.title) === null);
   return findingsOfTarget(tenantId, target).filter((f) => {
     if (stillThere.has(f.fingerprint) || !needsDecision(f, retestOf)) return false;
     const before = jobs.get(f.job_id);
@@ -921,7 +916,7 @@ function findFixed({ tenant_id: tenantId, target, profile, http_probe: probe, co
       && ['unknown_page_status', 'login_form'].every((key) => [undefined, probe[key]].includes(was[key]))
       && pageOf(probe.target) === pageOf(was.target) && Boolean(before.authenticated) === authenticated;
     if (!before || !(sameAnswer || PORT_CHECKS.includes(f.check))) return false;
-    return f.check ? ranOk(f.check) : before.profile === profile && coverage.adapters.every((run) => run.state === 'ok');
+    return f.check ? isDecided(f) : before.profile === profile && coverage.adapters.every((run) => run.state === 'ok');
   });
 }
 
@@ -942,11 +937,14 @@ function recordFixes(job, auditHash) {
   findings.setMany(fixed.map((f) => [f.fingerprint, f]));
 }
 
-function describeRetest({ retest_of: fingerprint, fixed, findings: seen, http_probe: probe }) {
+function describeRetest({ retest_of: fingerprint, fixed, findings: seen, http_probe: probe, coverage }) {
   const { title, check, job_id: foundBy } = findings.get(fingerprint) ?? {};
   const signInHint = jobs.get(foundBy)?.authenticated ? ' It was found with a sign-in. If that has expired, start a new assessment with fresh sign-in headers.' : '';
   if (fixed.some((f) => f.fingerprint === fingerprint)) return `Fixed: "${title}" was not found again.`;
   if (seen.some((f) => f.fingerprint === fingerprint)) return `Still there: "${title}" was found again.`;
+  const run = coverage.adapters.find(({ adapter }) => adapter === check);
+  const reason = run && whyUndecided(run, title)?.replace(/\.$/, '');
+  if (reason) return `Not decided: "${title}" was not found, but ${check} could not test it in full: ${reason}.${signInHint}`;
   return `Not decided: "${title}" was not found, but ${check ?? 'a check'} did not run in full or the target answers differently than before (${probe?.status_code ? `HTTP ${probe.status_code} at ${probe.target}, and ${probe.unknown_page_status ? `HTTP ${probe.unknown_page_status}` : 'no answer'} for a page that does not exist` : 'no answer'}).${signInHint}`;
 }
 
@@ -996,7 +994,7 @@ function recordDenial(tenantId, target, { reason, code }, details = {}) {
 
 async function reauthorizeRunningJobs() {
   let stopped = 0;
-  for (const [jobId, { controller, scopeDoc, scanned }] of runningJobs) {
+  for (const [jobId, { controller, scopeDoc, scanned, tellScope }] of runningJobs) {
     const job = jobs.get(jobId);
     const stop = (reason) => controller.abort(new DOMException(reason, 'AbortError'));
     if (scanned || controller.signal.aborted) continue;
@@ -1007,8 +1005,8 @@ async function reauthorizeRunningJobs() {
     const tenantId = job.tenant_id || DEFAULT_TENANT_ID;
     const auth = authorizeTarget(tenantId, job.target, job.policy_id);
     if (auth.allowed) {
-      for (const key of Object.keys(scopeDoc)) delete scopeDoc[key];
-      Object.assign(scopeDoc, auth.scopeDoc);
+      replaceScope(scopeDoc, auth.scopeDoc);
+      tellScope?.(scopeDoc);
       continue;
     }
     finishJob(job, 'cancelled', `Stopped: ${auth.reason}`);
@@ -1032,6 +1030,7 @@ async function saveFailedJob(jobId, reason) {
   }
 }
 
+const SCANNER_SOCKET = process.env.ISHASTRA_SCANNER_SOCKET?.trim();
 const MAX_SCANS = envInt('ISHASTRA_MAX_SCANS', 12, 1, 64);
 const MAX_SCANS_PER_WORKSPACE = envInt('ISHASTRA_MAX_SCANS_PER_WORKSPACE', 4, 1, MAX_SCANS);
 const MAX_WAITING_PER_WORKSPACE = envInt('ISHASTRA_MAX_WAITING_PER_WORKSPACE', 100, 1, 10000);
@@ -1100,7 +1099,6 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
 
   const tenantId = existing.tenant_id || DEFAULT_TENANT_ID;
   const targetClean = existing.target;
-  const allowLoopback = isLoopbackAllowed(new URL(targetClean).hostname);
   const profile = existing.profile || DEFAULT_PROFILE;
   const adapterIds = checksOf(profile, existing.second_auth_sealed);
 
@@ -1115,63 +1113,28 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   if (dbActive) await flushDbWrites();
   else persistLocalQueueIfConfigured();
 
-  const blockedEgressEvents = [];
-  const onBlocked = (ev) => {
-    blockedEgressEvents.push({
-      kind: ev?.kind || 'egress',
-      target: ev?.target || targetClean,
-      reason: ev?.reason || 'Blocked by runtime egress scope guard',
-    });
-  };
-
-  const dnsLookup = createScanLookup();
-  let httpProbe = null;
-  let scan = { runs: {}, findings: [] };
   const authHeaders = openScanAuth(existing.auth_sealed, tenantId);
-  const secondHeaders = openScanAuth(existing.second_auth_sealed, tenantId);
-  const authOpts = authHeaders ? { headers: authHeaders, secondHeaders, signInTarget: targetClean } : {};
-  let httpRequests = 0;
-  const onRequest = () => { httpRequests += 1; };
-  if (!signal.aborted && adapterIds.includes('ishastra-http') && validateExternalUrl(targetClean, { allowLoopback }).valid) {
-    httpProbe = await runSafeHeaderProbe(targetClean, {
-      timeoutMs: 8000,
-      maxBytes: 65_536,
-      allowLoopback,
-      scopeDoc,
-      followRedirects: true,
-      signal,
-      dnsLookup,
-      onRequest,
-      ...authOpts,
-    });
-  }
-  if (httpProbe?.mode === 'live_checked') {
-    const unknown = await runSafeHttpGet(new URL(`/${crypto.randomUUID()}`, httpProbe.target).href, { timeoutMs: 5000, maxBytes: 4096, allowLoopback, scopeDoc, signal, dnsLookup, onRequest, ...authOpts });
-    httpProbe.unknown_page_status = unknown.ok ? unknown.status : null;
-  }
-  if (httpProbe) httpProbe.requests = httpRequests;
-  const signInSent = Boolean(authHeaders) && (!httpProbe || mayCarrySignIn(targetClean, httpProbe.target));
-  if (httpProbe?.mode === 'challenge_blocked') {
-    for (const adapterId of adapterIds) {
-      if (adapterId === 'ishastra-http') continue;
-      scan.runs[adapterId] = {
-        state: 'blocked',
-        elapsed_ms: 0,
-        detail: `Skipped: target returned ${httpProbe.challenge?.provider || 'an anti-bot'} challenge (HTTP ${httpProbe.status_code}); results not scored.`,
-      };
-    }
-  } else if (!signal.aborted) {
-    const isSameSignIn = (f) => Boolean(jobs.get(f.job_id)?.authenticated) === signInSent;
-    const revisit = findingsOfTarget(tenantId, targetClean)
-      .filter((f) => f.check === 'ishastra-crawl' || (needsDecision(f, existing.retest_of) && isSameSignIn(f)))
-      .flatMap(placesOf);
-    scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, { scopeDoc, allowLoopback, onBlocked, signal, dnsLookup, revisit, ...authOpts });
-  }
+  const request = {
+    target: targetClean,
+    adapterIds,
+    scopeDoc,
+    allowLoopback: isLoopbackAllowed(new URL(targetClean).hostname),
+    headers: authHeaders,
+    secondHeaders: openScanAuth(existing.second_auth_sealed, tenantId),
+    revisit: findingsOfTarget(tenantId, targetClean)
+      .filter((f) => f.check === 'ishastra-crawl' || needsDecision(f, existing.retest_of))
+      .flatMap((f) => placesOf(f).map((place) => ({ ...place, authenticated: Boolean(jobs.get(f.job_id)?.authenticated) }))),
+  };
+  const running = runningJobs.get(jobId);
+  const scan = SCANNER_SOCKET
+    ? await requestScan(SCANNER_SOCKET, request, { signal, onConnected: (tellScope) => { running.tellScope = tellScope; } })
+    : await scanTarget(request, signal);
+  const { httpProbe, signInSent } = scan;
 
   const latest = jobs.get(jobId);
   if (!latest) return { job: { ...runningJob, state: 'cancelled', verdict: 'The workspace was reset.' }, chainHash: null };
   const wasCancelled = signal.aborted || latest.state === 'cancelled';
-  runningJobs.get(jobId).scanned = true;
+  running.scanned = true;
 
   const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe, ADAPTER_LIST, scan.runs);
   const jobFindings = wasCancelled
@@ -1227,13 +1190,13 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     });
   }
 
-  for (const blockedEv of blockedEgressEvents) {
+  for (const { target, kind, reason } of scan.blocked) {
     await appendAudit({
       event: 'network_egress_blocked',
       job: jobId,
-      target: blockedEv.target,
-      kind: blockedEv.kind,
-      reason: blockedEv.reason,
+      target,
+      kind,
+      reason,
       actor: tenantId,
       tenant_id: tenantId,
     });
@@ -1655,14 +1618,16 @@ registerAuthRoutes(app, {
   publicFirebaseConfig,
   isDbActive: () => dbActive,
   configuredApiKey: CONFIGURED_API_KEY,
+  requireAdmin,
   requireAuth,
   requirePermission,
   requireMfaIfEnforced,
   isMfaRequired,
   passesMfaCheck,
   getMfaState,
+  saveMfaState,
+  workspaceUsesMfa,
   mfaStates,
-  platformSettings,
   appendAudit,
   commitWorkspaceChanges,
   nowEpoch,
@@ -1705,6 +1670,7 @@ registerPlatformRoutes(app, {
   tenants,
   VALID_RESIDENCY_REGIONS,
   visibleValues,
+  workspaceUsesMfa,
 });
 
 registerScopeRoutes(app, {
@@ -1922,7 +1888,7 @@ registerTrustNetworkRoutes(app, {
   getTenantScope,
   authorizeTarget,
   recordDenial,
-  getMfaState,
+  workspaceUsesMfa,
   platformSettings,
   validResidencyRegions: VALID_RESIDENCY_REGIONS,
   appendAudit,

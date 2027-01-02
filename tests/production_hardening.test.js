@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import os from 'node:os';
 import path from 'node:path';
 import { formatAuditAsCef } from '../lib/audit_chain.js';
-import { boot, startTarget, totpNext, totpNow } from './helpers/server.js';
+import { boot, enrolMfa, startTarget, totpNext, totpNow } from './helpers/server.js';
 
 async function addWorkspace(api, tenantId) {
   assert.equal((await api('POST', '/api/tenants', { tenant_id: tenantId, display_name: tenantId })).status, 201);
@@ -69,9 +69,9 @@ test('MFA cannot be replaced, switched off or guessed with only an API key', asy
   const { api, createKey } = await boot(t);
   const operator = await createKey('operator');
   const approver = await createKey('approver');
-  const makeKey = (code, key) => api('POST', '/api/auth/api-keys', { name: 'new key' }, { key, headers: code && { 'X-MFA-Code': code } });
+  const makeKey = (code, key) => api('POST', '/api/auth/api-keys', { name: 'new key', role: 'approver' }, { key, headers: code && { 'X-MFA-Code': code } });
 
-  assert.equal((await api('POST', '/api/auth/mfa/setup', {}, { key: operator.key })).status, 403, 'operators cannot enroll the workspace');
+  assert.equal((await api('POST', '/api/auth/mfa/setup', {}, { key: operator.key })).status, 403, 'nothing asks operators for a code');
   const { secret } = (await api('POST', '/api/auth/mfa/setup')).json;
   const enrolled = await api('POST', '/api/auth/mfa/enable', { code: totpNow(secret) });
   assert.equal(enrolled.status, 200);
@@ -92,11 +92,17 @@ test('MFA cannot be replaced, switched off or guessed with only an API key', asy
   assert.equal(locked.status, 429, 'five wrong codes lock the credential, even for the right code');
   assert.ok(Number(locked.headers.get('retry-after')) > 200);
   assert.equal((await api('POST', '/api/auth/mfa/disable', { code: totpNext(secret) })).status, 429, 'the lock covers disabling MFA');
-  const code = totpNext(secret);
-  assert.equal((await makeKey(code, approver.key)).status, 201, 'another credential still works, for example to revoke a stolen key');
+
+  assert.equal((await makeKey(totpNext(secret), approver.key)).json.code, 'mfa_enrollment_required', 'a key from an administrator stands for somebody else');
+  const own = await enrolMfa(api, approver);
+  const code = totpNext(own.secret);
+  const { api_key: second } = (await makeKey(code, approver.key)).json;
   const again = await makeKey(code, approver.key);
   assert.deepEqual([again.status, again.json.code], [403, 'mfa_code_required'], 'a code that somebody saw cannot be used a second time');
   assert.match(again.json.detail, /already used/);
+  for (let i = 0; i < 5; i += 1) await makeKey('000000', second);
+  assert.equal((await makeKey(own.codes[0], second)).status, 429);
+  assert.equal((await makeKey(own.codes[0], approver.key)).status, 201, 'the owner is not locked out and can revoke a stolen key');
 
   const events = (await api('GET', '/api/audit')).json.audit_logs.map((entry) => entry.event);
   assert.ok(events.includes('mfa_recovery_code_used'));
@@ -320,14 +326,13 @@ test('an external scanner does not get the secrets of the server', async (t) => 
   assert.doesNotMatch(environment, /^(?:ISHASTRA|SQL)_/m);
 });
 
-test('only a platform administrator can end the MFA requirement of the platform by disabling MFA', async (t) => {
+test('an administrator who switches off their own second factor does not end the requirement of the platform', async (t) => {
   const { api } = await boot(t);
-  const { json: approver } = await api('POST', '/api/auth/api-keys', { name: 'approver', role: 'approver' });
-  const { secret } = (await api('POST', '/api/auth/mfa/setup')).json;
-  await api('POST', '/api/auth/mfa/enable', { code: totpNow(secret) });
+  const { codes } = await enrolMfa(api);
   assert.equal((await api('PATCH', '/api/settings', { mfa_required: true })).status, 200);
-  assert.equal((await api('POST', '/api/auth/mfa/disable', { code: totpNext(secret) }, { key: approver.key })).status, 200);
+  assert.equal((await api('POST', '/api/auth/mfa/disable', { code: codes[0] })).status, 200);
   assert.equal((await api('GET', '/api/settings')).json.mfa_required, true);
+  assert.equal((await api('PATCH', '/api/settings', { mfa_required: false })).json.code, 'mfa_enrollment_required');
 });
 
 test('one workspace cannot start scans or store data without limit', async (t) => {

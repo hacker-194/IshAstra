@@ -13,14 +13,20 @@ test('only verified, allowed people can sign in, and a refusal is recorded once'
   assert.equal(await read(api, signIn('asha@corp.test')), 200);
   assert.equal(await read(api, signIn('asha@corp.test', { email_verified: false })), 403);
   assert.equal(await read(api, signIn('asha@corp.test', { exp: 1000 })), 401);
+  const ago = (seconds) => Math.floor(Date.now() / 1000) - seconds;
+  for (const [claims, reason] of [[{ iat: ago(700) }, /not renewed for ten minutes/], [{ auth_time: ago(44_000) }, /more than 12 hours ago.*sign in again/]]) {
+    const { status, json } = await api('GET', '/api/overview', undefined, signIn('asha@corp.test', claims));
+    assert.equal(status, 401);
+    assert.match(json.detail, reason);
+  }
 
   const stranger = signIn('stranger@elsewhere.test');
   const { status, json } = await api('GET', '/api/overview', undefined, stranger);
   assert.equal(status, 403);
   assert.match(json.detail, /no access/);
   await read(api, stranger);
-  const refusals = (await api('GET', '/api/audit?limit=50')).json.audit_logs.filter((e) => e.event === 'sign_in_refused' && e.target === 'stranger@elsewhere.test');
-  assert.equal(refusals.length, 1);
+  const refusals = (await api('GET', '/api/audit?limit=50')).json.audit_logs.filter((e) => e.event === 'sign_in_refused' && e.target !== 'asha-corp-test');
+  assert.deepEqual(refusals.map((e) => e.target), ['stranger@elsewhere.test'], 'a sign-in that has ended is no refusal');
 });
 
 test('unsigned sign-in tokens of the Firebase emulator are refused in production', () => {
@@ -192,11 +198,12 @@ test('the sign-in rules decide alone who enters which workspace', async () => {
     ['closed', { tenant_id: 'closed', active: false, status: 'suspended', owner_email: 'closed@a.test' }],
   ]);
   const people = { owner: 'owner@a.test', viewer: 'viewer@a.test', stranger: 'x@elsewhere.test', admin: 'boss@elsewhere.test' };
+  const times = { 'old token': { iat: 99_399 }, 'old sign-in': { auth_time: 56_799 }, 'token without a time': { iat: undefined }, 'sign-in without a time': { auth_time: undefined } };
   const { resolveTenant } = createSignIn({
     adminAuth: { verifyIdToken: async (token) => {
       if (token === 'google is away') throw new Error('Error fetching public keys');
-      if (!people[token]) throw new Error('bad token');
-      return { uid: token, email: people[token], email_verified: true, firebase: { sign_in_provider: 'google.com' } };
+      if (!people[token] && !times[token]) throw new Error('bad token');
+      return { uid: token, email: people[token] ?? people.viewer, email_verified: true, iat: 99_400, auth_time: 56_800, ...times[token], firebase: { sign_in_provider: 'google.com' } };
     } },
     ADMIN_FIREBASE_EMAILS: new Set([people.admin]),
     apiKeys: new Map([key('viewer key'), key('revoked', { active: false }), key('of a viewer', { created_by: 'viewer@a.test' }), key('of the owner', { created_by: 'owner@a.test' }), key('suspended', { tenant_id: 'closed' }), key('orphan', { tenant_id: 'gone' })]),
@@ -205,18 +212,19 @@ test('the sign-in rules decide alone who enters which workspace', async () => {
     dbActive: false,
     deletedTenants: new Map(),
     env: { ISHASTRA_ALLOWED_DOMAINS: 'a.test' },
-    nowEpoch: () => 1000,
+    nowEpoch: () => 100_000,
     platformSettings: {},
     sha256Hex,
     tenants,
   });
   const enter = async (token) => {
     const result = await resolveTenant({ get: (name) => (name === 'authorization' && token ? `Bearer ${token}` : undefined) });
-    return result && (result.refused ? 'refused' : `${result.tenant.tenant_id} as ${result.role}`);
+    return result && (result.expired ? 'expired' : result.refused ? 'refused' : `${result.tenant.tenant_id} as ${result.role}`);
   };
   const expected = {
     master: 'admin as admin', 'viewer key': 'team as viewer', revoked: null, 'of a viewer': 'refused', 'of the owner': 'team as viewer',
     suspended: 'refused', orphan: null, viewer: 'team as viewer', stranger: 'refused', admin: 'admin as admin', nonsense: null, '': null,
+    'old token': 'expired', 'old sign-in': 'expired', 'token without a time': 'expired', 'sign-in without a time': 'expired',
   };
   for (const [token, result] of Object.entries(expected)) assert.equal(await enter(token), result, token || 'without a token');
   await assert.rejects(enter('google is away'), /public keys/, 'an outage must not look like a wrong password');

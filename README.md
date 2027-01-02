@@ -33,7 +33,7 @@ IshAstra is an authorized security assessment platform. It records the written s
 
 ## Design principles
 
-**Proof of fix, not "fixed" claims.** A finding is closed only when the same check runs in full on the same target and does not find it again. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
+**Proof of fix, not "fixed" claims.** A finding is closed only when the same check runs in full on the same target and does not find it again. Where a problem was, the check also tries other test values, because many fixes stop only the first one. When a firewall refuses them, there is no proof. A person can also report a fix, but that gives no proof and does not count for the regulatory controls.
 
 **A scope gate on every connection.** Hosts, CIDR ranges, ports, exclusions, end dates, policies and approvals are checked before every request. Private, loopback, link-local and cloud metadata addresses are refused. Redirects are checked again, and external scanners go through a filtering proxy.
 
@@ -73,7 +73,7 @@ npm run dev
 Open <http://127.0.0.1:3000>.
 
 1. **Scope**: enter a public website that you own or may test. Private addresses such as `192.168.1.10` are refused. [`scope.example.json`](scope.example.json) is a template.
-2. **Assessments**: start one. The full check sends about 150 requests one after another, so a slow website takes some minutes.
+2. **Assessments**: start one. The full check sends about 65 requests, and 15 to 20 more for each parameter that it tests, so a slow website takes some minutes.
 3. **Findings**: fix one of the problems on your website, then select **Check the fix**. When it is gone, download the proof.
 4. Open <http://127.0.0.1:3000/verify> and check the file.
 
@@ -94,7 +94,7 @@ Without sign-in headers IshAstra sees only what is reachable without an account,
 
 ## Architecture
 
-One Node.js process (Express 5) serves the API and the dashboard, runs the scans and writes to PostgreSQL.
+One Node.js process (Express 5) serves the API and the dashboard and writes to PostgreSQL. With Docker Compose, a second one without any secrets runs the scans.
 
 ```mermaid
 flowchart LR
@@ -136,7 +136,7 @@ Add the sign-in of a second account as `second_auth_headers`, and IshAstra also 
 | GraphQL Introspection | Common GraphQL paths with a read-only schema query (needs a POST approval when approvals are required) |
 | Cloud & Runtime Config Exposure | Runtime/cloud config endpoints |
 | TCP Port Scanner | Connect and banner check on the allowed port |
-| Active Injection Probe | Discovered GET parameters and forms, probed with benign/computed markers for reflected XSS, error-based SQL and LDAP injection, path traversal, server-side template injection, OS command injection and CRLF/response-header injection (no data extraction, no state change) |
+| Active Injection Probe | Discovered GET parameters and forms, probed with benign/computed markers for reflected XSS, SQL and LDAP injection, path traversal, server-side template injection, OS command injection and CRLF/response-header injection (no data extraction, no state change) |
 
 Optional external scanners: `nmap`, `nuclei`, `nikto` and `sqlmap`. Build the image with `ISHASTRA_EXTERNAL_SCANNERS=1`, or install them as described in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#external-scanners). Nuclei runs HTTP templates with DoS, fuzz and brute-force tags disabled; sqlmap runs at level 1 and risk 1 on URLs with query parameters.
 
@@ -249,9 +249,7 @@ When you report a problem, include the version, how you installed it, the output
 Product priority, in order. A later item does not ship ahead of an earlier one.
 
 1. **Independent penetration test and security audit of IshAstra.** Planned for 30 April 2027.
-2. **Scanners in separate, isolated worker processes.** Planned for 30 June 2027.
-3. **One second factor per person.** No date yet.
-4. **Reviewed Nepali translation of the complete dashboard.** No date yet.
+2. **Reviewed Nepali translation of the complete dashboard.** No date yet.
 
 Tell us what you need in an [issue](https://github.com/hacker-194/IshAstra/issues). The full list is in [docs/ROADMAP.md](docs/ROADMAP.md).
 

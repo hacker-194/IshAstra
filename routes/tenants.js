@@ -1,6 +1,7 @@
 import { API_KEY_ROLES, TIER_ORDER } from '../lib/permissions.js';
 import { deleteUsers } from '../src/db/store.ts';
 import { httpError } from '../lib/http_error.js';
+import { mfaRecordId } from '../lib/mfa.js';
 
 export function registerTenantRoutes(app, ctx) {
   const {
@@ -63,6 +64,7 @@ export function registerTenantRoutes(app, ctx) {
     const removed = people.members ? Object.keys(tenant.members ?? {}).filter((email) => !Object.hasOwn(people.members, email)) : [];
     Object.assign(tenant, { tier, status, active: status === 'active', ...people });
     tenants.set(tenant.tenant_id, tenant);
+    for (const email of removed) mfaStates.delete(mfaRecordId(tenant.tenant_id, email));
     if (dbActive && removed.length) trackDbWrite(deleteUsers(removed));
     await appendAudit({ event: 'tenant_updated', target: tenant.tenant_id, tier, status, ...people, tenant_id: req.tenant.tenant_id, actor: req.tenant.tenant_id });
     await commitWorkspaceChanges();

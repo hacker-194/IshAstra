@@ -423,10 +423,11 @@ const VIEWS = {
   },
 
   async settings() {
-    const [{ keys, available_roles: roles }, mfa, platform] = await Promise.all([
+    const [{ keys, available_roles: roles }, mfa, platform, enrolled] = await Promise.all([
       apiFetch('/api/auth/api-keys'),
       apiFetch('/api/auth/mfa/status'),
       overview.is_admin ? apiFetch('/api/settings') : null,
+      overview.is_admin ? apiFetch('/api/auth/mfa/people') : null,
     ]);
     return () => {
       byId('btn-new-key').hidden = !roles.length;
@@ -441,10 +442,18 @@ const VIEWS = {
           <td>${formatDate(k.created_at)}</td>
           <td>${k.active && roles.length ? rowButton('revoke', k.id, 'Revoke') : ''}</td>
         </tr>`, 'No API keys.');
-      setText('mfa-status', mfa.enabled ? `On. ${mfa.recovery_codes_remaining} recovery code(s) left.` : 'Off. A 6-digit code from an authenticator app protects sensitive actions of this workspace.');
-      byId('btn-mfa-setup').hidden = mfa.enabled || !roles.length;
+      setText('mfa-status', mfaNote(mfa, roles.length > 0));
+      byId('btn-mfa-setup').hidden = mfa.enabled || !roles.length || Boolean(mfa.setup_refused);
       byId('btn-mfa-disable').hidden = !mfa.enabled || !roles.length;
       if (!platform) return;
+      enrolledPeople = enrolled.people;
+      fillTable('mfa-people-rows', enrolledPeople, (p, i) => html`
+        <tr>
+          <td class="cell-wrap">${p.key_name ?? p.person}<div class="cell-note">${p.tenant_id}</div></td>
+          <td>${formatDate(p.enrolled_at)}</td>
+          <td>${formatDate(p.last_verified_at)}</td>
+          <td>${rowButton('reset', i, 'Reset')}</td>
+        </tr>`, 'Nobody yet.');
       byId('settings-org').value = platform.org_name;
       byId('settings-region').value = platform.residency_region;
       byId('settings-require-mfa').checked = platform.mfa_required;
@@ -452,6 +461,16 @@ const VIEWS = {
   },
 };
 
+
+let enrolledPeople = [];
+
+function mfaNote(mfa, needsCodes) {
+  if (!needsCodes) return 'Your role is never asked for a code.';
+  if (mfa.enabled) return `On. ${mfa.recovery_codes_remaining} recovery code(s) left.`;
+  if (mfa.setup_refused) return mfa.setup_refused;
+  if (mfa.required) return 'Off. Before you can change the scope, decide an approval or manage keys, you need a code from your own authenticator app.';
+  return 'Off. When you turn it on, everybody in this workspace who changes the scope, decides approvals or manages keys needs their own.';
+}
 
 let loadTurn = 0;
 let refreshTimer;
@@ -1283,6 +1302,17 @@ on('btn-mfa-disable', 'click', async () => {
   await send('POST', '/api/auth/mfa/disable');
   byId('mfa-recovery').hidden = true;
   await loadView();
+});
+
+onRowButton('mfa-people-rows', {
+  async reset(index) {
+    const { tenant_id, person, key_name: keyName } = enrolledPeople[index];
+    const name = keyName ?? person;
+    if (!await confirmed(`Reset the second factor of ${name}?`, 'The codes stop working at once. Before the next sensitive action a new second factor is needed, under Settings. An API key older than 7 days cannot get one: create a new key instead.', 'Reset')) return;
+    await send('POST', '/api/auth/mfa/reset', { tenant_id, person });
+    showToast(`Second factor of ${name} reset`, 'success');
+    await loadView();
+  },
 });
 
 onSubmit('settings-form', async () => {

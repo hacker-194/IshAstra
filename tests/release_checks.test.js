@@ -169,6 +169,15 @@ test('Docker Compose uses fixed images, and the application never gets the passw
   assert.ok(digest('postgres') && digest('caddy'));
   assert.equal(digest('backup'), digest('postgres'));
   assert.deepEqual(services.filter((text) => text.includes('SQL_ADMIN_PASSWORD')).map((text) => text.split(':')[0]), ['postgres', 'migrate', 'backup']);
+
+});
+
+test('Docker Compose runs the scanner without secrets and on a network of its own', () => {
+  const services = fs.readFileSync('docker-compose.yml', 'utf8').split(/^volumes:/m)[0].split(/^ {2}(?=\w[\w-]*:$)/m).slice(1);
+  const scanner = services.find((text) => text.startsWith('scanner:'));
+  assert.doesNotMatch(scanner, /SQL_|\*database|SECRET|HMAC|API_KEY|TOKEN|secrets|ports:|firebase/);
+  assert.match(scanner, /^ {4}networks:\n {6}- scanner-net\n {4}\w/m);
+  assert.equal(services.filter((text) => text.includes('- scanner-net')).length, 1);
 });
 
 test('CI security gate workflow removes third-party URLs and uses safe jq payload construction', () => {

@@ -52,7 +52,7 @@ npm run preflight                                # without Docker
 
 ## Running on a small machine
 
-IshAstra runs on a modest laptop: one Node.js process plus one small PostgreSQL. You do not need Kubernetes or Supabase.
+IshAstra runs on a modest laptop: two Node.js processes (the server, and the scanner with about 60 MB at rest) plus one small PostgreSQL. You do not need Kubernetes or Supabase.
 
 - **Trial / tiny:** leave the `SQL_*` variables unset to use in-memory storage (no database). Good for a demo, not for real data.
 - **Small organization:** run one small self-hosted Postgres so data stays on your own machine (data residency), or use a managed Postgres — see [Supabase as the database](#supabase-as-the-database) — if sending data off-site is acceptable for you.
@@ -71,17 +71,18 @@ Each value is clamped to a safe range, so a mistaken setting can never remove th
 - You need Compose 2.24.4 or newer.
 - The application listens on `127.0.0.1:3000`, the proxy on `127.0.0.1:443`. PostgreSQL is reachable only inside the Compose network.
 - The container `migrate` applies database migrations at every `docker compose up` and then ends. `docker compose ps -a` shows it as exited.
+- All scans run in the container `scanner`, because a scanned site may be hostile. It has none of the secrets and a network of its own, from which it cannot reach PostgreSQL or the application. The application sends it each scan through a Unix socket in a shared volume. When it restarts during a scan, that scan starts again once.
 - It runs as an ordinary user with a read-only file system. `./secrets` is available as `/app/secrets`, for example for a scope file or the certificate of a private authority.
 - To use your own PostgreSQL (15 or newer), set `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER` and `SQL_PASSWORD`. Set `SQL_SSL=1` when it is on another host. The server certificate is checked; for a private authority set `NODE_EXTRA_CA_CERTS=/app/secrets/ca.pem`, or without Docker the path of the file on this computer.
 
 ### Published image
 
-`ghcr.io/hacker-194/ishastra-server` saves you the build. The Release workflow publishes it after it has started the image, scanned with it and found no critical weakness that has a fix. The version `edge` is for trying out the newest code. Each release has its number, for example `:5.0.0`; use a number on a real server. If the download is refused, no image is published for that version: build it yourself with `docker compose up -d --build`.
+`ghcr.io/hacker-194/ishastra-server` saves you the build. The Release workflow publishes it after it has started the image, scanned with it and found no critical weakness that has a fix. The version `edge` is for trying out the newest code. Each release has its number, for example `:5.1.0`; use a number on a real server. If the download is refused, no image is published for that version: build it yourself with `docker compose up -d --build`.
 
 It contains `nuclei`, but not `nmap`, `nikto` and `sqlmap`: their licenses limit passing them on. To use those, [build the image yourself](#external-scanners).
 
 1. Copy the project folder to the server and create `.env` as described under [Settings](#settings).
-2. Set `ISHASTRA_IMAGE=ghcr.io/hacker-194/ishastra-server:5.0.0` in `.env`.
+2. Set `ISHASTRA_IMAGE=ghcr.io/hacker-194/ishastra-server:5.1.0` in `.env`.
 3. Download and start it:
 
    ```bash
@@ -171,6 +172,15 @@ SQL_PASSWORD=<a new password, for example from: openssl rand -hex 32>
 
 Without Docker, give `SQL_ADMIN_PASSWORD` only to `npm run db:migrate` and the backup, not to the server.
 
+**The scanner as a user of its own.** Without this, scans run inside the server, next to its secrets, and `preflight` warns about it. Create a second user in the group of the server who cannot read `.env`, and start the scanner as that user, in a folder that both can open:
+
+```bash
+umask 007
+ISHASTRA_SCANNER_SOCKET=/run/ishastra/scanner.sock node scripts/scanner.mjs
+```
+
+Set the same `ISHASTRA_SCANNER_SOCKET` in `.env` of the server. Give `ISHASTRA_EXTERNAL_SCANNERS` to the scanner, and `ISHASTRA_SCAN_MIN_INTERVAL_MS` to both. Update and restart both together.
+
 **Private networks.** Private, loopback and cloud metadata addresses are always refused as targets.
 
 ## External scanners
@@ -180,7 +190,7 @@ Without Docker, give `SQL_ADMIN_PASSWORD` only to `npm run db:migrate` and the b
 - They send thousands of requests. On a small test website `nikto` sent about 4,000, and `nuclei` about 10,000 in four minutes, using about 430 MB of memory. Agree on a time with the owner of the target.
 - Each server runs at most two of these programs at once. Other scans wait for their turn, so many scans started together take longer.
 - When approvals are required, `nuclei`, `nikto`, `sqlmap` and the GraphQL introspection check need one that includes the method `POST`. Requests that can change files, such as `PUT` and `DELETE`, are refused unless the approval names them.
-- IshAstra gives them only targets inside the scope and sends their web traffic, also to HTTPS sites, through its own filtering proxy. It cannot control every connection such a program opens. Run them on a host whose firewall allows only what you need.
+- IshAstra gives them only targets inside the scope and sends their web traffic, also to HTTPS sites, through its own filtering proxy. It cannot control every connection such a program opens. With Docker Compose they have no secrets and no way to PostgreSQL; use a firewall on the host to allow only what you need.
 - Read their licenses in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) before you pass the image on or offer it as a service.
 
 ## Google sign-in
@@ -190,6 +200,8 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 1. Create a Firebase project, enable Google as a sign-in provider and register a web app.
 2. Put its settings into [`firebase-config.json`](../firebase-config.json) and restart the application. These values are public; no service account is needed.
 3. Add your host name under Authentication → Settings → Authorized domains, and remove names you do not use.
+
+People sign in again after 12 hours. Keep the clock of the server right: when it is more than five minutes fast, Google sign-ins can fail.
 
 ## People and access
 
@@ -201,7 +213,9 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 
 **People of one customer.** On the **Tenants** page, **People** adds the Google accounts that share a workspace, each with one of the roles below. They need no entry in the settings above, and see only this workspace. Name at least two with the role `approver` when an independent approver is required. Scripts send `PATCH /api/tenants/<ID>` with `{"members": {"asha@example.com": "approver"}}`; the list replaces the one before.
 
-**When somebody leaves**, remove them under **People**, which works at once, or from the settings, followed by a restart. Their next request is refused, and so are the API keys they made, including those in a shared workspace. Keys that a platform administrator made, or that were made before this rule existed, go on working: revoke them under **Settings**.
+**When somebody leaves**, remove them under **People**, which works at once, or from the settings, followed by a restart. Somebody who may sign in because of `ISHASTRA_ALLOWED_DOMAINS` has a workspace of their own: suspend it under **Tenants**. Their next request is refused, and so are the API keys they made, including those in a shared workspace. Keys that a platform administrator made, or that were made before this rule existed, go on working: revoke them under **Settings**.
+
+It is not enough to suspend their Google account: they could go on for up to 12 hours, and their API keys without an end. After you disable an account in the Firebase console, its sign-in ends within ten minutes, but its API keys go on working too.
 
 **API keys** work until they are revoked, or until the person who made them may no longer manage keys in that workspace. Give each script its own key with the lowest role that is enough: `viewer` reads, `operator` runs assessments, `policy_manager` also writes policies, `approver` also changes scopes, permits and keys.
 
@@ -209,7 +223,9 @@ Signing in with an API key always works. On `localhost` Google sign-in works at 
 
 **When a customer leaves**, hand over their reports and evidence, suspend the workspace and select **Delete**. This deletes its scans, findings, evidence, scope, permits, API keys and people for good. The audit log keeps its entries, and older backups contain everything until they expire. The ID is not given out again.
 
-**Second factor.** Each workspace has one authenticator secret and eight recovery codes, set up under **Settings**. From then on the workspace is asked for a code when it creates or revokes keys, changes the scope, gives an approval, issues a testing permit, or for other sensitive actions. Every code works once. With `ISHASTRA_REQUIRE_MFA=1` these actions are refused until the workspace has set it up. Five wrong codes lock that person or key out for five minutes; others can still work. If the authenticator and all recovery codes are lost, see [Lost second factor](#lost-second-factor).
+**Second factor.** Each approver and administrator has their own: an authenticator app and eight recovery codes, set up under **Settings**. They are asked for a code when they create or revoke keys, change the scope, give an approval, issue a testing permit, or for other sensitive actions. As soon as one of them has a second factor, all of them in that workspace need their own. With `ISHASTRA_REQUIRE_MFA=1` this is so in every workspace from the start. The other roles are never asked. Every code works once, and five wrong codes lock that sign-in or key out for five minutes. If somebody loses theirs, see [Lost second factor](#lost-second-factor).
+
+**Second factor of an API key.** A key that a person makes needs the codes of that person. A key from a platform administrator stands for the person who receives it and gets its own second factor, but only in its first seven days: an old key that somebody finds must not get one. So create such a key when it is needed, and let its owner set up the second factor at once. Scripts send the code in the header `X-MFA-Code`. The key from `ISHASTRA_API_KEY` has its own second factor too.
 
 ## Scope and approvals
 
@@ -253,6 +269,12 @@ exit "$(jq -r .exit_code gate.json)"
 1. On the **Findings** page select **Check the fix** after the fix. IshAstra repeats the check that found the problem.
 2. When the problem is gone, the finding is marked as fixed. **Proof of fix** downloads a signed JSON file.
 3. Send the file to whoever needs it. They check it at `https://<your server>/verify`, without an account. The page also says when the problem has come back since.
+
+**Not decided** means that the check could not test the problem in full. The message names the reason:
+
+- A firewall refuses the test values. It hides the problem from IshAstra too, so let the address of your IshAstra server through for the time of the check.
+- The website still fails on a test value, for example with HTTP 500. Then it does not handle the value cleanly yet. Look in its log for the error.
+- The website answers in another way than before, or the sign-in has expired. Start a new assessment when it is back to normal, with fresh sign-in headers if you used them.
 
 To check it without your server, they need your public key. Publish it, or hand it over with the contract:
 
@@ -322,6 +344,7 @@ Test it before you need it: `scripts/test-backup-restore.sh --restore-temp` make
 |---|---|
 | The process runs | `GET /api/health` answers 200 |
 | It can work: database reachable, audit log intact | `GET /api/ready` answers 200, otherwise 503. It also answers 503 while the server drains for a stop, so a load balancer takes it out first. |
+| The scanner runs | `docker compose ps scanner` shows it as healthy. Without it, a scan fails after 30 seconds with a message, and everything else works. |
 | Logs | The container log. With Docker Compose each line is one JSON object (`ISHASTRA_LOG_FORMAT=json`) with `time`, `level`, `component`, `msg` and, for requests, `method`, `path`, `route`, `status`, `duration_ms` and `request_id`. Query strings and secrets are left out. |
 | Errors | In the log with `"type":"ishastra_error_event"`. With `ISHASTRA_ERROR_WEBHOOK_URL` they are also sent to that address, without secrets. `GET /api/ops/errors` (administrator) lists the latest. |
 | Metrics | `GET /metrics` in Prometheus format, when `ISHASTRA_METRICS_TOKEN` is set |
@@ -370,16 +393,18 @@ DELETE FROM workspace_state WHERE key = 'audit_head';
 
 The last line removes the signed end of the old log. Without it the new log never counts as intact.
 
-The archived entries stay readable, but they can no longer be verified. The secrets of the second factor were encrypted with the old key: switch the second factor off with a recovery code, or as below, and set it up again.
+The archived entries stay readable, but they can no longer be verified. The secrets of the second factors were encrypted with the old key: everybody switches theirs off with a recovery code, or has it reset as below, and sets it up again.
 
 ## Lost second factor
 
-Stop the application, switch the second factor of that workspace off, start the application and set it up again. The administrator workspace is called `admin`; the others are listed on the **Tenants** page.
+With a recovery code, switch it off under **Settings** and set it up again. Without one, an administrator selects **Reset** under **Settings**, **People with a second factor**. Make sure first who is asking, for example by calling them back. The audit log records the reset. An API key that is older than seven days cannot get a new second factor: create a new key.
+
+If no administrator can sign in with a second factor any more, stop the application and delete the record of one administrator. It is called `admin/` and the e-mail address, or `admin/master-key` for the key from `ISHASTRA_API_KEY`.
 
 ```bash
 docker compose stop ishastra
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-UPDATE workspace_records SET data = jsonb_set(data, '{enabled}', 'false') WHERE collection = 'mfa_states' AND record_id = 'admin';
+DELETE FROM workspace_records WHERE collection = 'mfa_states' AND record_id = 'admin/you@example.com';
 SQL
 docker compose up -d
 ```
@@ -392,7 +417,7 @@ docker compose up -d
 - [ ] Sign-in limited to your organization, `ISHASTRA_ADMIN_EMAILS` set
 - [ ] Your own Firebase project in `firebase-config.json`, only your host name authorized
 - [ ] Started with `docker-compose.production.yml`; certificate and redirect to HTTPS checked from outside
-- [ ] Second factor set up for the administrator workspace, recovery codes stored safely
+- [ ] Each administrator and approver has set up their own second factor and stored the recovery codes safely
 - [ ] Scope recorded with the reference of a signed authorization, and approved
 - [ ] Old API keys reviewed and revoked
 - [ ] `daily-backup` is healthy, its files are copied to another host every day, and a restore was tried

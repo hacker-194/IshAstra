@@ -19,7 +19,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
     getTenantScope,
     authorizeTarget,
     recordDenial,
-    getMfaState,
+    workspaceUsesMfa,
     platformSettings,
     validResidencyRegions,
     appendAudit,
@@ -103,7 +103,7 @@ export function registerTrustNetworkRoutes(app, ctx) {
       ...existing.signals,
       ...Object.fromEntries(Object.entries(incoming).filter(([k]) => k in existing.signals).map(([k, v]) => [k, Boolean(v)])),
     };
-    if (req.body?.sync_workspace_mfa) nextSignals.mfa_enabled = Boolean(getMfaState(req.tenant.tenant_id).enabled);
+    if (req.body?.sync_workspace_mfa) nextSignals.mfa_enabled = workspaceUsesMfa(req.tenant.tenant_id);
     const updated = issuePassport({
       id: existing.id,
       orgName: existing.org_name,

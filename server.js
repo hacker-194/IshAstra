@@ -899,9 +899,15 @@ function pageOf(url) {
   return `${origin}${pathname.replace(/;[^/]*/g, '')}?${[...searchParams.keys()].sort()}`;
 }
 
+// Why a check that did not find a problem again cannot say that it is gone. Null when it can.
+function whyUndecided(run, title) {
+  if (run.state === 'ok' || run.capped) return null;
+  return run.undecided ? run.undecided.find((item) => item.title === title)?.reason ?? null : run.detail;
+}
+
 function findFixed({ tenant_id: tenantId, target, profile, http_probe: probe, coverage, findings: seen, retest_of: retestOf, authenticated }) {
   const stillThere = new Set(seen.map((f) => f.fingerprint));
-  const ranOk = (id) => coverage.adapters.some((run) => run.adapter === id && (run.state === 'ok' || run.capped));
+  const isDecided = (f) => coverage.adapters.some((run) => run.adapter === f.check && whyUndecided(run, f.title) === null);
   return findingsOfTarget(tenantId, target).filter((f) => {
     if (stillThere.has(f.fingerprint) || !needsDecision(f, retestOf)) return false;
     const before = jobs.get(f.job_id);
@@ -910,7 +916,7 @@ function findFixed({ tenant_id: tenantId, target, profile, http_probe: probe, co
       && ['unknown_page_status', 'login_form'].every((key) => [undefined, probe[key]].includes(was[key]))
       && pageOf(probe.target) === pageOf(was.target) && Boolean(before.authenticated) === authenticated;
     if (!before || !(sameAnswer || PORT_CHECKS.includes(f.check))) return false;
-    return f.check ? ranOk(f.check) : before.profile === profile && coverage.adapters.every((run) => run.state === 'ok');
+    return f.check ? isDecided(f) : before.profile === profile && coverage.adapters.every((run) => run.state === 'ok');
   });
 }
 
@@ -931,11 +937,14 @@ function recordFixes(job, auditHash) {
   findings.setMany(fixed.map((f) => [f.fingerprint, f]));
 }
 
-function describeRetest({ retest_of: fingerprint, fixed, findings: seen, http_probe: probe }) {
+function describeRetest({ retest_of: fingerprint, fixed, findings: seen, http_probe: probe, coverage }) {
   const { title, check, job_id: foundBy } = findings.get(fingerprint) ?? {};
   const signInHint = jobs.get(foundBy)?.authenticated ? ' It was found with a sign-in. If that has expired, start a new assessment with fresh sign-in headers.' : '';
   if (fixed.some((f) => f.fingerprint === fingerprint)) return `Fixed: "${title}" was not found again.`;
   if (seen.some((f) => f.fingerprint === fingerprint)) return `Still there: "${title}" was found again.`;
+  const run = coverage.adapters.find(({ adapter }) => adapter === check);
+  const reason = run && whyUndecided(run, title)?.replace(/\.$/, '');
+  if (reason) return `Not decided: "${title}" was not found, but ${check} could not test it in full: ${reason}.${signInHint}`;
   return `Not decided: "${title}" was not found, but ${check ?? 'a check'} did not run in full or the target answers differently than before (${probe?.status_code ? `HTTP ${probe.status_code} at ${probe.target}, and ${probe.unknown_page_status ? `HTTP ${probe.unknown_page_status}` : 'no answer'} for a page that does not exist` : 'no answer'}).${signInHint}`;
 }
 

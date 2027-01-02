@@ -4,7 +4,7 @@
 
 ### Before you upgrade from 5.0.0
 
-- The default profile is now `full` instead of `quick-evidence`. It sends about 150 requests instead of about 15 and tests parameters for injection with harmless values. Scripts that should stay as they were must send `"profile": "quick-evidence"`. A saved schedule keeps its profile.
+- The default profile is now `full` instead of `quick-evidence`. Instead of about 15 requests it sends about 65, and 15 to 20 more for each of up to 15 parameters, which it tests for injection with harmless values. Scripts that should stay as they were must send `"profile": "quick-evidence"`. A saved schedule keeps its profile.
 - With `ISHASTRA_REQUIRE_INDEPENDENT_APPROVER=1`, the default of Docker Compose, marking a finding as false positive or accepted risk needs a second person. Scripts that read `updated` from `POST /api/findings/bulk` find the others in `waiting`.
 - Everybody sets up their own second factor under **Settings**. The one that a workspace shared until now opens nothing any more, but the workspace stays protected: approvers and administrators cannot change the scope, decide approvals or manage keys until they have their own. 5.0.0 does not know these second factors: update all servers of one database together, and go back only with the backup.
 - An API key can get a second factor only in its first seven days. Make new keys for people who do these actions with an older one.
@@ -22,6 +22,9 @@
 
 - The check for open admin pages and APIs knows more addresses and also tries those that it finds in pages, scripts and the OpenAPI document. It ignores an API that gives every address the same answer.
 - The redirect check tests the parameters of links on the page, not only the start page.
+- **A fix that only hides a problem no longer gets a proof so easily.** Where a check found a problem, it now also sends other test values, for example a tag without an end, a quote that ends an attribute, a path without `../`, another separator of a shell or another spelling of an address. When a firewall refuses them, or the website still fails on them, the result is **Not decided** and names the reason.
+- A problem that a check cannot decide no longer keeps the fixed problems of the same check without a proof.
+- The injection check also finds SQL injection when the website hides the error of its database, and cross-site scripting in attributes and scripts. The CORS check also finds rules that accept every name that contains the name of the website or ends with it.
 - One person proposes to close a finding without a fix, and an approver who is somebody else confirms it. This also applies to expert reviews.
 - An administrator who switches off their own second factor no longer ends the requirement for all workspaces. It is ended only under **Settings**, **Platform**.
 - With Docker Compose, all scans run in the container `scanner`. It has none of the secrets and cannot reach PostgreSQL, so a hostile site that breaks into a scanner finds neither. Without Docker, `ishastra scanner` starts it as a user of its own, and `preflight` warns when scans still run inside the server.

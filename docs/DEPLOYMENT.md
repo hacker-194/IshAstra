@@ -266,6 +266,12 @@ exit "$(jq -r .exit_code gate.json)"
 2. When the problem is gone, the finding is marked as fixed. **Proof of fix** downloads a signed JSON file.
 3. Send the file to whoever needs it. They check it at `https://<your server>/verify`, without an account. The page also says when the problem has come back since.
 
+**Not decided** means that the check could not test the problem in full. The message names the reason:
+
+- A firewall refuses the test values. It hides the problem from IshAstra too, so let the address of your IshAstra server through for the time of the check.
+- The website still fails on a test value, for example with HTTP 500. Then it does not handle the value cleanly yet. Look in its log for the error.
+- The website answers in another way than before, or the sign-in has expired. Start a new assessment when it is back to normal, with fresh sign-in headers if you used them.
+
 To check it without your server, they need your public key. Publish it, or hand it over with the contract:
 
 ```bash

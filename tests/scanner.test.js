@@ -715,7 +715,7 @@ test('Redirect parameters of links are tested, and looked at again after the lin
   });
   const hidden = await again(site('no links'), redirect.evidence);
   assert.equal(hidden.runs['ishastra-ssrf-oob'].state, 'incomplete', 'the address had a secret that is not stored, so nothing is decided');
-  const known = await again(site('no links'), redirect.evidence.replace(/\?token=\S+/, ''));
+  const known = await again(site('no links'), redirect.evidence.replace(/&token=\S+/, ''));
   assert.ok(known.findings.some((f) => f.title.includes('"url"')));
 });
 

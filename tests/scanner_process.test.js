@@ -105,7 +105,7 @@ test('the server uses only answers of the scanner that have the expected form', 
   const unusable = [
     'text', 'null', '[]', '{}', ' '.repeat(9 * 1024 * 1024),
     { httpProbe: { ...probe, target: 'javascript:alert(1)' } }, { httpProbe: { ...probe, target: 5 } }, { httpProbe: { ...probe, headers: { referrer_policy_value: {} } } },
-    { runs: { 'ishastra-git-exposure': { state: {} } } }, { blocked: [null] }, { blocked: [{ reason: {} }] },
+    { runs: { 'ishastra-git-exposure': { state: {} } } }, ...[5, [null], [{ title: {} }]].map((undecided) => ({ runs: { 'ishastra-git-exposure': { state: 'ok', undecided } } })), { blocked: [null] }, { blocked: [{ reason: {} }] },
     ...[null, { ...finding, title: {} }, { ...finding, title: '' }, { ...finding, severity: 'none' }, { ...finding, check: 'nmap' }, { ...finding, verification: 'human_verified' }].map((bad) => ({ findings: [finding, bad] })),
     { findings: Array(2001).fill(finding) },
   ];

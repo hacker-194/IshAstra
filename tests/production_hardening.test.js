@@ -291,6 +291,18 @@ test('the schedule is off until someone saves it, and a run is recorded when it 
   assert.equal((await run).status, 200);
 });
 
+test('a run by hand can answer as soon as its scans are started', async (t) => {
+  const { api } = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+  const answered = Promise.withResolvers();
+  const target = await startTarget(t, async (_req, res) => { await answered.promise; res.end('slow'); });
+  await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+  await api('POST', '/api/assets', { asset: target.url });
+  const { summary } = (await api('POST', '/api/schedules/run', { async: true })).json;
+  answered.resolve();
+  assert.deepEqual([summary.success_count, summary.results[0].status], [1, 'queued']);
+  assert.equal((await api('GET', `/api/assess/${summary.results[0].job_id}`)).json.trigger, 'scheduled');
+});
+
 test('what a request asks for is applied or refused, never dropped silently', async (t) => {
   const { api } = await boot(t);
   const policy = (await api('POST', '/api/policies', { name: 'P', include: ['app.example.test'] })).json;

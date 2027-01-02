@@ -144,7 +144,7 @@ IshAstra uses Supabase as an ordinary PostgreSQL. It needs the database password
 
 The certificates are in the volume `ishastra_caddy_data`.
 
-If you use another proxy or load balancer, let it terminate TLS and pass requests to `127.0.0.1:3000`. There must be exactly one proxy in front of the application, and it must set `X-Forwarded-For`, because the rate limits are counted per address. [`examples/Caddyfile.production`](../examples/Caddyfile.production) is written for Compose; elsewhere change the upstream to `127.0.0.1:3000`.
+If you use another proxy or load balancer, let it terminate TLS and pass requests to `127.0.0.1:3000`. There must be exactly one proxy in front of the application, and it must set `X-Forwarded-For`, because the rate limits are counted per address. Let it wait at least 10 minutes for an answer (nginx: `proxy_read_timeout 600s;`), or 30 minutes with [external scanners](#external-scanners): the [CI gate](#scans-from-a-ci-pipeline) answers only when the scan is finished. [`examples/Caddyfile.production`](../examples/Caddyfile.production) is written for Compose; elsewhere change the upstream to `127.0.0.1:3000`.
 
 ## Without Docker
 

@@ -688,7 +688,7 @@ async function showSchedule() {
   byId('sched-profile').value = schedule.profile;
   const day = (iso) => formatDate(iso && Date.parse(iso) / 1000);
   const last = schedule.last_summary;
-  setText('sched-times', `Next run: ${day(schedule.next_run_iso)}. Last run: ${day(schedule.last_run_iso)}${last ? `, ${last.success_count} of ${last.target_count} targets assessed` : ''}.`);
+  setText('sched-times', `Next run: ${day(schedule.next_run_iso)}. Last run: ${day(schedule.last_run_iso)}${last ? `, ${last.success_count} of ${last.target_count} scans started` : ''}.`);
 }
 
 on('btn-schedules', 'click', async () => {
@@ -703,10 +703,15 @@ onSubmit('schedule-form', async () => {
 });
 
 on('btn-run-schedule', 'click', async () => {
-  setText('sched-times', 'Scanning. This takes some minutes when there are many targets.');
-  await send('POST', '/api/schedules/run');
-  await showSchedule();
-  await loadView();
+  const { summary } = await send('POST', '/api/schedules/run', { async: true });
+  if (summary.skipped) throw new Error('A scheduled run is in progress. Try again when it has finished.');
+  if (!summary.target_count) throw new Error('Nothing to scan. Add a target that is inside the scope.');
+  const refused = summary.results.find((result) => result.error);
+  const message = `${summary.success_count} of ${summary.target_count} scans started.${refused ? ` ${refused.target}: ${refused.error}` : ''}`;
+  if (!summary.success_count) throw new Error(message);
+  showToast(message, refused ? 'warning' : 'success');
+  closeModal('modal-schedules');
+  await openView('assessments');
 });
 
 

@@ -50,7 +50,7 @@ export function registerScheduleRoutes(app, ctx) {
   });
 
   app.post('/api/schedules/run', requireAuth, requireAdmin, requireMfaIfEnforced, async (req, res) => {
-    const summary = await runScheduledScanJob();
+    const summary = await runScheduledScanJob({ asyncMode: req.body?.async === true });
     await appendAudit({
       event: 'schedule_manual_trigger',
       target_count: summary.target_count,

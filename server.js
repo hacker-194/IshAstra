@@ -1442,7 +1442,7 @@ async function resumeAbandonedJobs({ atStartup = false } = {}) {
 const nextScheduledRun = (from) => (scheduleSettings.enabled ? from + SCHEDULE_SECONDS[scheduleSettings.frequency] : null);
 const isScheduleDue = () => Boolean(scheduleSettings.enabled && scheduleSettings.next_run_at && nowEpoch() >= scheduleSettings.next_run_at);
 
-async function scanScheduledTargets() {
+async function scanScheduledTargets({ asyncMode }) {
   const startedAt = nowEpoch();
   scheduleSettings.last_run_at = startedAt;
   scheduleSettings.next_run_at = nextScheduledRun(startedAt);
@@ -1474,6 +1474,7 @@ async function scanScheduledTargets() {
         profile: scheduleSettings.profile || DEFAULT_PROFILE,
         tenant: adminTenant,
         trigger: 'scheduled',
+        asyncMode,
       });
       return { target, job_id: job.id, status: job.state, findings: job.findings.length };
     } catch (err) {
@@ -1491,10 +1492,10 @@ async function scanScheduledTargets() {
   return scheduleSettings.last_summary;
 }
 
-async function runScheduledScanJob({ onlyIfDue = false } = {}) {
+async function runScheduledScanJob({ onlyIfDue = false, asyncMode = false } = {}) {
   const locked = await withSchedulerLock(async () => {
     await ensureDbHydrated({ checkRevision: true });
-    return onlyIfDue && !isScheduleDue() ? null : scanScheduledTargets();
+    return onlyIfDue && !isScheduleDue() ? null : scanScheduledTargets({ asyncMode });
   });
   if (!locked.acquired) {
     return {

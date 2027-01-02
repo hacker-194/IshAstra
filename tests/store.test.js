@@ -75,6 +75,7 @@ try {
   };
   const { code: mCode, output: mOutput } = await run(['--import', 'tsx/esm', 'scripts/migrate.mjs'], env);
   if (mCode !== 0) { console.error('MIGRATE FAILED:\\n' + mOutput); process.exit(1); }
+  Object.assign(process.env, env);
   ${body}
   process.exit(0);
 } catch (err) {
@@ -154,7 +155,9 @@ console.log(JSON.stringify({ current: await getClusterRevision() }));
     await runScenario('tryClaimQueuedJob', scenario(`
 const { tryClaimQueuedJob } = await import('./src/db/store.ts');
 const { Client } = await import('pg');
-const db = new Client({ connectionString: 'postgres://' + process.env.SQL_USER + ':' + process.env.SQL_PASSWORD + '@' + process.env.SQL_HOST + ':' + process.env.SQL_PORT + '/' + process.env.SQL_DB_NAME });
+const dbUrl = new URL(process.env.ISHASTRA_TEST_DATABASE_URL);
+dbUrl.pathname = '/' + process.env.SQL_DB_NAME;
+const db = new Client({ connectionString: dbUrl.toString() });
 await db.connect();
 await db.query(\`INSERT INTO workspace_records (collection, record_id, data, owner_uid, tenant_id) VALUES ('api_keys', 'key-1', $1, NULL, 'default')\`, [{ name: 'k', secret_hash: 'x', active: true }]);
 console.log(JSON.stringify({ notQueued: await tryClaimQueuedJob('key-1') }));

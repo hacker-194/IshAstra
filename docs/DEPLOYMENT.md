@@ -77,12 +77,12 @@ Each value is clamped to a safe range, so a mistaken setting can never remove th
 
 ### Published image
 
-`ghcr.io/hacker-194/ishastra-server` saves you the build. The Release workflow publishes it after it has started the image, scanned with it and found no critical weakness that has a fix. The version `edge` is for trying out the newest code. Each release has its number, for example `:5.1.0`; use a number on a real server. If the download is refused, no image is published for that version: build it yourself with `docker compose up -d --build`.
+`ghcr.io/hacker-194/ishastra-server` saves you the build. The Release workflow publishes it after it has started the image, scanned with it and found no critical weakness that has a fix. The version `edge` is for trying out the newest code. Each release has its number, for example `:1.0.0`; use a number on a real server. If the download is refused, no image is published for that version: build it yourself with `docker compose up -d --build`.
 
 It contains `nuclei`, but not `nmap`, `nikto` and `sqlmap`: their licenses limit passing them on. To use those, [build the image yourself](#external-scanners).
 
 1. Copy the project folder to the server and create `.env` as described under [Settings](#settings).
-2. Set `ISHASTRA_IMAGE=ghcr.io/hacker-194/ishastra-server:5.1.0` in `.env`.
+2. Set `ISHASTRA_IMAGE=ghcr.io/hacker-194/ishastra-server:1.0.0` in `.env`.
 3. Download and start it:
 
    ```bash

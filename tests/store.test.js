@@ -73,7 +73,7 @@ try {
     SQL_USER: decodeURIComponent(url.username),
     SQL_PASSWORD: decodeURIComponent(url.password),
   };
-  const { code: mCode, output: mOutput } = await run(['--import', 'tsx/esm', '../scripts/migrate.mjs'], env);
+  const { code: mCode, output: mOutput } = await run(['--import', 'tsx/esm', 'scripts/migrate.mjs'], env);
   if (mCode !== 0) { console.error('MIGRATE FAILED:\\n' + mOutput); process.exit(1); }
   ${body}
   process.exit(0);

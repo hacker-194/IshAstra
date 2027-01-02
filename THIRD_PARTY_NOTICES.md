@@ -18,7 +18,7 @@ CI (`.github/workflows/security.yml`) blocks pull requests that add listed copyl
 
 ## Container image
 
-The production `Dockerfile` is built on `node:22-alpine`. Alpine Linux base packages and musl libc are governed by their respective upstream open-source licenses inside `/lib/apk/db/installed` and Alpine repositories.
+The production `Dockerfile` is built on `node:24-alpine`. Alpine Linux base packages and musl libc are governed by their respective upstream open-source licenses inside `/lib/apk/db/installed` and Alpine repositories.
 
 The published image also contains `nuclei` with its templates. An image that you build with `ISHASTRA_EXTERNAL_SCANNERS=1` contains all of these programs, unchanged, installed by `scripts/install-scanners.sh`. IshAstra starts them as separate programs. The licenses of `nmap`, `nikto` and `sqlmap` limit how they may be passed on with another product. Read them before you pass such an image on or offer it as a service.
 

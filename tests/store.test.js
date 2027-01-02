@@ -55,6 +55,7 @@ describe('DB store (PostgreSQL)', { skip: !databaseUrl }, async () => {
   const scenario = (body) => {
     const name = scratchName();
     return `
+import assert from 'node:assert/strict';
 import { Client } from 'pg';
 import { execFile } from 'node:child_process';
 const run = (args, env) => new Promise((resolve) => {
@@ -74,17 +75,17 @@ try {
     SQL_PASSWORD: decodeURIComponent(url.password),
   };
   const { code: mCode, output: mOutput } = await run(['--import', 'tsx/esm', 'scripts/migrate.mjs'], env);
-  if (mCode !== 0) { console.error('MIGRATE FAILED:\\n' + mOutput); process.exit(1); }
+  if (mCode !== 0) throw new Error('MIGRATE FAILED:\\n' + mOutput);
   Object.assign(process.env, env);
   ${body}
-  process.exit(0);
 } catch (err) {
   console.error('SCENARIO FAILED: ' + (err && err.stack ? err.stack : String(err)));
-  process.exit(1);
+  process.exitCode = 1;
 } finally {
-  try { await admin.query('DROP DATABASE IF EXISTS ' + dbName + ' WITH (FORCE)'); } catch {}
+  await admin.query('DROP DATABASE IF EXISTS ' + dbName + ' WITH (FORCE)');
   await admin.end();
 }
+process.exit();
 `;
   };
 
@@ -96,9 +97,11 @@ try {
   it('upsertUser and deleteUsers round-trip', async () => {
     await runScenario('upsertUser/deleteUsers', scenario(`
 const { upsertUser, deleteUsers } = await import('./src/db/store.ts');
+const { pool } = await import('./src/db/index.ts');
 const row = await upsertUser('uid-1', 'alice@example.com', 'Alice');
-console.log(JSON.stringify({ uid: row.uid, email: row.email, displayName: row.displayName }));
+assert.deepEqual([row.uid, row.email, row.displayName], ['uid-1', 'alice@example.com', 'Alice']);
 await deleteUsers(['alice@example.com']);
+assert.equal((await pool.query('SELECT uid FROM users')).rowCount, 0);
 `));
   });
 
@@ -107,63 +110,49 @@ await deleteUsers(['alice@example.com']);
 const { saveState, getAllState } = await import('./src/db/store.ts');
 await saveState('k1', { n: 1, s: 'x' });
 await saveState('k2', 'plain');
-const all = await getAllState();
-console.log(JSON.stringify({ k1n: all.k1.n, k1s: all.k1.s, k2: all.k2 }));
+const { k1, k2 } = await getAllState();
+assert.deepEqual([k1, k2], [{ n: 1, s: 'x' }, 'plain']);
 `));
   });
 
   it('upsertRecord, loadAllRecords, deleteRecord, clearCollection round-trip', async () => {
     await runScenario('records round-trip', scenario(`
 const { upsertRecord, loadAllRecords, deleteRecord, clearCollection } = await import('./src/db/store.ts');
-await upsertRecord('recipes', 'r1', { title: 'Soup', servings: 4 });
-await upsertRecord('recipes', 'r2', { title: 'Stew', servings: 2 });
-let all = await loadAllRecords();
-let recipes = all.filter((r) => r.collection === 'recipes');
-console.log(JSON.stringify({ count: recipes.length }));
+const recipes = async () => (await loadAllRecords()).filter((r) => r.collection === 'recipes').map((r) => [r.recordId, r.data.title]);
+await upsertRecord('recipes', 'r1', { title: 'Soup' });
+await upsertRecord('recipes', 'r2', { title: 'Stew' });
+assert.deepEqual(await recipes(), [['r1', 'Soup'], ['r2', 'Stew']]);
 await deleteRecord('recipes', 'r1');
-all = await loadAllRecords();
-recipes = all.filter((r) => r.collection === 'recipes');
-console.log(JSON.stringify({ afterDelete: recipes.length, last: recipes[0] ? recipes[0].recordId : null }));
+assert.deepEqual(await recipes(), [['r2', 'Stew']]);
 await clearCollection('recipes');
-all = await loadAllRecords();
-console.log(JSON.stringify({ afterClear: all.filter((r) => r.collection === 'recipes').length }));
+assert.deepEqual(await recipes(), []);
 `));
   });
 
   it('loadRevokedPermits and saveRevokedPermit round-trip', async () => {
     await runScenario('revoked permits', scenario(`
 const { loadRevokedPermits, saveRevokedPermit } = await import('./src/db/store.ts');
-console.log(JSON.stringify({ initial: (await loadRevokedPermits()).length }));
+assert.deepEqual(await loadRevokedPermits(), []);
 await saveRevokedPermit('permit-1', 'uid-1');
-console.log(JSON.stringify({ afterSave: (await loadRevokedPermits()).length }));
 await saveRevokedPermit('permit-1', 'uid-1');
-console.log(JSON.stringify({ afterDup: (await loadRevokedPermits()).length }));
+assert.deepEqual(await loadRevokedPermits(), ['permit-1']);
 `));
   });
 
   it('getClusterRevision and bumpClusterRevision round-trip', async () => {
     await runScenario('cluster revision', scenario(`
 const { getClusterRevision, bumpClusterRevision } = await import('./src/db/store.ts');
-console.log(JSON.stringify({ initial: await getClusterRevision() }));
-console.log(JSON.stringify({ first: await bumpClusterRevision() }));
-console.log(JSON.stringify({ second: await bumpClusterRevision() }));
-console.log(JSON.stringify({ current: await getClusterRevision() }));
+assert.deepEqual([await getClusterRevision(), await bumpClusterRevision(), await bumpClusterRevision(), await getClusterRevision()], [0, 1, 2, 2]);
 `));
   });
 
-  it('tryClaimQueuedJob only claims queued records', async () => {
+  it('tryClaimQueuedJob gives a queued job to one server only', async () => {
     await runScenario('tryClaimQueuedJob', scenario(`
-const { tryClaimQueuedJob } = await import('./src/db/store.ts');
-const { Client } = await import('pg');
-const dbUrl = new URL(process.env.ISHASTRA_TEST_DATABASE_URL);
-dbUrl.pathname = '/' + process.env.SQL_DB_NAME;
-const db = new Client({ connectionString: dbUrl.toString() });
-await db.connect();
-await db.query(\`INSERT INTO workspace_records (collection, record_id, data, owner_uid, tenant_id) VALUES ('api_keys', 'key-1', $1, NULL, 'default')\`, [{ name: 'k', secret_hash: 'x', active: true }]);
-console.log(JSON.stringify({ notQueued: await tryClaimQueuedJob('key-1') }));
-await db.query(\`UPDATE workspace_records SET data = jsonb_set(data, '{state}', '"queued"') WHERE collection = 'api_keys' AND record_id = 'key-1'\`);
-console.log(JSON.stringify({ queued: await tryClaimQueuedJob('key-1') }));
-await db.end();
+const { tryClaimQueuedJob, upsertRecord } = await import('./src/db/store.ts');
+await upsertRecord('jobs', 'job-1', { state: 'done' });
+assert.equal(await tryClaimQueuedJob('job-1'), false);
+await upsertRecord('jobs', 'job-1', { state: 'queued' });
+assert.deepEqual([await tryClaimQueuedJob('job-1'), await tryClaimQueuedJob('job-1')], [true, false]);
 `));
   });
 });

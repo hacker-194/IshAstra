@@ -29,9 +29,9 @@ function shop({ mayRead = () => true, denied = () => [403, 'Forbidden', 'text/pl
   };
 }
 
-async function compare(app, { headers = ALICE, secondHeaders = BOB, revisit = [] } = {}) {
+async function compare(app, { headers = ALICE, secondHeaders = BOB, revisit = [], target = 'https://shop.example.com/' } = {}) {
   const asked = [];
-  const { runs, findings } = await runAdapterScan('full', 'https://shop.example.com/', ['ishastra-account-access'], ADAPTER_LIST, {
+  const { runs, findings } = await runAdapterScan('full', target, ['ishastra-account-access'], ADAPTER_LIST, {
     dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
     headers,
     secondHeaders,
@@ -73,6 +73,40 @@ test('Accounts that are kept apart, and data meant for both, give no alarm', asy
     assert.equal(run.state, state, `${name}: ${run.detail}`);
   }
   assert.match((await compare(shop({ listed: () => ['17', '18'] }))).run.detail, /nothing to compare/);
+});
+
+test('A record that is a sibling of the list address (/orders/all then /orders/{id}) is compared', async () => {
+  // crAPI-style: the list lives at /orders/all, each record at its sibling /orders/{id}, and the server forgets to check the owner.
+  const OWNER = { 17: 'alice', 18: 'bob' };
+  const app = (pathname, cookie) => {
+    const user = /sid=(alice|bob)\b/.exec(cookie)?.[1];
+    if (!user) return [401, '{"error":"login required"}', 'application/json'];
+    if (pathname === '/') return [200, html(user, '<script>fetch("/orders/all")</script>')[1], 'text/html'];
+    if (pathname === '/orders/all') return json({ orders: Object.keys(OWNER).filter((id) => OWNER[id] === user).map((id) => ({ id: Number(id) })) });
+    const id = /^\/orders\/(\d+)$/.exec(pathname)?.[1];
+    if (id && OWNER[id]) return json({ id: Number(id), note: `Chair for ${OWNER[id]}, Lalitpur`, seen: Date.now() });
+    return [404, '{}', 'application/json'];
+  };
+  const { run, titles } = await compare(app);
+  assert.equal(run.state, 'ok', run.detail);
+  assert.deepEqual(titles, ["One Account Can Read Another Account's Data (/orders/{id})"]);
+});
+
+test('A leak is found when the target is a JSON list that already shows the full records', async () => {
+  // crAPI-style: the assessment points straight at /orders/all, which returns full records; the record's own data must not count as boilerplate.
+  const OWNER = { 17: 'alice', 18: 'bob' };
+  const record = (id) => ({ id: Number(id), note: `Chair for ${OWNER[id]}, Lalitpur`, owner: OWNER[id], at: Date.now() });
+  const app = (pathname, cookie) => {
+    const user = /sid=(alice|bob)\b/.exec(cookie)?.[1];
+    if (!user) return [401, '{"error":"login required"}', 'application/json'];
+    if (pathname === '/orders/all') return json({ orders: Object.keys(OWNER).filter((id) => OWNER[id] === user).map((id) => record(id)) });
+    const id = /^\/orders\/(\d+)$/.exec(pathname)?.[1];
+    if (id && OWNER[id]) return json(record(id));                 // no owner check on the single record = the leak
+    return [404, '{}', 'application/json'];
+  };
+  const { run, titles } = await compare(app, { target: 'https://shop.example.com/orders/all' });
+  assert.equal(run.state, 'ok', run.detail);
+  assert.deepEqual(titles, ["One Account Can Read Another Account's Data (/orders/{id})"]);
 });
 
 test('Without two working sign-ins the check does not count as done', async () => {

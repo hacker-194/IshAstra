@@ -252,6 +252,29 @@ test('Active probe discovers parameters referenced only in inline scripts / endp
   assert.ok(findings.some((f) => f.cwe === 'CWE-89' && f.title.includes('category')), 'SQLi found on a param only present in inline script');
 });
 
+test('Active probe submits a GET form with its other fields and button, so a single-field injection runs', async () => {
+  // DVWA-style: the handler runs only when the submit button is sent, and only the "id" field is injectable.
+  const fetchFn = site('<form action="/find" method="get"><input name="id"><input type="submit" name="go" value="go"></form>', (u) => {
+    if (!u.searchParams.has('go')) return text('fill the form');
+    return (u.searchParams.get('id') ?? '').includes("'")
+      ? new Response('You have an error in your SQL syntax', { status: 500, headers: { 'content-type': 'text/html' } })
+      : text('ok');
+  });
+  const { runs, findings } = await runProbe(fetchFn);
+  assert.equal(runs['ishastra-active-probe'].state, 'ok', runs['ishastra-active-probe'].detail);
+  assert.deepEqual(findings.map((f) => f.cwe), ['CWE-89']);
+  assert.match(runs['ishastra-active-probe'].detail, /^Probed 1 parameter/, 'the submit button is not probed as a field');
+});
+
+test('Active probe never submits a GET form that could change data', async () => {
+  const sent = [];
+  const form = '<form action="/account" method="get"><input type="password" name="pw"><input type="submit" name="Change" value="Change"></form>';
+  const { runs } = await runProbe(site(form, (u) => { sent.push(u.pathname); return text('ok'); }));
+  assert.equal(runs['ishastra-active-probe'].state, 'ok');
+  assert.match(runs['ishastra-active-probe'].detail, /No injectable query parameters/);
+  assert.ok(!sent.includes('/account'), 'the password-change form was never sent');
+});
+
 test('Active probe detects LDAP injection and CRLF response-header injection', async () => {
   const fetchFn = async (url) => {
     const u = new URL(url);

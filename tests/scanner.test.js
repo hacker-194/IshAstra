@@ -354,6 +354,21 @@ test('HTTP header probe follows HTTP to HTTPS redirect before scoring headers', 
   assert.equal(probe.target, 'https://example.com/');
 });
 
+test('Crawler reads robots.txt and flags a serve-index listing that nothing links to', async () => {
+  const { fetchFn } = mockFetch({
+    '/': { body: '<html><body>home, no links here</body></html>', headers: { 'content-type': 'text/html' } },
+    '/robots.txt': { body: 'User-agent: *\nDisallow: /ftp/\nDisallow: /uploads\n', headers: { 'content-type': 'text/plain' } },
+    // Node "serve-index" (common on Express apps) titles the page differently from Apache/nginx "Index of /".
+    '/ftp/': { body: '<!doctype html><html><head><title>listing directory /ftp</title></head><body><ul id="files"></ul></body></html>', headers: { 'content-type': 'text/html' } },
+    '/uploads': { body: '<html><body>an ordinary page</body></html>', headers: { 'content-type': 'text/html' } },
+  });
+  const result = await runAdapterScan('web-crawl', 'https://example.com/', ['ishastra-crawl'], ADAPTER_LIST, { dnsLookup: PUBLIC_DNS, fetch: fetchFn });
+  assert.equal(result.runs['ishastra-crawl'].state, 'ok', result.runs['ishastra-crawl'].detail);
+  const listing = result.findings.find((f) => f.title.includes('Directory Listing'));
+  assert.ok(listing && listing.evidence.includes('/ftp'), 'the serve-index /ftp folder named in robots.txt is found');
+  assert.ok(!result.findings.some((f) => f.title.includes('Directory Listing') && f.evidence.includes('/uploads')), 'an ordinary page from robots.txt is not called a listing');
+});
+
 test('Live crawler flags server banner and directory listing', async () => {
   const { fetchFn } = mockFetch({
     '/': {

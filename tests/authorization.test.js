@@ -293,7 +293,7 @@ test('every route needs a key, and a read-only key changes nothing', async (t) =
 
 test('a private address cannot be saved in a scope that will never let it be scanned', async (t) => {
   const { api } = await boot(t);
-  for (const host of ['10.0.0.5', '192.168.1.1', 'localhost', '*.corp.internal', '[::1]']) {
+  for (const host of ['10.0.0.5', '192.168.1.1', 'localhost', '*.corp.internal', '[::1]', '10.1', '0177.0.0.1', '0x7f.1', '169.254.43518']) {
     const { status, json } = await api('POST', '/api/scope', { include: ['app.example.com', host] });
     assert.deepEqual([status, /private address/.test(json.detail)], [400, true], host);
   }

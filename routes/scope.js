@@ -1,4 +1,4 @@
-import { checkScopeGate, isLoopbackAllowed, normalizeCidr, readHostPatterns, readTarget } from '../lib/scope_gate.js';
+import { checkScopeGate, isLoopbackAllowed, normalizeCidr, normalizeHostPattern, readHostPatterns, readTarget } from '../lib/scope_gate.js';
 import { cidrOverlapsPrivate, isPrivateOrBlockedHost } from '../lib/ssrf_guard.js';
 import { PERMISSIONS } from '../lib/permissions.js';
 import { readPorts, readExpiry } from '../lib/request_fields.js';
@@ -53,7 +53,7 @@ export function registerScopeRoutes(app, ctx) {
     const internal = include.find((pattern) => {
       const cidr = normalizeCidr(pattern);
       if (cidr) return cidrOverlapsPrivate(cidr);
-      const host = pattern.replace(/^\*\./, '');
+      const host = normalizeHostPattern(pattern).replace(/^\*\./, '');
       return isPrivateOrBlockedHost(host, { allowLoopback: isLoopbackAllowed(host) });
     });
     if (internal) {

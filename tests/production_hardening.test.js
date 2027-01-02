@@ -14,7 +14,7 @@ async function addWorkspace(api, tenantId) {
 }
 
 test('viewer keys cannot change anything on any route', async (t) => {
-  const { api, createKey } = await boot(t, { ISHASTRA_ENTERPRISE: '1' });
+  const { api, createKey } = await boot(t);
   const { key } = await createKey('viewer');
   const sources = ['server.js', ...readdirSync('routes').map((file) => `routes/${file}`), 'ee/routes.js'];
   const writeRoutes = sources.flatMap((file) =>
@@ -137,7 +137,7 @@ test('a key for an unknown workspace is refused, not issued for the admin worksp
 });
 
 test('reports and schedules do not reveal another workspace', async (t) => {
-  const { api } = await boot(t, { ISHASTRA_ENTERPRISE: '1' });
+  const { api } = await boot(t);
   const acme = await addWorkspace(api, 'acme');
   await api('POST', '/api/scope', { include: ['admin-only.example.test'], allowed_ports: [443] });
   await api('POST', '/api/assets', { asset: 'https://admin-only.example.test/' });
@@ -265,7 +265,7 @@ test('a finished assessment cannot be cancelled', async (t) => {
 });
 
 test('no permit verifies after a workspace reset, revoked or not', async (t) => {
-  const { api } = await boot(t, { ISHASTRA_ENTERPRISE: '1' });
+  const { api } = await boot(t);
   await api('POST', '/api/scope', { include: ['app.example.test'] });
   const issue = async () => (await api('POST', '/api/permits', { tester_name: 'Tess', hosts: ['app.example.test'], emergency_contact: 'soc@example.test' })).json;
   const [revoked, live] = [await issue(), await issue()];
@@ -292,7 +292,7 @@ test('the schedule is off until someone saves it, and a run is recorded when it 
 });
 
 test('what a request asks for is applied or refused, never dropped silently', async (t) => {
-  const { api } = await boot(t, { ISHASTRA_ENTERPRISE: '1' });
+  const { api } = await boot(t);
   const policy = (await api('POST', '/api/policies', { name: 'P', include: ['app.example.test'] })).json;
   const config = { exclude: ['admin.example.test'] };
   for (const [method, path] of [['POST', '/api/policies'], ['PATCH', `/api/policies/${policy.policy_id}`]]) {

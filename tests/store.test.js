@@ -14,17 +14,6 @@ const runNode = (script, extraEnv) => new Promise((resolve) => {
   );
 });
 
-function sqlEnv(dbName) {
-  const url = new URL(databaseUrl);
-  return {
-    SQL_HOST: url.hostname,
-    SQL_PORT: url.port || '5432',
-    SQL_DB_NAME: dbName,
-    SQL_USER: decodeURIComponent(url.username),
-    SQL_PASSWORD: decodeURIComponent(url.password),
-  };
-}
-
 const scratchName = () => `ishastra_store_test_${randomBytes(4).toString('hex')}`;
 
 // ---------------------------------------------------------------------------
@@ -169,7 +158,7 @@ const db = new Client({ connectionString: 'postgres://' + process.env.SQL_USER +
 await db.connect();
 await db.query(\`INSERT INTO workspace_records (collection, record_id, data, owner_uid, tenant_id) VALUES ('api_keys', 'key-1', $1, NULL, 'default')\`, [{ name: 'k', secret_hash: 'x', active: true }]);
 console.log(JSON.stringify({ notQueued: await tryClaimQueuedJob('key-1') }));
-await db.query(\`UPDATE workspace_records SET data = jsonb_set(data, '{state}', '\"queued\"') WHERE collection = 'api_keys' AND record_id = 'key-1'\`);
+await db.query(\`UPDATE workspace_records SET data = jsonb_set(data, '{state}', '"queued"') WHERE collection = 'api_keys' AND record_id = 'key-1'\`);
 console.log(JSON.stringify({ queued: await tryClaimQueuedJob('key-1') }));
 await db.end();
 `));

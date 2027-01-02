@@ -6,7 +6,7 @@ import { json } from 'node:stream/consumers';
 import test from 'node:test';
 import tls from 'node:tls';
 
-import { createErrorMonitor } from '../lib/error_monitor.js';
+import { buildScanAlert, createErrorMonitor } from '../lib/error_monitor.js';
 import { checkFirebaseDomainConfig, isEmailAllowedByPolicy, parseCsvList } from '../lib/auth_guard.js';
 import {
   APPROVAL_STATUSES,
@@ -98,6 +98,36 @@ test('an error alert goes to the address that was checked, and to no other', asy
   t.after(() => tls.setDefaultCACertificates(trusted));
   tls.setDefaultCACertificates([certificate.cert]);
   assert.deepEqual(await send(secureUrl), { sent: true }, 'the certificate is checked for the name, not for the address');
+});
+
+test('buildScanAlert warns only when a scheduled scan finds something, and not the same thing twice', () => {
+  const summary = { results: [
+    { target: 'https://shop.example.test/', findings: 2 },
+    { target: 'https://api.example.test/', findings: 1 },
+    { target: 'https://clean.example.test/', findings: 0 },
+  ] };
+  const first = buildScanAlert(summary, undefined);
+  assert.equal(first.total, 3, 'it sums the findings across targets');
+  assert.ok(first.event, 'the first run that finds something alerts');
+  assert.equal(first.event.kind, 'scheduled_scan');
+  assert.match(first.event.text, /scheduled scan/i);
+  assert.match(first.event.text, /3 problem/);
+  assert.match(first.event.text, /2 target/, 'it counts only the targets that had findings');
+
+  assert.equal(buildScanAlert(summary, 3).event, null, 'the same count as last time does not alert again');
+  assert.equal(buildScanAlert({ results: [{ target: 'x', findings: 0 }] }, 3).event, null, 'no findings, no alert');
+  assert.ok(buildScanAlert({ results: [{ target: 'x', findings: 5 }] }, 3).event, 'a changed count alerts');
+});
+
+test('a scheduled-scan alert carries its own wording to the webhook, not the error wording', async (t) => {
+  const received = [];
+  const { port } = await startTarget(t, async (req, res) => { received.push(await json(req)); res.writeHead(200).end(); });
+  const dnsLookup = async () => [{ address: '127.0.0.1', family: 4 }];
+  const monitor = createErrorMonitor({ webhookUrl: `http://hooks.example.test:${port}/scan`, destinationOptions: { allowLoopback: true, dnsLookup } });
+  const { event } = buildScanAlert({ results: [{ target: 'https://shop.example.test/', findings: 2 }] }, undefined);
+  assert.deepEqual(await monitor.notifyWebhook(event), { sent: true });
+  assert.match(received[0].text, /scheduled scan/i, 'the webhook shows the scan wording');
+  assert.equal(received[0].event.kind, 'scheduled_scan');
 });
 
 test('auth_guard enforces production allowlists and checks Firebase domain configuration', () => {

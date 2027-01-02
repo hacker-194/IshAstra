@@ -25,7 +25,7 @@ import {
 } from './lib/findings.js';
 import { pauseBudgetMs, validateExternalUrl } from './lib/ssrf_guard.js';
 import { readSignIns } from './lib/request_fields.js';
-import { createErrorMonitor } from './lib/error_monitor.js';
+import { buildScanAlert, createErrorMonitor } from './lib/error_monitor.js';
 import { accessLogMiddleware, createLogger, installConsoleLogger, logSettings } from './lib/logger.js';
 import { createMetrics, metricsToken } from './lib/metrics.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
@@ -1490,6 +1490,14 @@ async function scanScheduledTargets({ asyncMode }) {
     success_count: results.filter((r) => !r.error).length,
     results,
   };
+  // Tell a person: a scheduled scan that finds something (new, or a changed count) alerts the ops webhook.
+  const { total, event } = buildScanAlert(scheduleSettings.last_summary, scheduleSettings.last_alert_total);
+  scheduleSettings.last_alert_total = total;
+  if (event) {
+    const outcome = await errorMonitor.notifyWebhook(event);
+    scheduleSettings.last_summary.alert = { at: startedAt, total, delivered: Boolean(outcome.sent), reason: outcome.reason || null };
+    if (!outcome.sent) console.warn(`[Alerts] scheduled-scan alert not delivered: ${JSON.stringify(outcome.reason)}`);
+  }
   await commitWorkspaceChanges();
   return scheduleSettings.last_summary;
 }

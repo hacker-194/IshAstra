@@ -291,6 +291,23 @@ test('the schedule is off until someone saves it, and a run is recorded when it 
   assert.equal((await run).status, 200);
 });
 
+test('a scheduled scan that finds something records an alert for the ops webhook', async (t) => {
+  const { api } = await boot(t, {
+    ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1',
+    ISHASTRA_ERROR_WEBHOOK_URL: 'https://hooks.example.test/scan',
+    ISHASTRA_WEBHOOK_ALLOWLIST: 'hooks.example.test',
+  });
+  const target = await startTarget(t, (_req, res) => res.end('<html>hello</html>'));
+  await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+  await api('POST', '/api/assets', { asset: target.url });
+  const { summary } = (await api('POST', '/api/schedules/run')).json;
+  assert.ok(summary.alert, 'a scan that finds something records an alert');
+  assert.ok(summary.alert.total > 0, 'the alert counts the findings it saw');
+  // The made-up webhook host does not resolve, so delivery fails — but the attempt proves the scan tried to tell someone.
+  assert.equal(summary.alert.delivered, false);
+  assert.match(summary.alert.reason, /DNS|lookup|resolve|Blocked/i, 'it tried to reach the configured webhook');
+});
+
 test('a run by hand can answer as soon as its scans are started', async (t) => {
   const { api } = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
   const answered = Promise.withResolvers();

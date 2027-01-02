@@ -186,6 +186,7 @@ node bin/ishastra.mjs <command>
 | Command | Use |
 |---|---|
 | `start` | Start the IshAstra server (PORT defaults to 3000) |
+| `scanner` | Start the scanner apart from the server, see [Without Docker](docs/DEPLOYMENT.md#without-docker) |
 | `preflight` | Check secrets, scope config, Firebase config and PostgreSQL schema |
 | `verify-bundle <file-or-token>` | Check a proof of fix, evidence bundle or control bundle offline |
 | `version` (`--version`, `-v`) | Print the version |

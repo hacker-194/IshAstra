@@ -224,6 +224,7 @@ services:
     # Dependabot cannot update this line: use the digest of the service postgres.
     image: postgres:${BACKUP_POSTGRES_VERSION:-16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93}${BACKUP_POSTGRES_VERSION:+-alpine}
     profiles: ["backup"]
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -240,6 +241,8 @@ services:
       - ishastra-net
     working_dir: /backups
     entrypoint: ["bash", "/scripts/backup-db.sh"]
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   ishastra-pgdata:

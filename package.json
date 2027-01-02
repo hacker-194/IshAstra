@@ -43,10 +43,12 @@
     "server.js",
     "scope.example.json",
     "firebase-config.json",
+    "CHANGELOG.md",
     "LICENSE",
     "NOTICE",
     "README.md",
-    "SECURITY.md"
+    "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "node": ">=22"

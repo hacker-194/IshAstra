@@ -51,7 +51,7 @@ ISHASTRA_API_KEY=<your-least-privilege-key> \
 
 | Tool | IshAstra endpoint | Notes |
 |------|-------------------|-------|
-| `run_assessment` | `POST /api/assess` | `target` required; `profile` defaults to `full`; scope-gated server-side |
+| `run_assessment` | `POST /api/assess` | `target` required; `profile` defaults to `full`; scope-gated server-side. It answers after the scan, or at once with `async: true` |
 | `get_assessment` | `GET /api/assess/:job_id` | one job |
 | `get_assessment_sarif` | `GET /api/assess/:job_id/sarif` | findings as SARIF |
 | `get_assessment_report` | `GET /api/assess/:job_id/report` | actionable remediation report (signed) |
@@ -60,6 +60,8 @@ ISHASTRA_API_KEY=<your-least-privilege-key> \
 | `check_scope` | `POST /api/scope/check` | is a target in scope? validates only, runs nothing |
 | `list_policies` | `GET /api/policies` | assessment policies in the workspace |
 | `get_policy` | `GET /api/policies/:policy_id` | one policy |
+
+A scan can take several minutes, and many clients wait only one minute for a tool. Ask your agent to use `async: true`; it then gets the result with `get_assessment`.
 
 All tools are read-only except `run_assessment` (which is itself scope- and permission-gated). There is no scope/policy **write** tool and no arbitrary-command tool, by design.
 

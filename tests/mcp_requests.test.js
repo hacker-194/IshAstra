@@ -47,6 +47,15 @@ test('every call carries the Authorization header and surfaces authz denials (no
   assert.equal(out.status, 403);
 });
 
+test('a call without an answer says why, and that a started assessment goes on', async () => {
+  const cfg = { baseUrl: 'http://127.0.0.1:3000', apiKey: 'k' };
+  const unanswered = (fetchImpl) => assert.rejects(callIshastra(cfg, 'run_assessment', { target: 'https://x' }, fetchImpl),
+    /http:\/\/127\.0\.0\.1:3000 \(UND_ERR_HEADERS_TIMEOUT\).*list_assessments/);
+  const late = async () => { throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_HEADERS_TIMEOUT' } }); };
+  await unanswered(late);
+  await unanswered(async () => ({ ok: true, status: 200, text: late }));
+});
+
 test('createCallGuard stops a runaway session: total cap and loop guard', () => {
   const total = createCallGuard({ ISHASTRA_MCP_MAX_CALLS: '3', ISHASTRA_MCP_MAX_REPEAT: '100' });
   total('a', {}); total('b', {}); total('c', {});

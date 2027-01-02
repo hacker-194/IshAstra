@@ -49,8 +49,13 @@ h4 {
 
 code {
   font-family: var(--font-mono);
-  font-size: 0.875em;
+  font-size: max(var(--text-xs), 0.875em);
   color: var(--text-primary);
+}
+
+summary {
+  cursor: pointer;
+  padding-block: 2px;
 }
 
 .skip-link {
@@ -257,6 +262,7 @@ code {
   background-repeat: no-repeat;
   background-position: right 10px center;
   padding-right: 2.25rem;
+  text-overflow: ellipsis;
 }
 
 .textarea {
@@ -956,7 +962,6 @@ body[data-access="out"] main { overflow: clip; }
   padding: var(--space-3);
   font-size: var(--text-sm);
   color: var(--text-secondary);
-  cursor: pointer;
 }
 
 #sign-in-key > summary { list-style: none; border-radius: var(--radius-md); }
@@ -1327,6 +1332,8 @@ body[data-access="out"] main { overflow: clip; }
   flex-wrap: wrap;
 }
 
+.inline-actions + .form-group { margin-top: var(--space-4); }
+
 .cell-actions .btn { margin: 2px 4px 2px 0; }
 
 .form-grid-auto {
@@ -1389,6 +1396,7 @@ body[data-access="out"] main { overflow: clip; }
 
   .icon-btn, .modal-close, .toast-close { width: 44px; height: 44px; }
   .btn, .nav-item, .check-label, .brand-link, .skip-link { min-height: 44px; }
+  summary { padding-block: 12px; }
   .input, .select, .textarea { min-height: 44px; font-size: 1rem; }
 
   .page-header { padding: var(--space-4); }

@@ -233,7 +233,7 @@ const VIEWS = {
       fillTable('findings-rows', items, (f) => html`
         <tr>
           <td><input type="checkbox" value="${f.fingerprint}" aria-label="Select ${f.title}"></td>
-          <td class="cell-wrap">${f.title}<div class="cell-note">${[f.cwe, f.category].filter(Boolean).join(' · ')}</div>${f.remediation ? html`<details class="finding-fix"><summary>How to fix</summary><p>${f.remediation}</p></details>` : ''}</td>
+          <td class="cell-wrap">${f.title}<div class="cell-note">${[f.cwe, f.category].filter(Boolean).join(' · ')}</div>${f.remediation ? html`<details><summary>How to fix</summary><p>${f.remediation}</p></details>` : ''}</td>
           <td>${severityBadge(f.severity)}</td>
           <td>${text(f.status)}${fixNote(f)}</td>
           <td class="cell-wrap">${f.asset}</td>

@@ -377,12 +377,13 @@
               <div class="form-group">
                 <label for="scope-include" class="form-label required">Authorized hosts</label>
                 <textarea class="textarea" id="scope-include" rows="4" required aria-describedby="scope-include-hint"></textarea>
-                <p class="form-hint" id="scope-include-hint">One host name, IP address or *.domain per line</p>
+                <p class="form-hint" id="scope-include-hint">One per line: a host name, an IP address, a range such as 198.51.100.0/24, or *.domain for every name below a domain, without the domain itself</p>
               </div>
               <div class="form-row">
                 <div class="form-group">
                   <label for="scope-exclude" class="form-label">Excluded hosts</label>
-                  <textarea class="textarea" id="scope-exclude" rows="3"></textarea>
+                  <textarea class="textarea" id="scope-exclude" rows="3" aria-describedby="scope-exclude-hint"></textarea>
+                  <p class="form-hint" id="scope-exclude-hint">Never scanned. A name excludes only itself; add *.name for every name below it.</p>
                 </div>
                 <div class="form-group">
                   <label for="scope-ports" class="form-label">Allowed ports</label>
@@ -1133,12 +1134,13 @@
         <div class="form-group">
           <label for="policy-include" class="form-label required">Hosts</label>
           <textarea class="textarea textarea-mono" id="policy-include" rows="3" required aria-describedby="policy-include-hint"></textarea>
-          <p class="form-hint" id="policy-include-hint">One host name, IP address or *.domain per line. The workspace scope still applies.</p>
+          <p class="form-hint" id="policy-include-hint">One host name, IP address, range or *.domain per line. The workspace scope still applies.</p>
         </div>
         <div class="form-row">
           <div class="form-group">
             <label for="policy-exclude" class="form-label">Excluded hosts</label>
-            <textarea class="textarea textarea-mono" id="policy-exclude" rows="2"></textarea>
+            <textarea class="textarea textarea-mono" id="policy-exclude" rows="2" aria-describedby="policy-exclude-hint"></textarea>
+            <p class="form-hint" id="policy-exclude-hint">A name excludes only itself; add *.name for every name below it.</p>
           </div>
           <div class="form-group">
             <label for="policy-ports" class="form-label">Allowed ports</label>

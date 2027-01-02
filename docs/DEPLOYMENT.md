@@ -233,6 +233,7 @@ A scope names hosts (`app.example.com` or `*.example.com`) or public IP ranges (
 
 A scope file is optional. Copy [`scope.example.json`](../scope.example.json), replace every placeholder and set `ISHASTRA_SCOPE_FILE`, for example to `secrets/scope.json`. It applies to the administrator workspace. At a start, a file that was added, changed or removed since then replaces the scope saved in the dashboard; otherwise the saved scope stays.
 
+- `*.example.com` covers every name below `example.com`, but not `example.com` itself. An exclusion works the same way: to keep `pay.example.com` and everything below it out, exclude `pay.example.com` and `*.pay.example.com`.
 - Changing or withdrawing a scope stops running scans that it no longer covers.
 - A policy can only narrow the scope.
 - A permit can only name hosts of the scope and ends with it at the latest. Permits that were already issued stay valid until you revoke them.

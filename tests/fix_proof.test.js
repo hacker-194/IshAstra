@@ -21,7 +21,7 @@ async function setUp(t) {
   });
   const server = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
   await server.api('POST', '/api/scope', { program: 'Contract 12', include: ['127.0.0.1'], allowed_ports: [target.port] });
-  const scan = async () => (await server.api('POST', '/api/assess', { target: target.url })).json;
+  const scan = async (options) => (await server.api('POST', '/api/assess', { target: target.url, ...options })).json;
   const leakOf = (job) => job.findings.find((f) => f.title.includes('/.git/HEAD'));
   return { ...server, site, target, scan, leakOf };
 }
@@ -85,6 +85,18 @@ test('an ordinary assessment also confirms fixes, but leaves the decisions of pe
   assert.deepEqual(job.fixed, [{ fingerprint: leak.fingerprint, title: leak.title }]);
   assert.match(job.verdict, /1 earlier finding\(s\) fixed/);
   assert.equal((await api('GET', `/api/findings/${accepted.fingerprint}`)).json.status, 'open', 'what is still reported stays open');
+});
+
+test('a fix is not checked with a policy that was deleted, and the answer says what helps', async (t) => {
+  const { api, site, target, scan, leakOf } = await setUp(t);
+  const { policy_id: id } = (await api('POST', '/api/policies', { name: 'P', include: ['127.0.0.1'], allowed_ports: [target.port] })).json;
+  const { fingerprint } = leakOf(await scan({ policy_id: id }));
+  await api('DELETE', `/api/policies/${id}`);
+  site.exposed = false;
+  const check = await api('POST', `/api/findings/${fingerprint}/retest`);
+  assert.deepEqual([check.status, check.json.detail], [409, 'The policy of the assessment that found this was deleted. Start a new assessment of the target.']);
+  await scan();
+  assert.equal((await api('GET', `/api/findings/${fingerprint}`)).json.status, 'resolved', 'the advice helps');
 });
 
 test('an imported finding can be reported as fixed, which is no verification', async (t) => {

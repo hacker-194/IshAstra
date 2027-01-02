@@ -1,3 +1,14 @@
+// 400 means that the server checked it and it is not valid. After any other error nothing was checked.
+export async function checkResult(answer) {
+  try {
+    const { valid, reason, detail } = await answer;
+    return { valid, detail: reason ?? detail };
+  } catch (err) {
+    if (err.status !== 400) throw err;
+    return { valid: false, detail: err.message };
+  }
+}
+
 export function createApiClient({ getFreshIdToken, getApiKey, requestMfaCode }) {
   async function apiRequest(url, options = {}) {
     let mfaCode = '';
@@ -14,7 +25,8 @@ export function createApiClient({ getFreshIdToken, getApiKey, requestMfaCode }) 
       if (res.ok) return res;
       const problem = await res.json().catch(() => null);
       if (problem?.code !== 'mfa_code_required') {
-        throw new Error(problem?.detail || problem?.error || `Request failed (${res.status})`);
+        const message = problem?.detail || problem?.error || problem?.reason || `Request failed (${res.status})`;
+        throw Object.assign(new Error(message), { status: res.status });
       }
       mfaCode = await requestMfaCode(mfaCode && problem.detail);
       if (!mfaCode) throw new Error('Cancelled. This action needs an MFA code.');

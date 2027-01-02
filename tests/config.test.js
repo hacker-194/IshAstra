@@ -24,6 +24,7 @@ function strongEnv() {
     ISHASTRA_ERROR_WEBHOOK_URL: '',
     FIREBASE_AUTH_EMULATOR_HOST: '',
     ISHASTRA_PUBLIC_URL: 'https://security.example.com',
+    ISHASTRA_HOST: '127.0.0.1',
   };
   REQUIRED_SECRETS.forEach((name, i) => { env[name] = `${String(i + 1).repeat(8)}a1b2c3d4e5f6a7b8`; });
   for (const name of REQUIRED_SQL_VARS) env[name] = `test-${name.toLowerCase()}`;
@@ -81,6 +82,10 @@ test('Production config validation rejects missing secrets and in-memory storage
     assert.equal(validateProductionConfig({ ...strongEnv(), ISHASTRA_PUBLIC_URL: value }).ok, false, value);
   }
 
+  const everyAddress = validateProductionConfig({ ...strongEnv(), ISHASTRA_HOST: '' });
+  assert.equal(everyAddress.ok, true);
+  assert.ok(everyAddress.warnings.some((w) => w.includes('ISHASTRA_HOST')));
+
   const dev = validateProductionConfig({ NODE_ENV: 'development' });
   assert.equal(dev.ok, true);
   assert.ok(dev.warnings.length > 0);
@@ -95,8 +100,12 @@ test('trust proxy setting accepts a hop count and refuses to trust forwarding he
 });
 
 test('A server that lets everybody in can be reached only from its own computer', async (t) => {
-  assert.match((await boot(t, { ISHASTRA_API_KEY: '' })).getOutput(), /running on http:\/\/127\.0\.0\.1:/);
-  assert.match((await boot(t)).getOutput(), /running on http:\/\/0\.0\.0\.0:/);
+  assert.match((await boot(t, { ISHASTRA_API_KEY: '', ISHASTRA_HOST: '0.0.0.0' })).getOutput(), /running on http:\/\/127\.0\.0\.1:/);
+  assert.match((await boot(t, { ISHASTRA_HOST: '' })).getOutput(), /running on http:\/\/0\.0\.0\.0:/);
+});
+
+test('A server behind a proxy on the same computer can listen only there', async (t) => {
+  assert.match((await boot(t, { ISHASTRA_HOST: '127.0.0.1' })).getOutput(), /running on http:\/\/127\.0\.0\.1:/);
 });
 
 test('A server that lets everybody in refuses requests of other websites', async (t) => {

@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- A scheduled scan that finds something now tells a person. When a scheduled run finds problems — the first time, or when the count changes from the last run — IshAstra posts a short alert to the ops webhook (`ISHASTRA_ERROR_WEBHOOK_URL`), using the same sender that already sends server errors: it checks the address, connects only to the checked address, waits at most 4 seconds, and hides secrets. The run summary records whether the alert was delivered. Before, the results of a nightly scan only sat in the workspace and nobody was told.
+
+### Changed
+
+- The Active Injection Probe now fills in a search or lookup form the way a browser does — its other fields and its submit button — so a form whose handler runs only on a full submit is reached and its one field is tested. It never submits a form that could change data (a password field, or a field or button that says change, delete, log in, and so on). Before, it sent one field at a time, so many real forms ran no query.
+- The crawler reads `robots.txt` (without the sign-in, because it is public) and checks the folders it names, and it now recognises a Node "serve-index" directory listing, not only an Apache or nginx "Index of /". Open folders that nothing links to are found more often.
+- The Two-Account Access Check now also compares a record that sits beside the list (`/orders/all` then `/orders/{id}`), not only below it, and when the target itself is a JSON list of the records it no longer treats that list as boilerplate to ignore. Both are common API shapes.
+- The message when a sign-in could not be compared now explains the single-page-app case and which address to point the assessment at instead.
+- The container image and CI use Node.js 24, because support for Node.js 22 ends on 30 April 2027. Without Docker, Node.js 22 still works.
+- **Run now** under **Scheduled Scans** answers as soon as the scans are started, and gives the reason when one was refused. Before, it waited until the last scan had ended, which a proxy in front of IshAstra could cut off. Scripts get the same answer from `POST /api/schedules/run` with `{"async": true}`; without it the request waits as before.
+- New setting `ISHASTRA_HOST` for installations without Docker: the address the server listens on. With `127.0.0.1` only a proxy on the same computer reaches it. Without the setting it listens on every address as before, where somebody can get past the proxy, its HTTPS and the rate limits. The server and `preflight` now warn about that.
+- The forms for a scope and a policy say that `*.example.com` covers every name below `example.com` but not `example.com` itself, and that an excluded name excludes only itself.
+- The borders of fields are easier to see in the dark theme, and **How to fix** is easier to tap on a phone.
+- The MCP server tells the AI client how to start a scan without waiting for it. Many clients wait only one minute for an answer.
+
+### Fixed
+
+- The number of entries in the audit log stopped at 5,000 in the signed evidence pack of a framework, in `GET /api/audit/verify` and in `GET /api/overview`. The log itself was complete.
+- With some 200,000 entries in the audit log, `/api/ready` needed more than 5 seconds once a minute, so Docker or a load balancer could take the server for broken. It now answers within about 2 seconds with the result of the last check, and a long log is checked less often.
+- A scope with a private address in an unusual spelling, such as `0x7f.1` or `10.1`, was saved although IshAstra never scans it. It is now refused with a message, like `10.0.0.1`.
+- **Check the fix** said only "Unknown policy" when the policy of the first scan had been deleted. It now says what helps.
+- The MCP server said only "fetch failed" when IshAstra did not answer. It now gives the reason, and says that a scan that was started goes on.
+- Checks on the page could show a wrong result: after a valid control bundle, a changed one left **Valid** on the page, and `/verify` called a good proof **Not valid** when the server had only refused too many requests. The old result now disappears first, and **Not checked** means that nothing was checked.
+- The forms that check a testing permit or a Trust Passport said only "Request failed (400)" for a token that is not valid. They now give the reason, for example that the permit was revoked.
+- `scripts/setup.sh` creates the folder `secrets`. Before, Docker created it, and only root could put files into it.
+
 ## 1.0.0 (2027-01-02)
 
 ### Before you upgrade

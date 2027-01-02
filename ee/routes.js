@@ -34,7 +34,7 @@ export function registerEnterpriseRoutes(app, ctx) {
     isAdmin,
     computeComplianceContext,
     recentAuditCheck,
-    getVisibleAuditLogs,
+    countVisibleAuditLogs,
     getLastAuditHash,
     platformSettings,
     validResidencyRegions,
@@ -126,7 +126,7 @@ export function registerEnterpriseRoutes(app, ctx) {
     const evaluated = evaluateFrameworkCoverage(fw, await computeComplianceContext(req.tenant.tenant_id));
     const generatedIso = new Date().toISOString();
     const chainStatus = await recentAuditCheck();
-    const visibleAuditCount = (await getVisibleAuditLogs(req)).length;
+    const visibleAuditCount = await countVisibleAuditLogs(req);
     const pack = {
       schema: 'ishastra-compliance-evidence-v2',
       product: locale === 'ne' ? 'इशअस्त्र (IshAstra)' : 'IshAstra',

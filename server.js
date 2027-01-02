@@ -25,7 +25,7 @@ import {
 } from './lib/findings.js';
 import { pauseBudgetMs, validateExternalUrl } from './lib/ssrf_guard.js';
 import { readSignIns } from './lib/request_fields.js';
-import { createErrorMonitor } from './lib/error_monitor.js';
+import { buildScanAlert, createErrorMonitor } from './lib/error_monitor.js';
 import { accessLogMiddleware, createLogger, installConsoleLogger, logSettings } from './lib/logger.js';
 import { createMetrics, metricsToken } from './lib/metrics.js';
 import { computeScopeApprovalHash, findMatchingApproval } from './lib/approvals.js';
@@ -83,6 +83,7 @@ import {
   appendAuditTransactional,
   bumpClusterRevision,
   clearCollection,
+  countAuditEntries,
   deleteRecord,
   getAllState,
   getClusterRevision,
@@ -119,7 +120,9 @@ const renderPage = (file) => readFileSync(path.join(PUBLIC_DIR, file), 'utf8')
 const PAGES = { index: renderPage('index.html'), verify: renderPage('verify.html') };
 
 const PORT = Number(process.env.PORT || 3000);
-const HOST = (process.env.ISHASTRA_API_KEY || '').trim() || isDatabaseConfigured() ? '0.0.0.0' : '127.0.0.1';
+const HOST = (process.env.ISHASTRA_API_KEY || '').trim() || isDatabaseConfigured()
+  ? (process.env.ISHASTRA_HOST || '').trim() || '0.0.0.0'
+  : '127.0.0.1';
 const { version: APP_VERSION } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const STARTED_AT = Date.now();
 const LOG_SETTINGS = logSettings(process.env);
@@ -636,6 +639,13 @@ async function getVisibleAuditLogs(req) {
   const tenantId = req.tenant.tenant_id;
   if (dbActive && auditCheckpoint) return (await loadAuditChain(AUDIT_MEMORY_LIMIT, tenantId)).map(fromAuditRow);
   return auditLogs.filter((entry) => entry.tenant_id === tenantId || entry.actor === tenantId);
+}
+
+// The list above ends at AUDIT_MEMORY_LIMIT; this number does not.
+async function countVisibleAuditLogs(req) {
+  if (isAdmin(req)) return auditSeq;
+  if (dbActive && auditCheckpoint) return countAuditEntries(req.tenant.tenant_id);
+  return (await getVisibleAuditLogs(req)).length;
 }
 
 function verifyAuditChain() {
@@ -1434,7 +1444,7 @@ async function resumeAbandonedJobs({ atStartup = false } = {}) {
 const nextScheduledRun = (from) => (scheduleSettings.enabled ? from + SCHEDULE_SECONDS[scheduleSettings.frequency] : null);
 const isScheduleDue = () => Boolean(scheduleSettings.enabled && scheduleSettings.next_run_at && nowEpoch() >= scheduleSettings.next_run_at);
 
-async function scanScheduledTargets() {
+async function scanScheduledTargets({ asyncMode }) {
   const startedAt = nowEpoch();
   scheduleSettings.last_run_at = startedAt;
   scheduleSettings.next_run_at = nextScheduledRun(startedAt);
@@ -1466,6 +1476,7 @@ async function scanScheduledTargets() {
         profile: scheduleSettings.profile || DEFAULT_PROFILE,
         tenant: adminTenant,
         trigger: 'scheduled',
+        asyncMode,
       });
       return { target, job_id: job.id, status: job.state, findings: job.findings.length };
     } catch (err) {
@@ -1479,14 +1490,22 @@ async function scanScheduledTargets() {
     success_count: results.filter((r) => !r.error).length,
     results,
   };
+  // Tell a person: a scheduled scan that finds something (new, or a changed count) alerts the ops webhook.
+  const { total, event } = buildScanAlert(scheduleSettings.last_summary, scheduleSettings.last_alert_total);
+  scheduleSettings.last_alert_total = total;
+  if (event) {
+    const outcome = await errorMonitor.notifyWebhook(event);
+    scheduleSettings.last_summary.alert = { at: startedAt, total, delivered: Boolean(outcome.sent), reason: outcome.reason || null };
+    if (!outcome.sent) console.warn(`[Alerts] scheduled-scan alert not delivered: ${JSON.stringify(outcome.reason)}`);
+  }
   await commitWorkspaceChanges();
   return scheduleSettings.last_summary;
 }
 
-async function runScheduledScanJob({ onlyIfDue = false } = {}) {
+async function runScheduledScanJob({ onlyIfDue = false, asyncMode = false } = {}) {
   const locked = await withSchedulerLock(async () => {
     await ensureDbHydrated({ checkRevision: true });
-    return onlyIfDue && !isScheduleDue() ? null : scanScheduledTargets();
+    return onlyIfDue && !isScheduleDue() ? null : scanScheduledTargets({ asyncMode });
   });
   if (!locked.acquired) {
     return {
@@ -1644,7 +1663,9 @@ registerPlatformRoutes(app, {
   APP_VERSION,
   appendAudit,
   assets,
+  auditCheckForProbe,
   commitWorkspaceChanges,
+  countVisibleAuditLogs,
   dbActive,
   ensureDbHydrated,
   ENTERPRISE,
@@ -1652,7 +1673,6 @@ registerPlatformRoutes(app, {
   getAuditSeq: () => auditSeq,
   getLocalClusterRev: () => localClusterRev,
   getMfaState,
-  getVisibleAuditLogs,
   isAdmin,
   isDraining: () => isShuttingDown,
   isMfaRequired,
@@ -1661,7 +1681,6 @@ registerPlatformRoutes(app, {
   passports,
   permits,
   platformSettings,
-  recentAuditCheck,
   requireAdmin,
   requireAuth,
   requireMfaIfEnforced,
@@ -1687,6 +1706,7 @@ registerScopeRoutes(app, {
 
 registerAuditRoutes(app, {
   APP_VERSION,
+  countVisibleAuditLogs,
   dbActive,
   getAuditSeq: () => auditSeq,
   getVisibleAuditLogs,
@@ -1816,14 +1836,24 @@ registerTenantRoutes(app, {
 });
 
 let auditCheck = null;
+let lastAuditCheck = null;
 function recentAuditCheck() {
   if (!auditCheck || Date.now() >= auditCheck.reuseUntil) {
-    const checkedAt = new Date().toISOString();
-    const check = { reuseUntil: Infinity, result: verifyAuditChainAsync().then((result) => ({ ...result, checked_at: checkedAt })) };
-    check.result.then(() => { check.reuseUntil = Date.now() + 60_000; }, () => { check.reuseUntil = 0; });
+    const startedAt = Date.now();
+    const check = { reuseUntil: Infinity, result: verifyAuditChainAsync().then((result) => ({ ...result, checked_at: new Date(startedAt).toISOString() })) };
+    check.result.then((result) => {
+      lastAuditCheck = result;
+      // A check reads the whole log, so a long one may use 5 % of the time at most.
+      check.reuseUntil = Date.now() + Math.max(60_000, 20 * (Date.now() - startedAt));
+    }, () => { check.reuseUntil = 0; });
     auditCheck = check;
   }
   return auditCheck.result;
+}
+
+// A health probe gives up after a few seconds. The check then goes on for the next probe.
+function auditCheckForProbe() {
+  return Promise.race([recentAuditCheck(), sleep(2000, null, { ref: false }).then(() => lastAuditCheck ?? recentAuditCheck())]);
 }
 
 registerComplianceRoutes(app, {
@@ -1863,6 +1893,7 @@ registerImportRoutes(app, {
   executeAssessmentCore,
   findings,
   jobs,
+  policies,
   ptaasReviews,
   tenants,
   workspaceName,
@@ -1907,7 +1938,7 @@ if (ENTERPRISE) {
     isAdmin,
     computeComplianceContext,
     recentAuditCheck,
-    getVisibleAuditLogs,
+    countVisibleAuditLogs,
     getLastAuditHash: () => lastAuditHash,
     platformSettings,
     validResidencyRegions: VALID_RESIDENCY_REGIONS,

@@ -172,8 +172,8 @@ export async function bootServer(extraEnv = {}) {
       return { key: created.json.api_key, id: created.json.id };
     },
     exited,
-    kill() {
-      child.kill('SIGKILL');
+    kill(signal = 'SIGKILL') {
+      child.kill(signal);
       return exited;
     },
     stop() {

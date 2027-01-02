@@ -123,7 +123,7 @@ The client address for rate limits uses `ISHASTRA_TRUST_PROXY` trusted proxy hop
 | `/api/evidence`, `/api/reports/executive`, `/api/audit` | Evidence, report, audit log, each with `verify` |
 | `/api/controls`, `/api/posture`, `/api/drift`, `/api/incidents`, `/api/compliance` | Controls, auditor link issue and revoke, incident drafts, frameworks |
 | `/api/passports`, `/api/permits`, `/api/ptaas/reviews` | Passports; permits and independent reviews (enterprise edition) |
-| `/api/auth/api-keys`, `/api/auth/mfa`, `/api/settings`, `/api/tenants`, `/api/schedules` | Administration |
+| `/api/auth/api-keys`, `/api/auth/mfa`, `/api/settings`, `/api/tenants`, `/api/schedules` | Administration. `/api/schedules/run` answers after its scans, or with `"async": true` as soon as they are started |
 | `/api/findings/:id/retest`, `/api/findings/:id/proof` | Check a finding again, download the proof |
 | `/api/health`, `/api/ready`, `/api/auth/client-config`, `/api/public/passport/:id`, `/api/public/signing-key`, `/api/public/proofs/verify`, `/api/reports/executive/verify`, `/api/controls/auditor/:token`, `/api/controls/auditor/verify` | Public |
 

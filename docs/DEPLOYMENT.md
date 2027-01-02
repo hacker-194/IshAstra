@@ -26,6 +26,7 @@
 All settings are in `.env` in the project folder. [`.env.example`](../.env.example) explains each one. `scripts/setup.sh` creates it. By hand:
 
 ```bash
+mkdir -p secrets   # otherwise Docker creates it, and it belongs to root
 cp .env.example .env
 chmod 600 .env
 for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHASTRA_PASSPORT_SECRET SQL_PASSWORD SQL_ADMIN_PASSWORD; do
@@ -144,7 +145,7 @@ IshAstra uses Supabase as an ordinary PostgreSQL. It needs the database password
 
 The certificates are in the volume `ishastra_caddy_data`.
 
-If you use another proxy or load balancer, let it terminate TLS and pass requests to `127.0.0.1:3000`. There must be exactly one proxy in front of the application, and it must set `X-Forwarded-For`, because the rate limits are counted per address. [`examples/Caddyfile.production`](../examples/Caddyfile.production) is written for Compose; elsewhere change the upstream to `127.0.0.1:3000`.
+If you use another proxy or load balancer, let it terminate TLS and pass requests to `127.0.0.1:3000`. There must be exactly one proxy in front of the application, and it must set `X-Forwarded-For`, because the rate limits are counted per address. Let it wait at least 10 minutes for an answer (nginx: `proxy_read_timeout 600s;`), or 30 minutes with [external scanners](#external-scanners): the [CI gate](#scans-from-a-ci-pipeline) answers only when the scan is finished. [`examples/Caddyfile.production`](../examples/Caddyfile.production) is written for Compose; elsewhere change the upstream to `127.0.0.1:3000`.
 
 ## Without Docker
 
@@ -158,6 +159,8 @@ npm start
 ```
 
 Run `npm start` under a service manager that restarts it. After an unexpected error the server stops with exit code 1 instead of continuing in an unknown state.
+
+**Only the proxy may reach the server.** The server itself has no HTTPS, and somebody who reaches it past the proxy can also get around the rate limits. `ISHASTRA_HOST=127.0.0.1` lets only programs on the same computer connect. When the [proxy](#public-server) runs on another computer, set the address of the server in the private network, and let a firewall allow only the proxy. Without this setting the server listens on every address, and `preflight` warns about it.
 
 **Two database users.** `SQL_ADMIN_USER` owns the tables. Only migrations and backups use it. The application connects as `SQL_USER`, which can read and write records, but cannot change tables and can only add entries to the audit log. The migration creates this user if it is missing. `scripts/setup.sh` sets up both.
 
@@ -233,6 +236,7 @@ A scope names hosts (`app.example.com` or `*.example.com`) or public IP ranges (
 
 A scope file is optional. Copy [`scope.example.json`](../scope.example.json), replace every placeholder and set `ISHASTRA_SCOPE_FILE`, for example to `secrets/scope.json`. It applies to the administrator workspace. At a start, a file that was added, changed or removed since then replaces the scope saved in the dashboard; otherwise the saved scope stays.
 
+- `*.example.com` covers every name below `example.com`, but not `example.com` itself. An exclusion works the same way: to keep `pay.example.com` and everything below it out, exclude `pay.example.com` and `*.pay.example.com`.
 - Changing or withdrawing a scope stops running scans that it no longer covers.
 - A policy can only narrow the scope.
 - A permit can only name hosts of the scope and ends with it at the latest. Permits that were already issued stay valid until you revoke them.
@@ -343,7 +347,7 @@ Test it before you need it: `scripts/test-backup-restore.sh --restore-temp` make
 | What | Where |
 |---|---|
 | The process runs | `GET /api/health` answers 200 |
-| It can work: database reachable, audit log intact | `GET /api/ready` answers 200, otherwise 503. It also answers 503 while the server drains for a stop, so a load balancer takes it out first. |
+| It can work: database reachable, audit log intact | `GET /api/ready` answers 200, otherwise 503. It also answers 503 while the server drains for a stop, so a load balancer takes it out first. It reads the audit log at most once a minute, and less often when that takes more than 3 seconds. |
 | The scanner runs | `docker compose ps scanner` shows it as healthy. Without it, a scan fails after 30 seconds with a message, and everything else works. |
 | Logs | The container log. With Docker Compose each line is one JSON object (`ISHASTRA_LOG_FORMAT=json`) with `time`, `level`, `component`, `msg` and, for requests, `method`, `path`, `route`, `status`, `duration_ms` and `request_id`. Query strings and secrets are left out. |
 | Errors | In the log with `"type":"ishastra_error_event"`. With `ISHASTRA_ERROR_WEBHOOK_URL` they are also sent to that address, without secrets. `GET /api/ops/errors` (administrator) lists the latest. |
@@ -414,6 +418,7 @@ docker compose up -d
 - [ ] Four different random secrets, stored outside the server too. Start-up refuses equal values in production.
 - [ ] `ISHASTRA_TRUST_PROXY` matches your proxy chain (default `1` for Caddy; `0` or `off` only for a direct connection)
 - [ ] `npm run preflight` passes without a warning you cannot explain
+- [ ] Port 3000 of the server cannot be reached from another computer, except by your own proxy
 - [ ] Sign-in limited to your organization, `ISHASTRA_ADMIN_EMAILS` set
 - [ ] Your own Firebase project in `firebase-config.json`, only your host name authorized
 - [ ] Started with `docker-compose.production.yml`; certificate and redirect to HTTPS checked from outside

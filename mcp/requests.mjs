@@ -106,15 +106,21 @@ export async function callIshastra(config, tool, args, fetchImpl = globalThis.fe
   const build = TOOL_REQUESTS[tool];
   if (!build) throw new Error(`unknown tool: ${tool}`);
   const { method, path, body } = build(args || {});
-  const res = await fetchImpl(config.baseUrl + path, {
-    method,
-    headers: {
-      authorization: `Bearer ${config.apiKey}`,
-      ...(body ? { 'content-type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
+  let res;
+  let text;
+  try {
+    res = await fetchImpl(config.baseUrl + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${config.apiKey}`,
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    text = await res.text();
+  } catch (err) {
+    throw new Error(`No answer from ${config.baseUrl} (${err.cause?.code || err.message}). An assessment that was started goes on; list_assessments shows it.`, { cause: err });
+  }
   let data;
   try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
   return { ok: res.ok, status: res.status, data };

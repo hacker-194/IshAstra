@@ -25,7 +25,7 @@ server.registerTool(
   'run_assessment',
   {
     description:
-      'Run an authorized, non-destructive, scope-gated IshAstra assessment of a target. Authorization, scope and approval are enforced by the IshAstra server; out-of-scope or unpermitted requests are rejected. profile defaults to "full", all web and API checks of IshAstra; "quick-evidence" looks only at headers and exposed files.',
+      'Run an authorized, non-destructive, scope-gated IshAstra assessment of a target. Authorization, scope and approval are enforced by the IshAstra server; out-of-scope or unpermitted requests are rejected. profile defaults to "full", all web and API checks of IshAstra; "quick-evidence" looks only at headers and exposed files. The answer comes after the scan, which can take several minutes. With async: true it comes at once; then ask get_assessment for the result every minute or two.',
     inputSchema: {
       target: z.string(),
       profile: z.string().optional(),
@@ -50,7 +50,7 @@ server.registerTool(
 
 server.registerTool(
   'get_assessment_report',
-  { description: "Get an assessment job's actionable remediation report (the signed executive report scoped to that job; HTML with format=html, else JSON).", inputSchema: { job_id: z.string() } },
+  { description: "Get an assessment job's actionable remediation report (the signed executive report scoped to that job) as JSON.", inputSchema: { job_id: z.string() } },
   async (args) => call('get_assessment_report', args),
 );
 

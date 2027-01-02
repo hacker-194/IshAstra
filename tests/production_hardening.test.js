@@ -224,12 +224,12 @@ test('health probes are never rate limited, unlike other calls', async (t) => {
 });
 
 test('the process exits with 1 after a crash or unhandled rejection and 0 after a normal stop', async (t) => {
-  const crash = "setTimeout(() => { throw new Error('crash on purpose') }, 1500)";
-  const crashing = await boot(t, { NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(crash)}` });
-  assert.equal(await crashing.exited, 1);
-  const reject = "setTimeout(() => { Promise.reject(new Error('reject on purpose')) }, 1500)";
-  const rejecting = await boot(t, { NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(reject)}` });
-  assert.equal(await rejecting.exited, 1);
+  for (const fault of ["throw new Error('crash on purpose')", "Promise.reject(new Error('reject on purpose'))"]) {
+    const onSignal = `process.on('SIGUSR2', () => { ${fault} })`;
+    const server = await boot(t, { NODE_OPTIONS: `--import data:text/javascript,${encodeURIComponent(onSignal)}` });
+    assert.equal(await server.kill('SIGUSR2'), 1, fault);
+    assert.match(server.getOutput(), /on purpose/);
+  }
   assert.equal(await (await boot(t)).stop(), 0);
 });
 
@@ -289,6 +289,35 @@ test('the schedule is off until someone saves it, and a run is recorded when it 
   await requested;
   assert.ok((await api('GET', '/api/schedules')).json.last_run_at, 'a run longer than the timer interval must not start twice');
   assert.equal((await run).status, 200);
+});
+
+test('a scheduled scan that finds something records an alert for the ops webhook', async (t) => {
+  const { api } = await boot(t, {
+    ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1',
+    ISHASTRA_ERROR_WEBHOOK_URL: 'https://hooks.example.test/scan',
+    ISHASTRA_WEBHOOK_ALLOWLIST: 'hooks.example.test',
+  });
+  const target = await startTarget(t, (_req, res) => res.end('<html>hello</html>'));
+  await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+  await api('POST', '/api/assets', { asset: target.url });
+  const { summary } = (await api('POST', '/api/schedules/run')).json;
+  assert.ok(summary.alert, 'a scan that finds something records an alert');
+  assert.ok(summary.alert.total > 0, 'the alert counts the findings it saw');
+  // The made-up webhook host does not resolve, so delivery fails — but the attempt proves the scan tried to tell someone.
+  assert.equal(summary.alert.delivered, false);
+  assert.match(summary.alert.reason, /DNS|lookup|resolve|Blocked/i, 'it tried to reach the configured webhook');
+});
+
+test('a run by hand can answer as soon as its scans are started', async (t) => {
+  const { api } = await boot(t, { ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: '1' });
+  const answered = Promise.withResolvers();
+  const target = await startTarget(t, async (_req, res) => { await answered.promise; res.end('slow'); });
+  await api('POST', '/api/scope', { include: ['127.0.0.1'], allowed_ports: [target.port] });
+  await api('POST', '/api/assets', { asset: target.url });
+  const { summary } = (await api('POST', '/api/schedules/run', { async: true })).json;
+  answered.resolve();
+  assert.deepEqual([summary.success_count, summary.results[0].status], [1, 'queued']);
+  assert.equal((await api('GET', `/api/assess/${summary.results[0].job_id}`)).json.trigger, 'scheduled');
 });
 
 test('what a request asks for is applied or refused, never dropped silently', async (t) => {

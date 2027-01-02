@@ -47,6 +47,9 @@ export default [
       },
     },
     rules: {
+      'no-alert': 'error',
+      'no-restricted-globals': ['error', 'open'],
+      'no-restricted-properties': ['error', { object: 'window', property: 'open' }],
       'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
       'no-empty': ['error', { allowEmptyCatch: true }],
     },

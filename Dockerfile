@@ -1,7 +1,8 @@
 # Keep the tag: without it Dependabot moves the digest to the Debian image, which has no apk.
-FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runtime
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runtime
 
 ENV NODE_ENV=production \
+    ISHASTRA_HOST=0.0.0.0 \
     PORT=3000 \
     HOME=/tmp \
     NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates

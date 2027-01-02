@@ -10,6 +10,7 @@ Whoever runs an IshAstra server decides which data it holds and is responsible f
 - Incident drafts that users create, with title, description, severity, type, affected assets and evidence descriptions. IshAstra does not send them.
 - Domain verification challenges: the domain name and the DNS record value that IshAstra generates.
 - Scan targets, findings, evidence and reports. Findings can contain excerpts of what a target answered.
+- The sign-in headers that a user gives for a scan, encrypted, as long as the assessment is kept. Secrets of second factors are encrypted too, and of an API key only a hash is stored.
 
 Records stay until they are deleted. With `ISHASTRA_KEEP_ASSESSMENTS_DAYS`, the operator can have finished assessments removed after a number of days; findings stay. An administrator can delete a workspace with all its records and the accounts of its people on the **Tenants** page. The audit log cannot be shortened without breaking its chain, so it keeps who did what, with e-mail addresses. Backups keep deleted records until they expire (`BACKUP_RETENTION_DAYS`, 14 days, and your own copies).
 

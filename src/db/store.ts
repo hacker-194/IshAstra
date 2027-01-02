@@ -238,6 +238,15 @@ export async function loadAuditChain(limit: number, tenantId?: string): Promise<
   }
 }
 
+export async function countAuditEntries(tenantId: string): Promise<number> {
+  if (!db) return 0;
+  try {
+    return await db.$count(auditEntries, eq(auditEntries.tenantId, tenantId));
+  } catch (error) {
+    throw sanitizeDbError('countAuditEntries', error);
+  }
+}
+
 export async function loadRevokedPermits(): Promise<string[]> {
   if (!db) return [];
   try {

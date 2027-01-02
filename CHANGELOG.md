@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The container image and CI use Node.js 24, because support for Node.js 22 ends on 30 April 2027. Without Docker, Node.js 22 still works.
+- **Run now** under **Scheduled Scans** answers as soon as the scans are started, and gives the reason when one was refused. Before, it waited until the last scan had ended, which a proxy in front of IshAstra could cut off. Scripts get the same answer from `POST /api/schedules/run` with `{"async": true}`; without it the request waits as before.
+- The forms for a scope and a policy say that `*.example.com` covers every name below `example.com` but not `example.com` itself, and that an excluded name excludes only itself.
+- The borders of fields are easier to see in the dark theme, and **How to fix** is easier to tap on a phone.
+- The MCP server tells the AI client how to start a scan without waiting for it. Many clients wait only one minute for an answer.
+
+### Fixed
+
+- The number of entries in the audit log stopped at 5,000 in the signed evidence pack of a framework, in `GET /api/audit/verify` and in `GET /api/overview`. The log itself was complete.
+- With some 200,000 entries in the audit log, `/api/ready` needed more than 5 seconds once a minute, so Docker or a load balancer could take the server for broken. It now answers within about 2 seconds with the result of the last check, and a long log is checked less often.
+- A scope with a private address in an unusual spelling, such as `0x7f.1` or `10.1`, was saved although IshAstra never scans it. It is now refused with a message, like `10.0.0.1`.
+- **Check the fix** said only "Unknown policy" when the policy of the first scan had been deleted. It now says what helps.
+- The MCP server said only "fetch failed" when IshAstra did not answer. It now gives the reason, and says that a scan that was started goes on.
+- `scripts/setup.sh` creates the folder `secrets`. Before, Docker created it, and only root could put files into it.
+
 ## 1.0.0 (2027-01-02)
 
 ### Before you upgrade

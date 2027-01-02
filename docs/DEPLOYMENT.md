@@ -52,7 +52,7 @@ npm run preflight                                # without Docker
 
 ## Running on a small machine
 
-IshAstra runs on a modest laptop: one Node.js process plus one small PostgreSQL. You do not need Kubernetes or Supabase.
+IshAstra runs on a modest laptop: two Node.js processes (the server, and the scanner with about 60 MB at rest) plus one small PostgreSQL. You do not need Kubernetes or Supabase.
 
 - **Trial / tiny:** leave the `SQL_*` variables unset to use in-memory storage (no database). Good for a demo, not for real data.
 - **Small organization:** run one small self-hosted Postgres so data stays on your own machine (data residency), or use a managed Postgres — see [Supabase as the database](#supabase-as-the-database) — if sending data off-site is acceptable for you.
@@ -71,6 +71,7 @@ Each value is clamped to a safe range, so a mistaken setting can never remove th
 - You need Compose 2.24.4 or newer.
 - The application listens on `127.0.0.1:3000`, the proxy on `127.0.0.1:443`. PostgreSQL is reachable only inside the Compose network.
 - The container `migrate` applies database migrations at every `docker compose up` and then ends. `docker compose ps -a` shows it as exited.
+- All scans run in the container `scanner`, because a scanned site may be hostile. It has none of the secrets and a network of its own, from which it cannot reach PostgreSQL or the application. The application sends it each scan through a Unix socket in a shared volume. When it restarts during a scan, that scan starts again once.
 - It runs as an ordinary user with a read-only file system. `./secrets` is available as `/app/secrets`, for example for a scope file or the certificate of a private authority.
 - To use your own PostgreSQL (15 or newer), set `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER` and `SQL_PASSWORD`. Set `SQL_SSL=1` when it is on another host. The server certificate is checked; for a private authority set `NODE_EXTRA_CA_CERTS=/app/secrets/ca.pem`, or without Docker the path of the file on this computer.
 
@@ -171,6 +172,15 @@ SQL_PASSWORD=<a new password, for example from: openssl rand -hex 32>
 
 Without Docker, give `SQL_ADMIN_PASSWORD` only to `npm run db:migrate` and the backup, not to the server.
 
+**The scanner as a user of its own.** Without this, scans run inside the server, next to its secrets, and `preflight` warns about it. Create a second user in the group of the server who cannot read `.env`, and start the scanner as that user, in a folder that both can open:
+
+```bash
+umask 007
+ISHASTRA_SCANNER_SOCKET=/run/ishastra/scanner.sock node scripts/scanner.mjs
+```
+
+Set the same `ISHASTRA_SCANNER_SOCKET` in `.env` of the server. Give `ISHASTRA_EXTERNAL_SCANNERS` to the scanner, and `ISHASTRA_SCAN_MIN_INTERVAL_MS` to both. Update and restart both together.
+
 **Private networks.** Private, loopback and cloud metadata addresses are always refused as targets.
 
 ## External scanners
@@ -180,7 +190,7 @@ Without Docker, give `SQL_ADMIN_PASSWORD` only to `npm run db:migrate` and the b
 - They send thousands of requests. On a small test website `nikto` sent about 4,000, and `nuclei` about 10,000 in four minutes, using about 430 MB of memory. Agree on a time with the owner of the target.
 - Each server runs at most two of these programs at once. Other scans wait for their turn, so many scans started together take longer.
 - When approvals are required, `nuclei`, `nikto`, `sqlmap` and the GraphQL introspection check need one that includes the method `POST`. Requests that can change files, such as `PUT` and `DELETE`, are refused unless the approval names them.
-- IshAstra gives them only targets inside the scope and sends their web traffic, also to HTTPS sites, through its own filtering proxy. It cannot control every connection such a program opens. Run them on a host whose firewall allows only what you need.
+- IshAstra gives them only targets inside the scope and sends their web traffic, also to HTTPS sites, through its own filtering proxy. It cannot control every connection such a program opens. With Docker Compose they have no secrets and no way to PostgreSQL; use a firewall on the host to allow only what you need.
 - Read their licenses in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) before you pass the image on or offer it as a service.
 
 ## Google sign-in
@@ -324,6 +334,7 @@ Test it before you need it: `scripts/test-backup-restore.sh --restore-temp` make
 |---|---|
 | The process runs | `GET /api/health` answers 200 |
 | It can work: database reachable, audit log intact | `GET /api/ready` answers 200, otherwise 503. It also answers 503 while the server drains for a stop, so a load balancer takes it out first. |
+| The scanner runs | `docker compose ps scanner` shows it as healthy. Without it, a scan fails after 30 seconds with a message, and everything else works. |
 | Logs | The container log. With Docker Compose each line is one JSON object (`ISHASTRA_LOG_FORMAT=json`) with `time`, `level`, `component`, `msg` and, for requests, `method`, `path`, `route`, `status`, `duration_ms` and `request_id`. Query strings and secrets are left out. |
 | Errors | In the log with `"type":"ishastra_error_event"`. With `ISHASTRA_ERROR_WEBHOOK_URL` they are also sent to that address, without secrets. `GET /api/ops/errors` (administrator) lists the latest. |
 | Metrics | `GET /metrics` in Prometheus format, when `ISHASTRA_METRICS_TOKEN` is set |

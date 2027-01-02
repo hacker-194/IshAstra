@@ -24,6 +24,7 @@
 - The redirect check tests the parameters of links on the page, not only the start page.
 - One person proposes to close a finding without a fix, and an approver who is somebody else confirms it. This also applies to expert reviews.
 - An administrator who switches off their own second factor no longer ends the requirement for all workspaces. It is ended only under **Settings**, **Platform**.
+- With Docker Compose, all scans run in the container `scanner`. It has none of the secrets and cannot reach PostgreSQL, so a hostile site that breaks into a scanner finds neither. Without Docker, `ishastra scanner` starts it as a user of its own, and `preflight` warns when scans still run inside the server.
 - With Docker Compose, a separate container applies the migrations. The application no longer needs the password of the database owner, and its own user cannot change or delete entries of the audit log.
 - The images of PostgreSQL and Caddy are fixed by their digest, and Dependabot proposes updates.
 

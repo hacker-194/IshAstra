@@ -14,6 +14,7 @@ function strongEnv() {
     ...process.env,
     NODE_ENV: 'production',
     ISHASTRA_ALLOWED_DOMAINS: 'pilot.example.com',
+    ISHASTRA_SCANNER_SOCKET: '/run/ishastra/scanner.sock',
     ISHASTRA_REQUIRE_MFA: '1',
     ISHASTRA_REQUIRE_APPROVAL: '1',
     ISHASTRA_REQUIRE_INDEPENDENT_APPROVER: '1',
@@ -63,8 +64,9 @@ test('Production config validation rejects missing secrets and in-memory storage
   assert.equal(reused.ok, false);
   assert.ok(reused.errors.some((e) => /same value/.test(e)));
 
-  const weakDefaults = validateProductionConfig({ ...strongEnv(), ISHASTRA_REQUIRE_MFA: '', ISHASTRA_REQUIRE_APPROVAL: '', ISHASTRA_REQUIRE_INDEPENDENT_APPROVER: '' });
+  const weakDefaults = validateProductionConfig({ ...strongEnv(), ISHASTRA_SCANNER_SOCKET: '', ISHASTRA_REQUIRE_MFA: '', ISHASTRA_REQUIRE_APPROVAL: '', ISHASTRA_REQUIRE_INDEPENDENT_APPROVER: '' });
   assert.equal(weakDefaults.ok, true);
+  assert.ok(weakDefaults.warnings.some((w) => w.includes('ISHASTRA_SCANNER_SOCKET')));
   assert.ok(weakDefaults.warnings.some((w) => w.includes('ISHASTRA_REQUIRE_MFA')));
   assert.ok(weakDefaults.warnings.some((w) => w.includes('ISHASTRA_REQUIRE_APPROVAL')));
 

@@ -1,6 +1,6 @@
 # Architecture
 
-One Node.js process (Express 5) serves the API and the dashboard, runs the scans and writes to PostgreSQL.
+One Node.js process (Express 5) serves the API and the dashboard and writes to PostgreSQL. With Docker Compose, a second one runs the scans.
 
 ```mermaid
 flowchart LR
@@ -29,6 +29,7 @@ The audit entry is written before the first connection to a target. If it cannot
 | `lib/scope_gate.js`, `lib/approvals.js`, `lib/domain_verify.js` | Decides whether a target may be scanned; customer approvals and proof of domain ownership |
 | `lib/ssrf_guard.js`, `lib/egress_proxy.js`, `lib/network_guard.js` | Every outgoing connection: address checks, filtering proxy for external scanners, guard inside the process |
 | `lib/scanner.js`, `lib/adapters.js` | The checks, profiles, time limits, SARIF and the CI gate |
+| `lib/scan_worker.js`, `scripts/scanner.mjs` | The scanner as a process of its own, and its connection to the server |
 | `lib/job_queue.js` | Continuing scans after a restart, and removing old assessments |
 | `lib/findings.js`, `lib/importers.js`, `lib/cvss.js` | Deduplication, import of Nuclei, ZAP, SARIF, Nmap and Ghidra results, CVSS scores |
 | `lib/audit_chain.js`, `lib/control_bundle.js`, `lib/fix_proof.js`, `lib/executive_report.js` | Audit log, signatures, proof of fix, reports |
@@ -49,6 +50,8 @@ The audit entry is written before the first connection to a target. If it cannot
 5. Changing or withdrawing a scope, a policy or an approval stops running scans: at once on the same server, within about a second on others.
 
 If a site answers with an anti-bot page (Vercel, Cloudflare, AWS WAF), the header check is reported as `blocked`, the assessment as `partial`, and the headers of that page are not judged.
+
+**Scanner process.** A scanned site may be hostile and may find a weakness in a scanner. With `ISHASTRA_SCANNER_SOCKET`, which Docker Compose sets, the server therefore sends each scan to a second process through a Unix socket. That process has none of the server's secrets and, with Docker Compose, no network connection to PostgreSQL or to the server. It gets only what this scan needs: the target, the scope, the checks, the places of earlier findings and the sign-in headers. The server tells it at once when the scope changes or the scan is cancelled. It refuses an answer that is not exactly in the expected form, so a scanner that was taken over can falsify results, but cannot write anything else. The header check of a Trust Passport and the proof that a domain is yours are single requests, which the server still makes itself.
 
 **Sign-in headers.** An assessment can take `auth_headers`, a JSON object of at most 12 headers (for example `Cookie` or `Authorization`). IshAstra's own checks send them with each request. They go only to the host and port of the target, and never from HTTPS to HTTP; redirects to other hosts inside the scope are followed without them, and the assessment then counts as one without a sign-in. Links that look like sign-out or delete are also opened without them. IshAstra stores them encrypted (AES-256-GCM) with a key derived from `ISHASTRA_AUDIT_HMAC_KEY`, bound to the workspace, never returns them in a response, and uses them again for a retest. The audit log records only that sign-in headers were used. External scanners do not get them.
 

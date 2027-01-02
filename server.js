@@ -16,13 +16,14 @@ import {
   narrowScopeWithPolicy,
   normalizeHostPattern,
   readTarget,
+  replaceScope,
 } from './lib/scope_gate.js';
 import {
   canonicalTarget,
   isOpenFinding,
   recordFinding,
 } from './lib/findings.js';
-import { createScanLookup, mayCarrySignIn, pauseBudgetMs, runSafeHeaderProbe, runSafeHttpGet, validateExternalUrl } from './lib/ssrf_guard.js';
+import { pauseBudgetMs, validateExternalUrl } from './lib/ssrf_guard.js';
 import { readSignIns } from './lib/request_fields.js';
 import { createErrorMonitor } from './lib/error_monitor.js';
 import { accessLogMiddleware, createLogger, installConsoleLogger, logSettings } from './lib/logger.js';
@@ -46,7 +47,8 @@ import { registerApprovalRoutes } from './routes/approvals.js';
 import { registerImportRoutes } from './routes/imports.js';
 import { registerOpsRoutes } from './routes/ops.js';
 import { registerRegulatoryRoutes } from './routes/regulatory_controls.js';
-import { placesOf, runAdapterScan } from './lib/scanner.js';
+import { placesOf, scanTarget } from './lib/scanner.js';
+import { requestScan } from './lib/scan_worker.js';
 import { formatBikramSambat } from './public/js/bikram_sambat.js';
 import {
   canonicalJson,
@@ -983,7 +985,7 @@ function recordDenial(tenantId, target, { reason, code }, details = {}) {
 
 async function reauthorizeRunningJobs() {
   let stopped = 0;
-  for (const [jobId, { controller, scopeDoc, scanned }] of runningJobs) {
+  for (const [jobId, { controller, scopeDoc, scanned, tellScope }] of runningJobs) {
     const job = jobs.get(jobId);
     const stop = (reason) => controller.abort(new DOMException(reason, 'AbortError'));
     if (scanned || controller.signal.aborted) continue;
@@ -994,8 +996,8 @@ async function reauthorizeRunningJobs() {
     const tenantId = job.tenant_id || DEFAULT_TENANT_ID;
     const auth = authorizeTarget(tenantId, job.target, job.policy_id);
     if (auth.allowed) {
-      for (const key of Object.keys(scopeDoc)) delete scopeDoc[key];
-      Object.assign(scopeDoc, auth.scopeDoc);
+      replaceScope(scopeDoc, auth.scopeDoc);
+      tellScope?.(scopeDoc);
       continue;
     }
     finishJob(job, 'cancelled', `Stopped: ${auth.reason}`);
@@ -1019,6 +1021,7 @@ async function saveFailedJob(jobId, reason) {
   }
 }
 
+const SCANNER_SOCKET = process.env.ISHASTRA_SCANNER_SOCKET?.trim();
 const MAX_SCANS = envInt('ISHASTRA_MAX_SCANS', 12, 1, 64);
 const MAX_SCANS_PER_WORKSPACE = envInt('ISHASTRA_MAX_SCANS_PER_WORKSPACE', 4, 1, MAX_SCANS);
 const MAX_WAITING_PER_WORKSPACE = envInt('ISHASTRA_MAX_WAITING_PER_WORKSPACE', 100, 1, 10000);
@@ -1087,7 +1090,6 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
 
   const tenantId = existing.tenant_id || DEFAULT_TENANT_ID;
   const targetClean = existing.target;
-  const allowLoopback = isLoopbackAllowed(new URL(targetClean).hostname);
   const profile = existing.profile || DEFAULT_PROFILE;
   const adapterIds = checksOf(profile, existing.second_auth_sealed);
 
@@ -1102,63 +1104,28 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
   if (dbActive) await flushDbWrites();
   else persistLocalQueueIfConfigured();
 
-  const blockedEgressEvents = [];
-  const onBlocked = (ev) => {
-    blockedEgressEvents.push({
-      kind: ev?.kind || 'egress',
-      target: ev?.target || targetClean,
-      reason: ev?.reason || 'Blocked by runtime egress scope guard',
-    });
-  };
-
-  const dnsLookup = createScanLookup();
-  let httpProbe = null;
-  let scan = { runs: {}, findings: [] };
   const authHeaders = openScanAuth(existing.auth_sealed, tenantId);
-  const secondHeaders = openScanAuth(existing.second_auth_sealed, tenantId);
-  const authOpts = authHeaders ? { headers: authHeaders, secondHeaders, signInTarget: targetClean } : {};
-  let httpRequests = 0;
-  const onRequest = () => { httpRequests += 1; };
-  if (!signal.aborted && adapterIds.includes('ishastra-http') && validateExternalUrl(targetClean, { allowLoopback }).valid) {
-    httpProbe = await runSafeHeaderProbe(targetClean, {
-      timeoutMs: 8000,
-      maxBytes: 65_536,
-      allowLoopback,
-      scopeDoc,
-      followRedirects: true,
-      signal,
-      dnsLookup,
-      onRequest,
-      ...authOpts,
-    });
-  }
-  if (httpProbe?.mode === 'live_checked') {
-    const unknown = await runSafeHttpGet(new URL(`/${crypto.randomUUID()}`, httpProbe.target).href, { timeoutMs: 5000, maxBytes: 4096, allowLoopback, scopeDoc, signal, dnsLookup, onRequest, ...authOpts });
-    httpProbe.unknown_page_status = unknown.ok ? unknown.status : null;
-  }
-  if (httpProbe) httpProbe.requests = httpRequests;
-  const signInSent = Boolean(authHeaders) && (!httpProbe || mayCarrySignIn(targetClean, httpProbe.target));
-  if (httpProbe?.mode === 'challenge_blocked') {
-    for (const adapterId of adapterIds) {
-      if (adapterId === 'ishastra-http') continue;
-      scan.runs[adapterId] = {
-        state: 'blocked',
-        elapsed_ms: 0,
-        detail: `Skipped: target returned ${httpProbe.challenge?.provider || 'an anti-bot'} challenge (HTTP ${httpProbe.status_code}); results not scored.`,
-      };
-    }
-  } else if (!signal.aborted) {
-    const isSameSignIn = (f) => Boolean(jobs.get(f.job_id)?.authenticated) === signInSent;
-    const revisit = findingsOfTarget(tenantId, targetClean)
-      .filter((f) => f.check === 'ishastra-crawl' || (needsDecision(f, existing.retest_of) && isSameSignIn(f)))
-      .flatMap(placesOf);
-    scan = await runAdapterScan(profile, targetClean, adapterIds, ADAPTER_LIST, { scopeDoc, allowLoopback, onBlocked, signal, dnsLookup, revisit, ...authOpts });
-  }
+  const request = {
+    target: targetClean,
+    adapterIds,
+    scopeDoc,
+    allowLoopback: isLoopbackAllowed(new URL(targetClean).hostname),
+    headers: authHeaders,
+    secondHeaders: openScanAuth(existing.second_auth_sealed, tenantId),
+    revisit: findingsOfTarget(tenantId, targetClean)
+      .filter((f) => f.check === 'ishastra-crawl' || needsDecision(f, existing.retest_of))
+      .flatMap((f) => placesOf(f).map((place) => ({ ...place, authenticated: Boolean(jobs.get(f.job_id)?.authenticated) }))),
+  };
+  const running = runningJobs.get(jobId);
+  const scan = SCANNER_SOCKET
+    ? await requestScan(SCANNER_SOCKET, request, { signal, onConnected: (tellScope) => { running.tellScope = tellScope; } })
+    : await scanTarget(request, signal);
+  const { httpProbe, signInSent } = scan;
 
   const latest = jobs.get(jobId);
   if (!latest) return { job: { ...runningJob, state: 'cancelled', verdict: 'The workspace was reset.' }, chainHash: null };
   const wasCancelled = signal.aborted || latest.state === 'cancelled';
-  runningJobs.get(jobId).scanned = true;
+  running.scanned = true;
 
   const { runs, okCount, hasUnavailable } = evaluateAdapterRuns(profile, httpProbe, ADAPTER_LIST, scan.runs);
   const jobFindings = wasCancelled
@@ -1214,13 +1181,13 @@ async function scanAndRecord({ jobId, trigger, scopeDoc, signal }) {
     });
   }
 
-  for (const blockedEv of blockedEgressEvents) {
+  for (const { target, kind, reason } of scan.blocked) {
     await appendAudit({
       event: 'network_egress_blocked',
       job: jobId,
-      target: blockedEv.target,
-      kind: blockedEv.kind,
-      reason: blockedEv.reason,
+      target,
+      kind,
+      reason,
       actor: tenantId,
       tenant_id: tenantId,
     });

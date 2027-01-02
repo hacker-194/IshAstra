@@ -5,7 +5,6 @@ What is planned next. Finished work is in [CHANGELOG.md](../CHANGELOG.md).
 | Goal | Target |
 |---|---|
 | Independent penetration test and security audit of IshAstra | 2027-04-30 |
-| Scanners in separate, isolated worker processes | 2027-06-30 |
 
 Also wanted, without a date:
 

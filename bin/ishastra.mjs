@@ -32,12 +32,15 @@ if (cmd === 'version' || cmd === '--version' || cmd === '-v') {
     '',
     'Usage:',
     '  ishastra start       Start the IshAstra server (PORT defaults to 3000)',
+    '  ishastra scanner     Start the scanner apart from the server, at ISHASTRA_SCANNER_SOCKET',
     '  ishastra preflight   Check secrets, scope config, Firebase config, and Postgres schema',
     '  ishastra verify-bundle <file-or-token>   Check a proof of fix, an evidence bundle or a control bundle offline',
     '  ishastra version     Print version',
   ].join('\n'));
 } else if (cmd === 'start') {
   runNodeScript(['--import', 'tsx/esm', 'server.js']);
+} else if (cmd === 'scanner') {
+  runNodeScript(['scripts/scanner.mjs']);
 } else if (cmd === 'verify-bundle') {
   runNodeScript([path.join(ROOT_DIR, 'scripts/verify-evidence.mjs'), ...rest], process.cwd());
 } else if (cmd === 'preflight') {

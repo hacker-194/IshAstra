@@ -73,6 +73,43 @@ services:
     healthcheck:
       disable: true
 
+  # A scanned site may be hostile, so the scans run without the secrets of the server and on a network of their own.
+  scanner:
+    build: *build
+    container_name: ishastra-scanner
+    image: ${ISHASTRA_IMAGE:-ishastra}
+    command: ["node", "scripts/scanner.mjs"]
+    logging: *logging
+    environment:
+      ISHASTRA_SCANNER_SOCKET: &scanner-socket /run/ishastra/scanner.sock
+      ISHASTRA_EXTERNAL_SCANNERS: ${ISHASTRA_EXTERNAL_SCANNERS:-0}
+      ISHASTRA_SCAN_MIN_INTERVAL_MS: ${ISHASTRA_SCAN_MIN_INTERVAL_MS:-}
+    volumes:
+      - scanner-socket:/run/ishastra
+    networks:
+      - scanner-net
+    init: true
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1G
+          pids: 128
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect(process.env.ISHASTRA_SCANNER_SOCKET).on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
   ishastra:
     build: *build
     container_name: ishastra-app
@@ -82,6 +119,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      scanner:
+        condition: service_started
     ports:
       - "127.0.0.1:3000:3000"
     environment:
@@ -101,7 +140,7 @@ services:
       ISHASTRA_REQUIRE_MFA: ${ISHASTRA_REQUIRE_MFA:-1}
       ISHASTRA_TRUST_PROXY: ${ISHASTRA_TRUST_PROXY:-1}
       ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE: ${ISHASTRA_ALLOW_LOOPBACK_IN_SCOPE:-0}
-      ISHASTRA_EXTERNAL_SCANNERS: ${ISHASTRA_EXTERNAL_SCANNERS:-0}
+      ISHASTRA_SCANNER_SOCKET: *scanner-socket
       ISHASTRA_ENTERPRISE: ${ISHASTRA_ENTERPRISE:-0}
       ISHASTRA_WEBHOOK_ALLOWLIST: ${ISHASTRA_WEBHOOK_ALLOWLIST:-}
       ISHASTRA_PUBLIC_URL: ${ISHASTRA_PUBLIC_URL:-}
@@ -124,6 +163,7 @@ services:
     volumes:
       - ./secrets:/app/secrets:ro
       - ./firebase-config.json:/app/firebase-config.json:ro
+      - scanner-socket:/run/ishastra:ro
     networks:
       - ishastra-net
     restart: unless-stopped
@@ -204,7 +244,10 @@ services:
 volumes:
   ishastra-pgdata:
   ishastra-backups:
+  scanner-socket:
 
 networks:
   ishastra-net:
+    driver: bridge
+  scanner-net:
     driver: bridge

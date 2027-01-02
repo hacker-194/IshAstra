@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { computeTotpCode } from '../../lib/mfa.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -67,8 +71,36 @@ export async function startSignIn(t) {
   };
 }
 
+// The scanner in a process of its own, as Docker Compose runs it.
+export async function startScanner(env = {}) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'ishastra-scanner-'));
+  const socket = path.join(dir, 'scanner.sock');
+  const script = fileURLToPath(new URL('../../scripts/scanner.mjs', import.meta.url));
+  let child;
+  let exited;
+  const end = (signal) => { child.kill(signal); return exited; };
+  const scanner = {
+    socket,
+    async start() {
+      child = spawn(process.execPath, [script], { env: { ...env, ISHASTRA_SCANNER_SOCKET: socket }, stdio: ['ignore', 'pipe', 'inherit'] });
+      exited = once(child, 'exit');
+      for await (const text of child.stdout) if (String(text).includes('ready')) break;
+      child.stdout.resume();
+    },
+    kill: () => end('SIGKILL'),
+    async stop() {
+      await end('SIGTERM');
+      rmSync(dir, { recursive: true });
+    },
+  };
+  await scanner.start();
+  assert.ok(existsSync(socket), 'The scanner should start');
+  return scanner;
+}
+
 export async function bootServer(extraEnv = {}) {
   const apiKey = 'ishastra_hardening_admin_key_2026';
+  const scanner = { ...process.env, ...extraEnv }.ISHASTRA_TEST_SCANNER === '1' && await startScanner({ ...process.env, ...extraEnv });
   const child = spawn(process.execPath, ['--import', 'tsx/esm', 'server.js'], {
     env: {
       ...process.env,
@@ -89,11 +121,15 @@ export async function bootServer(extraEnv = {}) {
       SQL_DB_NAME: '',
       SQL_USER: '',
       SQL_PASSWORD: '',
+      ...(scanner && { ISHASTRA_SCANNER_SOCKET: scanner.socket }),
       ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const exited = new Promise((resolve) => child.once('exit', resolve));
+  const exited = once(child, 'exit').then(async ([code]) => {
+    if (scanner) await scanner.stop();
+    return code;
+  });
   let output = '';
   child.stdout.on('data', (d) => { output += d; });
   child.stderr.on('data', (d) => { output += d; });

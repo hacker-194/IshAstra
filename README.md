@@ -94,7 +94,7 @@ Without sign-in headers IshAstra sees only what is reachable without an account,
 
 ## Architecture
 
-One Node.js process (Express 5) serves the API and the dashboard, runs the scans and writes to PostgreSQL.
+One Node.js process (Express 5) serves the API and the dashboard and writes to PostgreSQL. With Docker Compose, a second one without any secrets runs the scans.
 
 ```mermaid
 flowchart LR
@@ -249,8 +249,7 @@ When you report a problem, include the version, how you installed it, the output
 Product priority, in order. A later item does not ship ahead of an earlier one.
 
 1. **Independent penetration test and security audit of IshAstra.** Planned for 30 April 2027.
-2. **Scanners in separate, isolated worker processes.** Planned for 30 June 2027.
-3. **Reviewed Nepali translation of the complete dashboard.** No date yet.
+2. **Reviewed Nepali translation of the complete dashboard.** No date yet.
 
 Tell us what you need in an [issue](https://github.com/hacker-194/IshAstra/issues). The full list is in [docs/ROADMAP.md](docs/ROADMAP.md).
 

@@ -1,5 +1,7 @@
 import '../lib/env.js';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
@@ -68,6 +70,12 @@ async function main() {
     else if (!host) fail(`scope file ${scopeFile} names no usable host in "include"`);
     else if (!gate.allowed) fail(`scope file ${scopeFile} authorizes nothing: ${gate.reason}`);
     else ok(`scope file loaded (${scopeFile}, ${include.length} include pattern(s)${doc.expires_at ? `, valid until ${doc.expires_at}` : ''})`);
+  }
+
+  const scannerSocket = String(process.env.ISHASTRA_SCANNER_SOCKET || '').trim();
+  if (scannerSocket) {
+    await once(net.connect(scannerSocket), 'connect')
+      .then(() => ok('the scanner answers'), (err) => fail(`the scanner does not answer: ${err.message}`));
   }
 
   const sqlConfigured = REQUIRED_SQL_VARS.every((k) => String(process.env[k] || '').trim());

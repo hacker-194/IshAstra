@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 
 import { createTokenRenewer } from '../public/auth.js';
-import { createApiClient } from '../public/js/api.js';
+import { checkResult, createApiClient } from '../public/js/api.js';
 import { html as markup } from '../public/js/dom.js';
 import { I18N } from '../public/js/i18n.js';
 import { setupSteps } from '../public/js/setup.js';
@@ -115,13 +115,31 @@ test('the guide to the first scan names what is missing, in order', () => {
 test('every refused request becomes an error in the words of the server', async (t) => {
   const { apiFetch } = clientFor(t, [
     [403, { detail: 'Your account is not on the list of allowed users.' }],
+    [400, { valid: false, reason: 'This passport was removed' }],
     [502, '<html>Bad gateway</html>'],
   ]);
   await assert.rejects(apiFetch('/api/overview'), /not on the list of allowed users/);
+  await assert.rejects(apiFetch('/api/passports/verify'), /This passport was removed/);
   await assert.rejects(apiFetch('/api/overview'), /Request failed \(502\)/);
   t.mock.restoreAll();
   t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Failed to fetch'); });
   await assert.rejects(apiFetch('/api/overview'), /server cannot be reached/);
+});
+
+test('a check that the server refuses is not valid, and a check that did not happen is an error', async (t) => {
+  const { send } = clientFor(t, [
+    [200, { valid: true, reason: 'Verified' }],
+    [200, { valid: false, detail: 'The digest does not match' }],
+    [400, { valid: false, reason: 'This passport was removed' }],
+    [429, { detail: 'Rate limit exceeded. Retry shortly.' }],
+    [503, { valid: false, detail: 'Audit verification temporarily unavailable' }],
+  ]);
+  const check = () => checkResult(send('POST', '/api/passports/verify', { token: 'x' }));
+  assert.deepEqual(await check(), { valid: true, detail: 'Verified' });
+  assert.deepEqual(await check(), { valid: false, detail: 'The digest does not match' });
+  assert.deepEqual(await check(), { valid: false, detail: 'This passport was removed' });
+  await assert.rejects(check(), /Rate limit exceeded/);
+  await assert.rejects(check(), /temporarily unavailable/);
 });
 
 test('fetchAll reads every page of a list', async (t) => {
@@ -136,7 +154,7 @@ test('fetchAll reads every page of a list', async (t) => {
 test('the dashboard script and page name the same elements', () => {
   const ids = matches(html, /\sid="([^"]+)"/g);
   assert.equal(new Set(ids).size, ids.length, 'every id occurs once');
-  const used = matches(script, /\b(?:byId|on|onSubmit|onRowButton|askInDialog|openModal|closeModal|setText|fieldValue|isChecked|fillTable|textLines|showCheck|showTokenCheck)\(\s*'([^']+)'/g);
+  const used = matches(script, /\b(?:byId|on|onSubmit|onRowButton|askInDialog|openModal|closeModal|setText|fieldValue|isChecked|fillTable|textLines|showCheck|showCheckOf)\(\s*'([^']+)'/g);
   assert.ok(used.length > 100, 'the helpers were renamed; update this test');
   assert.deepEqual(used.filter((id) => !ids.includes(id)), [], 'ids that the script expects');
 

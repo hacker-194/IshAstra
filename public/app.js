@@ -1,5 +1,5 @@
 import { getCurrentUser, getFreshIdToken, initAuth, isAuthRequired, isGoogleAvailable, isGoogleMissing, signInWithGoogle, signOutUser } from '/static/auth.js';
-import { createApiClient } from '/static/js/api.js';
+import { checkResult, createApiClient } from '/static/js/api.js';
 import { formatBikramSambat } from '/static/js/bikram_sambat.js';
 import { renderTrendsSvg } from '/static/js/charts.js';
 import { debounce, downloadFile, downloadJsonFile, formatDate, html, showToast } from '/static/js/dom.js';
@@ -139,13 +139,10 @@ function showCheck(id, valid, detail) {
   byId(id).innerHTML = html`${valid ? badge('Valid', 'severity-low') : badge('Not valid', 'severity-high')} ${detail}`;
 }
 
-async function showTokenCheck(id, request) {
-  try {
-    const { reason, detail } = await request;
-    showCheck(id, true, reason ?? detail);
-  } catch (err) {
-    showCheck(id, false, err.message);
-  }
+async function showCheckOf(id, answer) {
+  setText(id, '');
+  const { valid, detail } = await checkResult(answer);
+  showCheck(id, valid, detail);
 }
 
 
@@ -847,6 +844,7 @@ onSubmit('scope-form', async () => {
 });
 
 onSubmit('scope-check-form', async () => {
+  setText('scope-check-result', '');
   const { allowed, reason } = await send('POST', '/api/scope/check', { target: fieldValue('scope-check-url') });
   byId('scope-check-result').innerHTML = html`${allowed ? badge('In scope', 'severity-low') : badge('Out of scope', 'severity-high')} ${reason}`;
 });
@@ -989,7 +987,7 @@ onRowButton('permits-rows', {
   },
 });
 
-onSubmit('permit-verify-form', () => showTokenCheck('permit-verify-result', send('POST', '/api/permits/verify', { token: fieldValue('permit-token') })));
+onSubmit('permit-verify-form', () => showCheckOf('permit-verify-result', send('POST', '/api/permits/verify', { token: fieldValue('permit-token') })));
 
 
 let openPassportId = '';
@@ -1039,7 +1037,7 @@ onRowButton('passports-rows', {
     await loadView();
   },
   async remove(id) {
-    if (!await confirmed('Remove this passport?', 'Its public link stops working. A token that was already shared stays valid until it expires.', 'Remove')) return;
+    if (!await confirmed('Remove this passport?', 'Its public link stops working, and its token is refused by every later check. This cannot be undone.', 'Remove')) return;
     await send('DELETE', `/api/passports/${id}`);
     await loadView();
   },
@@ -1047,7 +1045,7 @@ onRowButton('passports-rows', {
 
 on('btn-copy-passport', 'click', () => copy(`${location.origin}/api/public/passport/${openPassportId}`));
 on('btn-print-passport', 'click', () => window.print());
-onSubmit('passport-verify-form', () => showTokenCheck('passport-verify-result', send('POST', '/api/passports/verify', { token: fieldValue('passport-token') })));
+onSubmit('passport-verify-form', () => showCheckOf('passport-verify-result', send('POST', '/api/passports/verify', { token: fieldValue('passport-token') })));
 
 
 function showControls({ summary, controls }) {
@@ -1070,10 +1068,7 @@ on('btn-attest', 'click', async () => {
   showToast(`Signed: ${data.summary.attested} of ${data.summary.total} controls have complete evidence`, 'success');
 });
 
-onSubmit('control-verify-form', async () => {
-  const { valid, detail } = await send('POST', '/api/controls/auditor/verify', { token: fieldValue('control-token') });
-  showCheck('control-verify-result', valid, detail);
-});
+onSubmit('control-verify-form', () => showCheckOf('control-verify-result', send('POST', '/api/controls/auditor/verify', { token: fieldValue('control-token') })));
 
 onSubmit('control-auditor-form', async () => {
   const { link, expires_at: expiresAt } = await send('POST', '/api/controls/auditor/link', {
@@ -1111,10 +1106,7 @@ onRowButton('incidents-rows', {
 });
 
 
-async function verifyBundle(bundle) {
-  const { valid, detail } = await send('POST', '/api/evidence/verify', { bundle });
-  showCheck('evidence-verify-result', valid, detail);
-}
+const verifyBundle = (bundle) => showCheckOf('evidence-verify-result', send('POST', '/api/evidence/verify', { bundle }));
 
 onSubmit('evidence-form', async () => {
   const { manifest } = await send('POST', '/api/evidence/generate', { framework_id: fieldValue('evidence-framework'), locale: fieldValue('evidence-locale') });
@@ -1177,10 +1169,7 @@ onRowButton('reviews-rows', {
 });
 
 
-on('btn-verify-audit', 'click', async () => {
-  const { valid, detail } = await apiFetch('/api/audit/verify');
-  showCheck('audit-verify-result', valid, detail);
-});
+on('btn-verify-audit', 'click', () => showCheckOf('audit-verify-result', apiFetch('/api/audit/verify')));
 on('btn-export-audit', 'click', async () => {
   const log = await apiRequest('/api/audit/export?format=ndjson&limit=2000');
   downloadFile('audit-log.ndjson', await log.text(), 'application/x-ndjson');

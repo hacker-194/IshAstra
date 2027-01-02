@@ -18,6 +18,8 @@
 - A scope with a private address in an unusual spelling, such as `0x7f.1` or `10.1`, was saved although IshAstra never scans it. It is now refused with a message, like `10.0.0.1`.
 - **Check the fix** said only "Unknown policy" when the policy of the first scan had been deleted. It now says what helps.
 - The MCP server said only "fetch failed" when IshAstra did not answer. It now gives the reason, and says that a scan that was started goes on.
+- Checks on the page could show a wrong result: after a valid control bundle, a changed one left **Valid** on the page, and `/verify` called a good proof **Not valid** when the server had only refused too many requests. The old result now disappears first, and **Not checked** means that nothing was checked.
+- The forms that check a testing permit or a Trust Passport said only "Request failed (400)" for a token that is not valid. They now give the reason, for example that the permit was revoked.
 - `scripts/setup.sh` creates the folder `secrets`. Before, Docker created it, and only root could put files into it.
 
 ## 1.0.0 (2027-01-02)

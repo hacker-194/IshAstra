@@ -5,15 +5,6 @@ const show = (style, label, detail, facts = '') => {
   result.innerHTML = html`<p><span class="badge ${style}">${label}</span> ${detail}</p>${facts}`;
 };
 
-function readReport(text) {
-  try {
-    const file = JSON.parse(text);
-    return file?.report_id ? file : null;
-  } catch {
-    return null;
-  }
-}
-
 function showReport({ report_id: id, generated_at: at, workspace, tenant_id: tenant, posture }, detail) {
   show('severity-low', 'Valid', detail, html`
     <dl class="facts">
@@ -31,10 +22,17 @@ document.getElementById('verify-form').addEventListener('submit', async (event) 
   result.textContent = 'Checking…';
   try {
     const text = await document.getElementById('proof-file').files[0].text();
-    const report = readReport(text);
+    let file;
+    try {
+      file = JSON.parse(text);
+    } catch {
+      return show('severity-medium', 'Not checked', 'This is not a JSON file. Choose the file that IshAstra saved, not a PDF of it.');
+    }
+    const report = file?.report_id ? file : null;
     const body = report ? text : `{"proof":${text}}`;
     const res = await fetch(report ? '/api/reports/executive/verify' : '/api/public/proofs/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     const { valid, still_fixed: stillFixed, detail, proof } = await res.json();
+    if (valid === undefined) return show('severity-medium', 'Not checked', detail);
     if (!valid) return show('severity-high', 'Not valid', detail);
     if (report) return showReport(report, detail);
     const accepted = proof.accepted_by;

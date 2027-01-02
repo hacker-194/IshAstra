@@ -26,6 +26,7 @@
 All settings are in `.env` in the project folder. [`.env.example`](../.env.example) explains each one. `scripts/setup.sh` creates it. By hand:
 
 ```bash
+mkdir -p secrets   # otherwise Docker creates it, and it belongs to root
 cp .env.example .env
 chmod 600 .env
 for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHASTRA_PASSPORT_SECRET SQL_PASSWORD SQL_ADMIN_PASSWORD; do

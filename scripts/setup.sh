@@ -14,6 +14,7 @@ for name in ISHASTRA_API_KEY ISHASTRA_AUDIT_HMAC_KEY ISHASTRA_BUNDLE_SECRET ISHA
   edits+=(-e "s/^$name=.*/&$(openssl rand -hex 32)/")
 done
 (umask 077 && sed "${edits[@]}" .env.example > .env)
+mkdir -p secrets # otherwise Docker creates it, and it belongs to root
 
 docker compose up -d --build --wait
 cat <<DONE

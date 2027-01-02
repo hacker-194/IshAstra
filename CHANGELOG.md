@@ -33,6 +33,7 @@
 - An account that is disabled in Firebase is refused after at most ten minutes instead of an hour. A browser no longer stays signed in for ever, which it did even when a company had suspended the Google account.
 - Error alerts go only to the address of the webhook that was checked, never to one from a second DNS answer. When the DNS does not answer, the alert is not sent, and the log says so.
 - The images of PostgreSQL and Caddy are fixed by their digest, and Dependabot proposes updates.
+- `ISHASTRA_RATE_LIMIT_DISABLED=1` is ignored in production.
 
 ## 5.0.0 (2027-01-01)
 

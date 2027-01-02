@@ -6,6 +6,7 @@
 
 - The container image and CI use Node.js 24, because support for Node.js 22 ends on 30 April 2027. Without Docker, Node.js 22 still works.
 - **Run now** under **Scheduled Scans** answers as soon as the scans are started, and gives the reason when one was refused. Before, it waited until the last scan had ended, which a proxy in front of IshAstra could cut off. Scripts get the same answer from `POST /api/schedules/run` with `{"async": true}`; without it the request waits as before.
+- New setting `ISHASTRA_HOST` for installations without Docker: the address the server listens on. With `127.0.0.1` only a proxy on the same computer reaches it. Without the setting it listens on every address as before, where somebody can get past the proxy, its HTTPS and the rate limits. The server and `preflight` now warn about that.
 - The forms for a scope and a policy say that `*.example.com` covers every name below `example.com` but not `example.com` itself, and that an excluded name excludes only itself.
 - The borders of fields are easier to see in the dark theme, and **How to fix** is easier to tap on a phone.
 - The MCP server tells the AI client how to start a scan without waiting for it. Many clients wait only one minute for an answer.

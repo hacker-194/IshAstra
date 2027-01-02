@@ -160,6 +160,8 @@ npm start
 
 Run `npm start` under a service manager that restarts it. After an unexpected error the server stops with exit code 1 instead of continuing in an unknown state.
 
+**Only the proxy may reach the server.** The server itself has no HTTPS, and somebody who reaches it past the proxy can also get around the rate limits. `ISHASTRA_HOST=127.0.0.1` lets only programs on the same computer connect. When the [proxy](#public-server) runs on another computer, set the address of the server in the private network, and let a firewall allow only the proxy. Without this setting the server listens on every address, and `preflight` warns about it.
+
 **Two database users.** `SQL_ADMIN_USER` owns the tables. Only migrations and backups use it. The application connects as `SQL_USER`, which can read and write records, but cannot change tables and can only add entries to the audit log. The migration creates this user if it is missing. `scripts/setup.sh` sets up both.
 
 An installation from before has one user for everything, and `preflight` warns about it. With Docker, change `.env` and run `docker compose up -d`:
@@ -416,6 +418,7 @@ docker compose up -d
 - [ ] Four different random secrets, stored outside the server too. Start-up refuses equal values in production.
 - [ ] `ISHASTRA_TRUST_PROXY` matches your proxy chain (default `1` for Caddy; `0` or `off` only for a direct connection)
 - [ ] `npm run preflight` passes without a warning you cannot explain
+- [ ] Port 3000 of the server cannot be reached from another computer, except by your own proxy
 - [ ] Sign-in limited to your organization, `ISHASTRA_ADMIN_EMAILS` set
 - [ ] Your own Firebase project in `firebase-config.json`, only your host name authorized
 - [ ] Started with `docker-compose.production.yml`; certificate and redirect to HTTPS checked from outside

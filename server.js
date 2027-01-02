@@ -120,7 +120,9 @@ const renderPage = (file) => readFileSync(path.join(PUBLIC_DIR, file), 'utf8')
 const PAGES = { index: renderPage('index.html'), verify: renderPage('verify.html') };
 
 const PORT = Number(process.env.PORT || 3000);
-const HOST = (process.env.ISHASTRA_API_KEY || '').trim() || isDatabaseConfigured() ? '0.0.0.0' : '127.0.0.1';
+const HOST = (process.env.ISHASTRA_API_KEY || '').trim() || isDatabaseConfigured()
+  ? (process.env.ISHASTRA_HOST || '').trim() || '0.0.0.0'
+  : '127.0.0.1';
 const { version: APP_VERSION } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const STARTED_AT = Date.now();
 const LOG_SETTINGS = logSettings(process.env);
